@@ -172,7 +172,7 @@ struct ExpandedIslandView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 22) {
+        HStack(spacing: 14) {
             Button { media.previous() } label: {
                 Image(systemName: "backward.fill").font(.system(size: 14))
             }
@@ -183,10 +183,34 @@ struct ExpandedIslandView: View {
             Button { media.next() } label: {
                 Image(systemName: "forward.fill").font(.system(size: 14))
             }
+            Button { netease.cyclePlayMode() } label: {
+                Image(systemName: playModeIcon).font(.system(size: 13.5))
+            }
+            .help(playModeTitle)
+            .disabled(!netease.connected)
+            .opacity(netease.connected ? 1 : 0.3)
         }
         .buttonStyle(IslandButtonStyle())
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
+    }
+
+    /// 网易云的第四态「顺序播放」不在我们的三态里，遇到它仍显示列表循环。
+    private var playModeIcon: String {
+        switch netease.state.mode {
+        case "singleloop": return "repeat.1"
+        case "shuffle": return "shuffle"
+        default: return "repeat"
+        }
+    }
+
+    private var playModeTitle: String {
+        switch netease.state.mode {
+        case "singleloop": return "单曲循环"
+        case "shuffle": return "随机播放"
+        case "order": return "顺序播放"
+        default: return "列表循环"
+        }
     }
 
     /// 空状态的说明文案。

@@ -62,6 +62,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 月历翻月：CalendarService 增加 displayMonth（当前显示的月份 1 号）+ shiftMonth(_:)；翻月时把选中日期落到
   那个月 1 号并 reload（右栏跟着走）；select(_:) 也会同步 displayMonth，所以点「今天」就跳回本月。
   网格 rows 改成按 displayMonth 生成，标题跨年时显示「yyyy年M月」
+- 播放模式按钮：读 `[data-testid=tid_playmode_btn]` 里 `span[aria-label]` 的值（order/loop/singleloop/shuffle），
+  点它就能切网易云的播放模式。两个坑：① `el.click()` 对它是无效的，必须手动派发 pointerdown/mousedown/pointerup/mouseup/click
+  一整套事件；② 网易云自己有第四态「顺序播放」，落在那态时再点一下跳到列表循环，所以岛上只有列表循环/单曲循环/随机播放三态
 - 日历 TCC 只在 open 启动时归属正确；每次重编译 cdhash 变，需要 tccutil reset + open -n 重新授权
 
 ## 唯一未决问题：网易云是否向 MediaRemote 上报

@@ -8,6 +8,8 @@ struct NeteaseState: Equatable {
     var duration: Double = 0
     var playing = false
     var cover = ""
+    /// 网易云的播放模式：order / loop / singleloop / shuffle。
+    var mode = ""
 
     var hasTrack: Bool { !title.isEmpty && duration > 0.5 }
 }
@@ -102,6 +104,7 @@ final class NeteaseBridge: ObservableObject {
             next.elapsed = dict["el"] as? Double ?? 0
             next.duration = dict["dur"] as? Double ?? 0
             next.cover = dict["cover"] as? String ?? ""
+            next.mode = dict["mode"] as? String ?? ""
             if next != self.state { self.state = next }
             self.updateCover(next.cover)
         }
@@ -174,6 +177,36 @@ final class NeteaseBridge: ObservableObject {
         }
     }
 
+    // MARK: - 播放模式
+
+    /// 在「列表循环 / 单曲循环 / 随机播放」之间轮转。
+    /// 网易云自己还有第四态「顺序播放」，这里按完一轮遇到它就再点一下跳过去。
+    func cyclePlayMode() {
+        guard connected else { return }
+        clickPlayMode { [weak self] label in
+            guard let self, label == "order" else { return }
+            self.clickPlayMode { _ in }
+        }
+    }
+
+    /// 网易云的按钮只认真实指针事件（el.click() 无效），所以手动派发一整套。
+    private func clickPlayMode(then finish: @escaping (String) -> Void) {
+        client.evaluate(Self.clickPlayModeJS) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                guard let self else { return }
+                self.client.evaluate(Self.readPlayModeJS) { value in
+                    let label = value as? String ?? ""
+                    if !label.isEmpty, label != self.state.mode { self.state.mode = label }
+                    finish(label)
+                }
+            }
+        }
+    }
+
+    private static let clickPlayModeJS = "(()=>{const d=document.querySelector('[data-testid=tid_playmode_btn]');if(!d)return 'missing';const b=d.querySelector('button')||d;const r=b.getBoundingClientRect();const x=r.left+r.width/2||1;const y=r.top+r.height/2||1;const o={view:window,clientX:x,clientY:y,button:0};function m(t,extra){return new MouseEvent(t,Object.assign({bubbles:true,cancelable:true},o,extra||{}))}b.dispatchEvent(new PointerEvent('pointerdown',Object.assign({bubbles:true,cancelable:true,pointerId:1,isPrimary:true,buttons:1},o)));b.dispatchEvent(m('mousedown',{buttons:1}));b.dispatchEvent(new PointerEvent('pointerup',Object.assign({bubbles:true,cancelable:true,pointerId:1,isPrimary:true,buttons:0},o)));b.dispatchEvent(m('mouseup',{buttons:0}));b.dispatchEvent(m('click',{buttons:0}));return 'ok';})()"
+
+    private static let readPlayModeJS = "(()=>{const d=document.querySelector('[data-testid=tid_playmode_btn]');const s=d?d.querySelector('span[aria-label]'):null;return s?(s.getAttribute('aria-label')||''):'';})()"
+
     // MARK: - 接管（带调试端口重启）
 
     func takeOver() {
@@ -229,5 +262,5 @@ final class NeteaseBridge: ObservableObject {
         }.resume()
     }
 
-    private static let snapshotJS = "(()=>{const t=document.querySelector('[data-testid=tid_minibar_title]');const b=document.querySelector('[data-testid=tid_playbar_play_btn]');const s=[...document.querySelectorAll('.slider-default')].find(e=>(e.getAttribute('aria-label')||'').includes('进度'));const i=s?s.querySelector('input'):null;let ti='';if(t){const m=t.querySelector('.main-title');ti=m?((m.innerText||'').split(String.fromCharCode(10))[0]||''):'';}const ar=t?((t.querySelector('.author')||{}).innerText||''):'';const pl=b?!!b.querySelector('.cmd-icon-pause'):false;const v=document.querySelector('[data-testid=tid_btn_pc_minibar_vinyl] img');let cv=v?(v.getAttribute('src')||''):'';if(cv.indexOf('orpheus://cache/?')===0)cv=cv.slice(17);cv=cv.replace('http://','https://');return JSON.stringify({title:ti,artist:ar,playing:pl,el:i?parseFloat(i.value):0,dur:i?parseFloat(i.max):0,cover:cv});})()"
+    private static let snapshotJS = "(()=>{const t=document.querySelector('[data-testid=tid_minibar_title]');const b=document.querySelector('[data-testid=tid_playbar_play_btn]');const s=[...document.querySelectorAll('.slider-default')].find(e=>(e.getAttribute('aria-label')||'').includes('进度'));const i=s?s.querySelector('input'):null;let ti='';if(t){const m=t.querySelector('.main-title');ti=m?((m.innerText||'').split(String.fromCharCode(10))[0]||''):'';}const ar=t?((t.querySelector('.author')||{}).innerText||''):'';const pl=b?!!b.querySelector('.cmd-icon-pause'):false;const pm=document.querySelector('[data-testid=tid_playmode_btn]');const ms=pm?pm.querySelector('span[aria-label]'):null;const md=ms?(ms.getAttribute('aria-label')||''):'';const v=document.querySelector('[data-testid=tid_btn_pc_minibar_vinyl] img');let cv=v?(v.getAttribute('src')||''):'';if(cv.indexOf('orpheus://cache/?')===0)cv=cv.slice(17);cv=cv.replace('http://','https://');return JSON.stringify({title:ti,artist:ar,playing:pl,el:i?parseFloat(i.value):0,dur:i?parseFloat(i.max):0,cover:cv,mode:md});})()"
 }
