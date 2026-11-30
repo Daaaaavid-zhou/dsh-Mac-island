@@ -86,6 +86,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
   - 坑 ②：`requestWhenInUseAuthorization()` 后系统回调很快，实测 status 从 0 跳到 3，没有可见弹窗也能拿到坐标，
     所以别用"有没有弹窗"判断授权成功，要看日志里的 status 与是否走了 IP 兜底
   - 折线是 GeometryReader + Path 手绘（高温实线渐变、低温虚线），没有引第三方图表库
+- 顶部导航必须严格落在刘海两侧的"耳朵"里：面板宽 440、刘海 208，所以每条耳朵只有 116pt 可视宽度，
+  超出部分会被屏幕物理开孔挡住（第三个 tab 的太阳图标曾有一角被切）。IslandNavBar 现在按 notchWidth 算
+  earWidth = (expandedWidth - notchWidth) / 2，左右两组各自居中对齐在这个宽度内，中间留 notchWidth 的空档
 
 ## 唯一未决问题：网易云是否向 MediaRemote 上报
 - 17:20 / 17:22 两次探针均返回 INFO_COUNT=0、IS_PLAYING=false，但当时没有任何曲目在播放，

@@ -4,22 +4,35 @@ import SwiftUI
 /// 整条放在刘海高度带里，正好落在两侧"耳朵"上，不额外占用内容高度。
 struct IslandNavBar: View {
     @Binding var section: IslandSection
+    /// 刘海宽度：中间这块是屏幕物理开孔，任何内容画在那里都会被硬件挡住。
+    var notchWidth: CGFloat = 208
     var onAirdrop: () -> Void
 
+    /// 左右两条"耳朵"的可视宽度，导航只允许落在这里面。
+    private var earWidth: CGFloat {
+        max(0, (IslandMetrics.expandedWidth - notchWidth) / 2)
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
-            tab(.media, icon: "play.rectangle.fill", help: "媒体播放")
-            tab(.calendar, icon: "calendar", help: "日历日程")
-            tab(.weather, icon: "sun.max.fill", help: "天气")
-
-            Spacer(minLength: 0)
-
-            NavIconButton(icon: "dot.radiowaves.left.and.right", help: "隔空投送") {
-                onAirdrop()
+        HStack(spacing: 0) {
+            HStack(spacing: 5) {
+                tab(.media, icon: "play.rectangle.fill", help: "媒体播放")
+                tab(.calendar, icon: "calendar", help: "日历日程")
+                tab(.weather, icon: "sun.max.fill", help: "天气")
             }
-            NavIconButton(icon: "sparkles", help: "AI 查看（即将上线）", enabled: false) {}
+            .frame(width: earWidth)
+
+            // 刘海正下方留空，不摆任何控件
+            Color.clear.frame(width: notchWidth)
+
+            HStack(spacing: 5) {
+                NavIconButton(icon: "dot.radiowaves.left.and.right", help: "隔空投送") {
+                    onAirdrop()
+                }
+                NavIconButton(icon: "sparkles", help: "AI 查看（即将上线）", enabled: false) {}
+            }
+            .frame(width: earWidth)
         }
-        .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -45,7 +58,7 @@ struct NavIconButton: View {
             Image(systemName: icon)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.white.opacity(iconOpacity))
-                .frame(width: 32, height: 24)
+                .frame(width: 28, height: 24)
                 .background(
                     Capsule(style: .continuous)
                         .fill(Color.white.opacity(selected ? 0.1 : 0))

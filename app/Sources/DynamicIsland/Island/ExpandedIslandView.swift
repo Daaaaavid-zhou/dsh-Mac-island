@@ -17,7 +17,7 @@ struct ExpandedIslandView: View {
     var body: some View {
         VStack(spacing: 0) {
             // 导航条占据刘海高度的左右两块"耳朵"，不额外增加面板高度
-            IslandNavBar(section: $model.section, onAirdrop: onAirdrop)
+            IslandNavBar(section: $model.section, notchWidth: model.notchWidth, onAirdrop: onAirdrop)
                 .frame(height: topInset)
 
             HStack(alignment: .top, spacing: 14) {
