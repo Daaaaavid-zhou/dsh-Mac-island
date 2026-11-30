@@ -95,6 +95,25 @@ NSSharingService(.sendViaAirDrop) ▶ 隔空投送
 - 没有音源时的展开态左列是空状态，右侧显示今日日程。
 - ad-hoc 签名：每次重新构建都要重授权日历。
 
+## 开发
+
+`vendor/DynamicIsland.app` 由本仓库 `app/` 里的 SwiftUI 源码构建（同一份源码，没有额外依赖）：
+
+```sh
+cd app
+./scripts/build-app.sh          # swift build → build/DynamicIsland.app（约 1.5 秒）
+```
+
+只要 Command Line Tools 就够，不需要装 Xcode；代价是项目里不能用 `@State`/`@Binding` 宏（CLT 不带 SwiftUI 宏插件），状态统一用 `ObservableObject`，动画用 `TimelineView` 驱动。
+
+改完代码后把新构建复制回去：
+
+```sh
+rm -rf vendor/DynamicIsland.app && cp -R app/build/DynamicIsland.app vendor/DynamicIsland.app
+codesign --force --deep --sign - vendor/DynamicIsland.app
+npm pack
+```
+
 ## License
 
 MIT

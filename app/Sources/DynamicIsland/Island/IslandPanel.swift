@@ -1,0 +1,27 @@
+import AppKit
+
+/// 无边框浮层面板：常驻所有 Space、可覆盖全屏窗口、位于菜单栏之上。
+final class IslandPanel: NSPanel {
+    init(contentRect: CGRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        isFloatingPanel = true
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.statusWindow)) + 1)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false
+        isMovableByWindowBackground = false
+        hidesOnDeactivate = false
+        acceptsMouseMovedEvents = true
+        ignoresMouseEvents = false
+        animationBehavior = .none
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}

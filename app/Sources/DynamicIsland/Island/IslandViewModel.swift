@@ -1,0 +1,30 @@
+import SwiftUI
+
+enum IslandMetrics {
+    /// 展开态内容宽度。
+    static let expandedWidth: CGFloat = 440
+    /// 展开态内容区高度（不含刘海 inset）。
+    static let expandedHeight: CGFloat = 156
+    /// 收起态在刘海两侧多出来的总宽度（左边封面，右边音波）。
+    static let collapsedExtraWidth: CGFloat = 124
+    /// 圆角：上沿贴屏幕顶不圆，只圆下面两个角。
+    static let collapsedCorner: CGFloat = 19
+    static let expandedCorner: CGFloat = 24
+}
+
+enum IslandSection: String {
+    case media
+    case calendar
+}
+
+final class IslandViewModel: ObservableObject {
+    @Published var expanded = false
+    /// 顶部导航当前选中的分区：媒体播放 / 日历日程。
+    @Published var section: IslandSection = .media
+    @Published var topInset: CGFloat = 0
+    /// 刘海宽度，收起态内容要绕开中间被遮住的部分。
+    @Published var notchWidth: CGFloat = 208
+    /// 有文件悬停在岛上（显示投放提示）。
+    @Published var dropActive = false
+    @Published var dropCount = 0
+}

@@ -1,0 +1,233 @@
+import AppKit
+import Combine
+
+struct NeteaseState: Equatable {
+    var title = ""
+    var artist = ""
+    var elapsed: Double = 0
+    var duration: Double = 0
+    var playing = false
+    var cover = ""
+
+    var hasTrack: Bool { !title.isEmpty && duration > 0.5 }
+}
+
+/// 通过网易云内置 CEF 的调试端口读状态、发指令。
+/// 前提：网易云以 --remote-debugging-port=9222 启动。
+@MainActor
+final class NeteaseBridge: ObservableObject {
+    static let shared = NeteaseBridge()
+
+    @Published private(set) var state = NeteaseState()
+    @Published private(set) var connected = false
+    @Published private(set) var appRunning = false
+    @Published private(set) var restarting = false
+    @Published private(set) var cover: NSImage?
+
+    private var coverKey = ""
+    private var coverCache: [String: NSImage] = [:]
+
+    private let client = CDPClient()
+    private var timer: Timer?
+    private var connecting = false
+    private var ticks = 0
+    private var failures = 0
+
+    private init() {
+        client.onOpen = { [weak self] in
+            guard let self else { return }
+            self.connected = true
+            self.failures = 0
+        }
+        client.onClose = { [weak self] in
+            guard let self else { return }
+            self.connected = false
+            self.state = NeteaseState()
+        }
+    }
+
+    func start() {
+        guard timer == nil else { return }
+        appRunning = Self.isAppRunning()
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func tick() {
+        ticks += 1
+        if connected {
+            if ticks % 2 == 0 { fetchState() }
+        } else if ticks % 4 == 0 {
+            appRunning = Self.isAppRunning()
+            if !connecting { tryConnect() }
+        }
+    }
+
+    private func tryConnect() {
+        guard !connecting else { return }
+        connecting = true
+        Self.pagePath { [weak self] path in
+            Task { @MainActor in
+                guard let self else { return }
+                self.connecting = false
+                guard let path else { return }
+                self.appRunning = true
+                self.client.open(path: path)
+            }
+        }
+    }
+
+    private func fetchState() {
+        client.evaluate(Self.snapshotJS) { [weak self] value in
+            guard let self else { return }
+            guard let json = value as? String,
+                  let data = json.data(using: .utf8),
+                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                self.failures += 1
+                if self.failures >= 3 {
+                    self.failures = 0
+                    self.connected = false
+                    self.client.close()
+                }
+                return
+            }
+            self.failures = 0
+            var next = NeteaseState()
+            next.title = (dict["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            next.artist = Self.cleanArtist(dict["artist"] as? String ?? "")
+            next.playing = dict["playing"] as? Bool ?? false
+            next.elapsed = dict["el"] as? Double ?? 0
+            next.duration = dict["dur"] as? Double ?? 0
+            next.cover = dict["cover"] as? String ?? ""
+            if next != self.state { self.state = next }
+            self.updateCover(next.cover)
+        }
+    }
+
+    // MARK: - 封面
+
+    private func updateCover(_ url: String) {
+        guard url != coverKey else { return }
+        coverKey = url
+        if url.isEmpty { cover = nil; return }
+        if let cached = coverCache[url] { cover = cached; return }
+        guard let link = URL(string: url) else { return }
+        var request = URLRequest(url: link)
+        request.timeoutInterval = 5
+        request.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+            guard let data, let image = NSImage(data: data) else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                self.coverCache[url] = image
+                if self.coverKey == url { self.cover = image }
+            }
+        }.resume()
+    }
+
+    // MARK: - 控制
+
+    func togglePlayPause() {
+        evaluateClick("[data-testid=tid_playbar_play_btn]")
+    }
+
+    func next() {
+        evaluateClick("[data-testid=tid_playbar_next_btn]")
+    }
+
+    func previous() {
+        evaluateClick("[data-testid=tid_playbar_prev_btn]")
+    }
+
+    func seek(to seconds: Double) {
+        guard state.duration > 0 else { return }
+        let ratio = min(max(seconds / state.duration, 0), 1)
+        let js = "(()=>{const s=[...document.querySelectorAll('.slider-default')].find(e=>(e.getAttribute('aria-label')||'').includes('进度'));if(!s)return '';const r=s.getBoundingClientRect();return JSON.stringify({x:r.left+r.width*\(ratio),y:r.top+r.height/2});})()"
+        client.evaluate(js) { [weak self] raw in
+            guard let self, let text = raw as? String,
+                  let data = text.data(using: .utf8),
+                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let x = dict["x"] as? Double, let y = dict["y"] as? Double else { return }
+            let base: [String: Any] = ["x": x, "y": y, "button": "left", "clickCount": 1]
+            var press = base
+            press["type"] = "mousePressed"
+            self.client.call("Input.dispatchMouseEvent", params: press) { _ in
+                var release = base
+                release["type"] = "mouseReleased"
+                self.client.call("Input.dispatchMouseEvent", params: release) { _ in
+                    self.fetchState()
+                }
+            }
+        }
+    }
+
+    private func evaluateClick(_ selector: String) {
+        let js = "(()=>{const e=document.querySelector('\(selector)');if(e){e.click();return 'ok';}return 'missing';})()"
+        client.evaluate(js) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                self?.fetchState()
+            }
+        }
+    }
+
+    // MARK: - 接管（带调试端口重启）
+
+    func takeOver() {
+        guard appRunning, !connected, !restarting else { return }
+        restarting = true
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID) {
+            app.terminate()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            guard let self else { return }
+            let url = URL(fileURLWithPath: "/Applications/NeteaseMusic.app")
+            let config = NSWorkspace.OpenConfiguration()
+            config.arguments = ["--remote-debugging-port=9222"]
+            NSWorkspace.shared.openApplication(at: url, configuration: config) { _, _ in
+                Task { @MainActor in
+                    self.restarting = false
+                    self.ticks = 3
+                }
+            }
+        }
+    }
+
+    // MARK: - 工具
+
+    static let bundleID = "com.netease.163music"
+
+    static func isAppRunning() -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+    }
+
+    private static func cleanArtist(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "\n", with: " / ")
+            .split(separator: "/")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " / ")
+    }
+
+    private static func pagePath(completion: @escaping (String?) -> Void) {
+        guard let url = URL(string: "http://127.0.0.1:9222/json") else { completion(nil); return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 1.5
+        URLSession.shared.dataTask(with: request) { data, _, _ in
+            guard let data,
+                  let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+                  let page = list.first(where: { ($0["type"] as? String) == "page" }),
+                  let ws = page["webSocketDebuggerUrl"] as? String,
+                  let path = URLComponents(string: ws)?.path else {
+                completion(nil)
+                return
+            }
+            completion(path)
+        }.resume()
+    }
+
+    private static let snapshotJS = "(()=>{const t=document.querySelector('[data-testid=tid_minibar_title]');const b=document.querySelector('[data-testid=tid_playbar_play_btn]');const s=[...document.querySelectorAll('.slider-default')].find(e=>(e.getAttribute('aria-label')||'').includes('进度'));const i=s?s.querySelector('input'):null;let ti='';if(t){const m=t.querySelector('.main-title');ti=m?((m.innerText||'').split(String.fromCharCode(10))[0]||''):'';}const ar=t?((t.querySelector('.author')||{}).innerText||''):'';const pl=b?!!b.querySelector('.cmd-icon-pause'):false;const v=document.querySelector('[data-testid=tid_btn_pc_minibar_vinyl] img');let cv=v?(v.getAttribute('src')||''):'';if(cv.indexOf('orpheus://cache/?')===0)cv=cv.slice(17);cv=cv.replace('http://','https://');return JSON.stringify({title:ti,artist:ar,playing:pl,el:i?parseFloat(i.value):0,dur:i?parseFloat(i.max):0,cover:cv});})()"
+}

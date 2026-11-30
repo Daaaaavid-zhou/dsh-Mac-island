@@ -1,0 +1,71 @@
+# macOS 灵动岛（Dynamic Island）— 设计定稿
+
+## 环境事实（侦察于 2026-11-30 17:20）
+- macOS 27.2.1 (26B131), arm64
+- 仅 Command Line Tools，无 Xcode（xcodebuild 不可用）
+- swiftc / Swift 6.4.2，SDK: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+- MediaRemote 私有框架：dlopen 成功，MRMediaRemoteGetNowPlayingInfo /
+  MRMediaRemoteSendCommand / MRMediaRemoteRegisterForNowPlayingNotifications /
+  MRMediaRemoteSetElapsedTime / MRMediaRemoteGetNowPlayingApplicationIsPlaying 符号齐全
+- EventKit 在 SDK 内可用
+- 0 个代码签名身份 → 只能 ad-hoc 签名（codesign -s -）
+
+## 构建方式
+SPM 可执行目标 + 脚本组装 .app（Info.plist / PkgInfo / ad-hoc codesign）。
+不走 Xcode 工程（无 Xcode）。纯代码 SwiftUI + AppKit，不用 xib。
+
+## 模块
+- Island/  NSPanel(borderless, .statusBar 层级, canJoinAllSpaces + fullScreenAuxiliary)
+           刘海检测：NSScreen.safeAreaInsets.top > 0；无刘海屏幕退化为菜单栏下方胶囊
+           状态机：collapsed pill → hover 展开 → 媒体 / 歌词 / 隔空投送 / 日历
+- Media/   MediaRemoteBridge(dlopen) 全局 now-playing + 命令；AppleScript 兜底 Music/Spotify
+- Lyrics/  LRC 解析 + 时间轴滚动；歌词源可插拔（本地 .lrc 目录优先，网络源默认关闭）
+- AirDrop/ 拖入文件 → 展开成文件 chip → NSSharingService(.sendViaAirDrop) 唤起隔空投送
+- Calendar/EventKit 今日日程 + 下一事件倒计时
+- Settings/ 权限引导 + 模块开关
+
+## 关键约束
+- 不能把像素画进刘海本体：面板中间区域视觉上被刘海遮挡，UI 必须环绕刘海布局
+- ad-hoc 签名下 TCC 授权绑定 cdhash，重新构建后日历/自动化权限会重新弹窗 → 固定 .app 路径，收尾时定型
+- 灵动岛为 .accessory（无 Dock 图标、无菜单栏图标可选）
+
+## 里程碑
+M1 岛壳 + 媒体控制 + 封面 + 进度 + LRC 歌词
+M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
+
+## 验证方式
+构建 → open .app → screencapture -x 截图 → 看图核对渲染，不靠"应该没问题"
+
+## 网易云适配（2026-11-30 17:22 实测）
+- 客户端：/Applications/NeteaseMusic.app，bundle com.netease.163music，版本 3.1.14.3459，是 CEF/Electron 应用
+- 歌词接口匿名可用（需带 Referer: https://music.163.com/ 与常规 UA，否则 403）：
+  - 搜索 GET https://music.163.com/api/search/get?s=<urlencoded>&type=1&limit=5
+  - 歌词 GET https://music.163.com/api/song/lyric?id=<id>&lv=-1&kv=-1&tv=-1
+  - 实测《起风了》返回 71 行带毫秒时间戳的 LRC，uncollected 为 None，无需登录
+- 无版权/无歌词曲目返回单行 "[00:00.00]暂无歌词"，UI 必须识别并降级为纯封面视图
+- fee=8 的 VIP 曲目歌词同样能取到，说明歌词不受付费墙限制
+- 平台以刘海内置屏为主 → 布局以刘海为锚点，无刘海屏幕作为次级退化分支
+
+## 实现要点与踩坑（2026-11-30 定型）
+- MediaRemote 已证伪：ad-hoc 签名进程拿不到 now playing，改用网易云 CDP（--remote-debugging-port=9222）读界面 + 点击它的按钮
+- 无 Xcode 只有 CLT：SwiftUI 宏不可用，项目内禁用 @State/@Binding，状态一律 ObservableObject + @Published，动画用 TimelineView
+- 面板尺寸：收起 332×38（刘海 208 + 两侧各 62 耳朵），展开 440×194（内容 156 + 刘海 37.5）
+- 圆角只圆下沿（CALayer 左上原点，maskedCorners 用 MinY），上沿贴屏幕顶不圆
+- 交互：40Hz 轮询鼠标坐标做悬停判定（SwiftUI .onHover 在窗口改尺寸时会误判离开），进入确认 0.05s、离开 0.4s 后收起；窗口动画 0.36/0.24 + 曲线 (0.33,0,0.2,1)
+- 封面与音波是同一个 IslandHeroView：展开时在左列、收起时滑到两侧耳朵，靠 expanded 状态驱动 position/尺寸动画（0.36/0.24 同曲线）与窗口动画对齐
+- 关键坑：SwiftUI 里放一个比窗口更宽的固定画布，窗口变窄时整块内容不绘制（窗口 332 宽、画布 440 宽时收起态全黑）。
+  修法：用 GeometryReader 把当前窗口宽度传进子视图（hostWidth），所有坐标都在"窗口内"算，不再用超宽画布
+- 顶部导航条放在刘海高度的左右耳朵里（媒体/日历在左，隔空投送/AI 在右），不额外增加面板高度
+- 日历板块（点导航里的日历）：左列换成 Sources/DynamicIsland/Island/MonthCalendarView.swift 的当月月历
+  （周一开头、今天描边、选中日反白），右列是那天的日程列表；CalendarService 增加 selectedDate + select(_:)，
+  60s 定时刷新沿用同一日期；展开在日历板块时封面/音波淡出（左列已被月历占用）
+- 日历 TCC 只在 open 启动时归属正确；每次重编译 cdhash 变，需要 tccutil reset + open -n 重新授权
+
+## 唯一未决问题：网易云是否向 MediaRemote 上报
+- 17:20 / 17:22 两次探针均返回 INFO_COUNT=0、IS_PLAYING=false，但当时没有任何曲目在播放，
+  因此这不能证明被系统拦截，只能算"未验证"
+- 开工第一步：让用户随手播一首歌，再跑 /tmp/mrprobe/probe 看 INFO_COUNT
+  - >0 → 主通路成立，直接按 MediaRemote 做
+  - 仍为 0 → 切方案 B：网易云是 CEF 应用，尝试调试端口 / AX API 读取曲目，或降级为"只管系统级播放器"
+- 注意 MRMediaRemoteGetNowPlayingClient 系列签名不是 (queue, handler)，
+  误按 PID 探测会抛 'Type mismatch, expecting MROrigin found OS_dispatch_queue_main'，别再踩
