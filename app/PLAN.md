@@ -56,9 +56,12 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 关键坑：SwiftUI 里放一个比窗口更宽的固定画布，窗口变窄时整块内容不绘制（窗口 332 宽、画布 440 宽时收起态全黑）。
   修法：用 GeometryReader 把当前窗口宽度传进子视图（hostWidth），所有坐标都在"窗口内"算，不再用超宽画布
 - 顶部导航条放在刘海高度的左右耳朵里（媒体/日历在左，隔空投送/AI 在右），不额外增加面板高度
-- 日历板块（点导航里的日历）：左列换成 Sources/DynamicIsland/Island/MonthCalendarView.swift 的当月月历
+- 日历板块（点导航里的日历）：左列换成 Sources/DynamicIsland/Island/MonthCalendarView.swift 的月历
   （周一开头、今天描边、选中日反白），右列是那天的日程列表；CalendarService 增加 selectedDate + select(_:)，
   60s 定时刷新沿用同一日期；展开在日历板块时封面/音波淡出（左列已被月历占用）
+- 月历翻月：CalendarService 增加 displayMonth（当前显示的月份 1 号）+ shiftMonth(_:)；翻月时把选中日期落到
+  那个月 1 号并 reload（右栏跟着走）；select(_:) 也会同步 displayMonth，所以点「今天」就跳回本月。
+  网格 rows 改成按 displayMonth 生成，标题跨年时显示「yyyy年M月」
 - 日历 TCC 只在 open 启动时归属正确；每次重编译 cdhash 变，需要 tccutil reset + open -n 重新授权
 
 ## 唯一未决问题：网易云是否向 MediaRemote 上报

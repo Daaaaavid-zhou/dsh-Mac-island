@@ -18,6 +18,11 @@ final class CalendarService: ObservableObject {
     @Published private(set) var status: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
     /// 月历里选中的那天（零点），默认今天。
     @Published private(set) var selectedDate: Date = Calendar.current.startOfDay(for: Date())
+    /// 月历当前显示的那个月（该月 1 号零点），可以翻到别的月份。
+    @Published private(set) var displayMonth: Date = {
+        let cal = Calendar.current
+        return cal.date(from: cal.dateComponents([.year, .month], from: Date())) ?? Date()
+    }()
 
     private let store = EKEventStore()
     private var timer: Timer?
@@ -32,11 +37,33 @@ final class CalendarService: ObservableObject {
         Calendar.current.isDateInToday(selectedDate)
     }
 
+    /// 当前显示的月份是不是本月。
+    var isCurrentMonth: Bool {
+        let cal = Calendar.current
+        return cal.isDate(displayMonth, equalTo: Date(), toGranularity: .month)
+    }
+
     /// 点月历里的某一天。
     func select(_ date: Date) {
-        let day = Calendar.current.startOfDay(for: date)
+        let cal = Calendar.current
+        let day = cal.startOfDay(for: date)
         DebugLog.line("calendar.select \(day)")
+        if let month = cal.date(from: cal.dateComponents([.year, .month], from: day)), month != displayMonth {
+            displayMonth = month
+        }
         guard day != selectedDate else { return }
+        selectedDate = day
+        reload()
+    }
+
+    /// 翻上/下个月：显示月份跟着变，选中日期落到那个月 1 号，右栏也跟着换。
+    func shiftMonth(_ delta: Int) {
+        guard delta != 0 else { return }
+        let cal = Calendar.current
+        guard let target = cal.date(byAdding: .month, value: delta, to: displayMonth) else { return }
+        DebugLog.line("calendar.shiftMonth \(delta) -> \(target)")
+        let day = cal.startOfDay(for: target)
+        displayMonth = cal.date(from: cal.dateComponents([.year, .month], from: day)) ?? day
         selectedDate = day
         reload()
     }

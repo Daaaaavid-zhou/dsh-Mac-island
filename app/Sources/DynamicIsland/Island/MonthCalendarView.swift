@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 日历板块的左栏：当月月历。今天带描边，选中日反白，点一天右栏就列那天的日程。
+/// 日历板块的左栏：月历。今天带描边，选中日反白，点一天右栏就列那天的日程；左右箭头翻月份。
 struct MonthCalendarView: View {
     @ObservedObject var calendar: CalendarService = CalendarService.shared
 
@@ -10,23 +10,31 @@ struct MonthCalendarView: View {
         f.dateFormat = "M月"
         return f
     }()
+    private static let monthYearFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy年M月"
+        return f
+    }()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: "calendar")
                     .font(.system(size: 9.5, weight: .semibold))
-                Text(Self.monthFormat.string(from: calendar.selectedDate))
+                Text(monthTitle)
                     .font(.system(size: 9.5, weight: .semibold))
-                Spacer(minLength: 0)
-                if !calendar.isToday {
-                    Button("回到今天") {
+                    .fixedSize()
+                Spacer(minLength: 2)
+                if !calendar.isCurrentMonth {
+                    Button("今天") {
                         calendar.select(Date())
                     }
                     .buttonStyle(.plain)
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.55))
                 }
+                navButton("chevron.left", delta: -1, help: "上个月")
+                navButton("chevron.right", delta: 1, help: "下个月")
             }
             .foregroundStyle(.white.opacity(0.32))
             .padding(.bottom, 6)
@@ -60,6 +68,28 @@ struct MonthCalendarView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    private var monthTitle: String {
+        let cal = Calendar.current
+        let year = cal.component(.year, from: calendar.displayMonth)
+        let nowYear = cal.component(.year, from: Date())
+        let f = year == nowYear ? Self.monthFormat : Self.monthYearFormat
+        return f.string(from: calendar.displayMonth)
+    }
+
+    private func navButton(_ systemName: String, delta: Int, help: String) -> some View {
+        Button {
+            calendar.shiftMonth(delta)
+        } label: {
+            Image(systemName: systemName)
+                .font(.system(size: 8.5, weight: .semibold))
+                .frame(width: 14, height: 14)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white.opacity(0.42))
+        .help(help)
+    }
+
     private func dayCell(_ day: Date) -> some View {
         let cal = Calendar.current
         let isToday = cal.isDateInToday(day)
@@ -87,13 +117,13 @@ struct MonthCalendarView: View {
         .buttonStyle(.plain)
     }
 
-    /// 当月按周一开头切成若干行（最多 6 行）。
+    /// 当前显示的月份按周一开头切成若干行。
     private var rows: [[Date?]] {
         let cal = Calendar.current
         guard
-            let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: calendar.selectedDate)),
-            let dayRange = cal.range(of: .day, in: .month, for: monthStart)
+            let dayRange = cal.range(of: .day, in: .month, for: calendar.displayMonth)
         else { return [] }
+        let monthStart = calendar.displayMonth
 
         let firstWeekday = cal.component(.weekday, from: monthStart) // 1 = 周日
         let leading = (firstWeekday + 5) % 7
