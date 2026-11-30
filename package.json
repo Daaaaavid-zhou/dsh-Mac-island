@@ -1,0 +1,50 @@
+{
+  "name": "dsh-mac-island",
+  "version": "0.1.0",
+  "description": "macOS 灵动岛：刘海处常驻的播放控制面板，显示网易云歌词、今日日程，可把文件拖上去隔空投送。",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "vendor"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "keywords": [
+    "dsh-plugin",
+    "macos",
+    "dynamic-island",
+    "music",
+    "lyrics",
+    "airdrop",
+    "calendar",
+    "灵动岛",
+    "歌词",
+    "隔空投送"
+  ],
+  "license": "MIT",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Daaaaavid-zhou/dsh-Mac-island.git"
+  },
+  "homepage": "https://github.com/Daaaaavid-zhou/dsh-Mac-island#readme",
+  "bugs": {
+    "url": "https://github.com/Daaaaavid-zhou/dsh-Mac-island/issues"
+  }
+}

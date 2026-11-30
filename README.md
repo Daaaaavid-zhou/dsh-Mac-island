@@ -1,0 +1,100 @@
+# dsh-Mac-island
+
+mac 的灵动岛：贴在刘海上一颗常驻胶囊，左耳是圆形专辑封面、右耳是随封面变色的音波；悬停展开成一块面板，左边控制播放、右边滚动歌词，点顶部的日历图标左半块换成月历、右半块显示当天日程；把文件拖上去松手就是系统隔空投送。
+
+![dsh-Mac-island](assets/island-music.png)
+
+> A Dynamic Island for macOS, packaged as a DSH plugin: music control, scrolling lyrics, drag-and-drop AirDrop, and today's calendar — living in the notch.
+
+## 功能
+
+| 板块 | 能做什么 |
+|---|---|
+| 收起态 | 贴住刘海的胶囊；左耳封面、右耳音波（暂停时定格成静止的柱子），音波颜色取自当前封面主色 |
+| 媒体播放 | 封面 / 歌名 / 歌手、进度条（可拖拽 seek）、上一首 / 播放暂停 / 下一首 |
+| 歌词 | 自动匹配并滚动，当前行 14.5pt 加粗、其余行半透明，上下渐隐；自动跳过作词作曲制作信息行 |
+| 日历 | 顶部点日历图标，左列变月历（可翻到今天，点任意一天），右列显示那天的日程；离开今天后可「回到今天」 |
+| 隔空投送 | 从 Finder 把文件拖到岛上 → 出现「松开后隔空投送 N 个文件」→ 松手弹系统 AirDrop 面板；也可以点右上角图标选文件 |
+
+## 要求
+
+- macOS 14+，Apple Silicon
+- DeepSeek Harness 桌面版（插件形态要求）
+- 想用音乐/歌词：本机装网易云音乐（见下文「网易云怎么接」）
+
+## 安装
+
+市场收录前，直接从仓库本地安装：
+
+1. 克隆本仓库。
+2. DeepSeek Harness → Plugins → Add plugin，选仓库根目录（含 `package.json`）。
+3. 完全退出 DeepSeek Harness（Cmd+Q）再打开 —— 插件会把自带的 `DynamicIsland.app` 复制到 `~/Applications` 并启动。
+
+插件带的三条宿主路由（同源，页面可直接用）：
+
+```text
+GET  /plugins/dsh-mac-island/status    安装 / 运行状态
+POST /plugins/dsh-mac-island/start     启动（已在跑就返回已有 pid）
+POST /plugins/dsh-mac-island/stop      退出
+```
+
+不想让它自动启动：设环境变量 `ISLAND_AUTOSTART=0`。
+
+## 日历权限
+
+第一次点日历图标，面板里会出现「允许访问 / 去设置」。点它之后系统会弹「允许 "DynamicIsland" 访问日历?」，选**允许完全访问**。
+
+弹窗没出现（TCC 状态卡在 notDetermined）时，复位后再试：
+
+```sh
+tccutil reset Calendar local.dsh.dynamicisland
+```
+
+改了二进制要重新授权时也是这一条。日历只在本地读，不会上传。
+
+## 网易云怎么接
+
+播放状态和歌词都是读网易云音乐自己的调试端口（CDP）——不是录屏、不是 Accessibility 抓界面。它必须以调试端口启动：
+
+```sh
+open -n -a /Applications/NeteaseMusic.app --args --remote-debugging-port=9222
+```
+
+岛里读不到歌曲时会显示「重新检测 / 打开网易云」，用上面这条命令重启网易云即可。
+
+> 为什么不用系统 Now Playing：macOS 27 上 `MediaRemote` 对 ad-hoc 签名的第三方进程返回空字典（实测 QuickTime 正在播放时 `INFO_COUNT=0`），这条路走不通。
+
+## 排错
+
+| 现象 | 处理 |
+|---|---|
+| 岛上一直「还没读到正在播放的歌曲」 | 网易云没用 9222 端口启动，见上一节；或播放器确实是别的 App（目前只支持网易云） |
+| 歌词一直「匹配歌词…」 | 歌名带现场版/翻唱后缀时匹配会失败；点下一首换一首，或在 README 提 issue 带上歌名 |
+| 日历一直要授权 | `tccutil reset Calendar local.dsh.dynamicisland` 后重启 app |
+| 音波颜色是默认蓝 | 封面还没下载完，或封面接近灰白（主色饱和度 < 0.08 时退回默认色） |
+| 拖文件没弹 AirDrop | 先确认「系统设置 → 通用 → 隔空投送」里接收是「仅联系人/所有人」；拖到岛上要真的悬停住再松手 |
+
+## 它是怎么工作的
+
+```text
+插件 index.js ──open -n ~/Applications/DynamicIsland.app──▶ 原生 SwiftUI 面板（LSUIElement，不占 Dock）
+                                                    │
+网易云音乐 :9222 (CDP) ──Runtime.evaluate──▶ 歌名/歌手/封面/进度/播放态
+music.163.com 公开歌词接口 ─────────────▶ LRC
+EventKit ────────────────────────▶ 今日日程
+NSSharingService(.sendViaAirDrop) ▶ 隔空投送
+```
+
+- `vendor/DynamicIsland.app`：约 1.9 MB 的 SwiftUI 面板，ad-hoc 签名，首次使用时复制到 `~/Applications`（固定路径，授权才不会每次重装都丢）。
+- 启动必须走 `open`：直接 spawn 可执行文件时 TCC 会把进程算成宿主的子进程，日历授权永远拿不到、连弹窗都不出现。
+- 面板本身是一个 `NSPanel`（`nonactivatingPanel` + 高于状态栏的 window level），所以不会抢焦点、也不占 Dock 和 Cmd-Tab。
+
+## 已知取舍
+
+- 只支持网易云音乐；Spotify / Apple Music 等暂不支持（原因见上）。
+- 没有音源时的展开态左列是空状态，右侧显示今日日程。
+- ad-hoc 签名：每次重新构建都要重授权日历。
+
+## License
+
+MIT
