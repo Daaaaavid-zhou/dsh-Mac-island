@@ -89,6 +89,34 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 顶部导航必须严格落在刘海两侧的"耳朵"里：面板宽 440、刘海 208，所以每条耳朵只有 116pt 可视宽度，
   超出部分会被屏幕物理开孔挡住（第三个 tab 的太阳图标曾有一角被切）。IslandNavBar 现在按 notchWidth 算
   earWidth = (expandedWidth - notchWidth) / 2，左右两组各自居中对齐在这个宽度内，中间留 notchWidth 的空档
+- 通用音源（0.3.0）：MediaRemote 在 macOS 27 对第三方确实返回空（正在播歌时 mrprobe2 仍 INFO_COUNT=0），
+  非网易云来源改成读 CoreAudio 的进程输出列表，实现见 Sources/DynamicIsland/Media/AudioActivity.swift
+  - kAudioHardwarePropertyProcessObjectList → 逐个 process 对象读 kAudioProcessPropertyPID /
+    kAudioProcessPropertyBundleID / kAudioProcessPropertyIsRunningOutput（常量在 SDK 的 AudioHardware.h）
+  - IsRunningOutput=1 只代表"输出流开着"：剪映专业版空闲时也常驻 1。所以首轮扫描到的进程记为基线
+    （since = .distantPast，永远不被选中），只有之后 0→1 的转变才算"真的开始播放"
+  - 坑：基线标记必须按 pid 记下来（baselineMark），否则第二轮扫描（防抖满足后）会把基线进程当成 now，
+    剪映就会一直霸占岛；第一版就是这么错的
+  - 连续 2 轮（约 2 秒）都在出声才算数，滤掉系统提示音；com.apple.* 只认 activationPolicy == .regular
+    的窗口应用（音乐/QuickTime/浏览器），跳过 controlcenter、assistantd 这类守护进程
+  - 优先级：网易云在播 > 外部来源 > 网易云暂停中的曲目 > MediaRemote/空。外部来源拿不到曲目，
+    NowPlaying.appName 非空 → LyricsEngine 直接清空歌词、不发请求，右栏只写「暂未找到歌词」，
+    控件区换成「暂不支持控制这个应用」，进度条隐藏
+  - 无 bundle 的 CLI 进程（afplay）用 proc_pidpath 取可执行文件名兜底，否则名字为空会被过滤掉
+- 通用音源收口（0.3.1）：
+  - 只认媒体 / 音乐软件：AudioActivity.mediaBundles 白名单（哔哩哔哩 com.bilibili.bilibiliPC、
+    QuickTime、Music、Podcasts、QQ 音乐、Spotify、IINA、VLC、Chrome/Safari/Edge/Firefox 等），
+    再用 LSApplicationCategoryType 是 music/video 兜底。剪辑（剪映 com.lemon.lvpro）、会议、
+    语音都被挡掉；afplay 这类命令行工具也不上了
+  - 标题来自窗口标题：AXUIElementCreateApplication → kAXMainWindow / kAXFocusedWindow / kAXWindows
+    → kAXTitleAttribute，去掉「 - Google Chrome」这类尾巴，等于应用名就当没标题。
+    AX 元素不能写 as? AXUIElement（Swift 报 conditional downcast will always succeed），
+    要用 CFGetTypeID 判断 + unsafeBitCast，CFArray 里的元素用 Unmanaged.fromOpaque 取
+  - 读窗口标题要「辅助功能」权限：AXIsProcessTrusted() 为 false 时第一次出现外部媒体会
+    调 AXIsProcessTrustedWithOptions(prompt: true) 弹一次系统提示（点「打开系统设置」，
+    在「设备控制和数据访问 / 辅助功能」里勾上 DynamicIsland；权限按签名身份记，重编译不用重给）。
+    实测授权后 QuickTime 标题直接显示成文件名 long.wav
+- 外部来源 UI：右栏只有一行「暂未找到歌词」，左列去掉「暂不支持控制这个应用」，只留封面 + 标题 + 音波
 
 ## 唯一未决问题：网易云是否向 MediaRemote 上报
 - 17:20 / 17:22 两次探针均返回 INFO_COUNT=0、IS_PLAYING=false，但当时没有任何曲目在播放，

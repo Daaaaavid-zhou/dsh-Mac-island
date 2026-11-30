@@ -15,6 +15,8 @@ final class AudioActivity: ObservableObject {
         let pid: pid_t
         let bundleID: String
         let name: String
+        /// 从窗口标题读到的内容标题（视频名 / 网页标题）；读不到就是 nil。
+        let title: String?
         let icon: NSImage?
     }
 
@@ -52,6 +54,36 @@ final class AudioActivity: ObservableObject {
         if bundleID.hasPrefix("com.apple.speech") { return true }
         if bundleID.hasPrefix("com.apple.Siri") { return true }
         return false
+    }
+
+    /// 只认媒体 / 音乐软件。剪辑、会议、语音这些即使有输出流也不上岛。
+    private let mediaBundles: Set<String> = [
+        "com.bilibili.bilibiliPC",
+        "com.apple.Music",
+        "com.apple.QuickTimePlayerX",
+        "com.apple.TV",
+        "com.apple.podcasts",
+        "com.tencent.QQMusic",
+        "com.spotify.client",
+        "com.colliderli.iina",
+        "org.videolan.vlc",
+        "com.google.Chrome",
+        "com.apple.Safari",
+        "company.thebrowser.Browser",
+        "com.microsoft.edgemac",
+        "org.mozilla.firefox",
+        "com.tencent.kugou",
+        "com.kuwo.mac"
+    ]
+
+    private func isMediaApp(bundleID: String) -> Bool {
+        if mediaBundles.contains(bundleID) { return true }
+        // 一些播放器把自己的 bundle id 挂在别的命名空间下，用 App 分类兜底
+        guard bundleID.isEmpty == false,
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
+              let category = Bundle(url: url)?.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String
+        else { return false }
+        return category == "public.app-category.music" || category == "public.app-category.video"
     }
 
     private init() {}
@@ -115,8 +147,87 @@ final class AudioActivity: ObservableObject {
             if current != nil { current = nil }
             return
         }
-        if current?.pid == pid { return }
-        current = Source(pid: pid, bundleID: info.bundleID, name: info.name, icon: icon(for: info))
+        if current?.pid == pid {
+            refreshTitle(for: pid, info: info)
+            return
+        }
+        ensureAccessibility()
+        current = Source(pid: pid, bundleID: info.bundleID, name: info.name,
+                         title: contentTitle(pid: pid, appName: info.name), icon: icon(for: info))
+    }
+
+    // MARK: - 窗口标题（视频名 / 网页标题）
+
+    private var askedForAccessibility = false
+
+    /// 读窗口标题需要「辅助功能」权限。第一次出现外部媒体时才请求，拒绝也不影响其它功能。
+    private func ensureAccessibility() {
+        if AXIsProcessTrusted() {
+            DebugLog.line("ax trusted")
+            return
+        }
+        guard !askedForAccessibility else { return }
+        askedForAccessibility = true
+        DebugLog.line("ax not trusted, request prompt")
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+    }
+
+    private func refreshTitle(for pid: pid_t, info: ProcessInfoLite) {
+        let title = contentTitle(pid: pid, appName: info.name)
+        guard title != current?.title else { return }
+        current = Source(pid: pid, bundleID: info.bundleID, name: info.name, title: title, icon: icon(for: info))
+    }
+
+    private func contentTitle(pid: pid_t, appName: String) -> String? {
+        guard AXIsProcessTrusted(), let raw = windowTitle(pid: pid) else { return nil }
+        return cleanTitle(raw, appName: appName)
+    }
+
+    private func windowTitle(pid: pid_t) -> String? {
+        let app = AXUIElementCreateApplication(pid)
+        for attribute in [kAXMainWindowAttribute, kAXFocusedWindowAttribute, kAXWindowsAttribute] {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(app, attribute as CFString, &value) == .success, let value else { continue }
+            let type = CFGetTypeID(value)
+            if type == AXUIElementGetTypeID() {
+                let window = unsafeBitCast(value, to: AXUIElement.self)
+                if let text = title(of: window) { return text }
+            } else if type == CFArrayGetTypeID() {
+                let array = unsafeBitCast(value, to: CFArray.self)
+                let count = CFArrayGetCount(array)
+                for index in 0..<count {
+                    guard let raw = CFArrayGetValueAtIndex(array, index) else { continue }
+                    let window = Unmanaged<AXUIElement>.fromOpaque(raw).takeUnretainedValue()
+                    if let text = title(of: window) { return text }
+                }
+            }
+        }
+        return nil
+    }
+
+    private func title(of element: AXUIElement) -> String? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &value) == .success,
+              let text = value as? String else { return nil }
+        return text
+    }
+
+    /// 去掉「 - Google Chrome」这类尾巴；窗口标题等于应用名时视为没有标题。
+    private func cleanTitle(_ raw: String, appName: String) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffixes = [
+            " - Google Chrome", " - Microsoft Edge", " — Mozilla Firefox", " - Safari", " — Safari",
+            " - 哔哩哔哩", " - bilibili", " - IINA", " - VLC media player",
+            " - QuickTime Player", " - Spotify", " - Music", " - Apple Music"
+        ]
+        for suffix in suffixes where text.hasSuffix(suffix) {
+            text = String(text.dropLast(suffix.count))
+            break
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text != appName else { return nil }
+        return text
     }
 
     private struct ProcessInfoLite {
@@ -130,9 +241,11 @@ final class AudioActivity: ObservableObject {
             guard let pid = pid(of: object), pid > 0, pid != selfPid else { continue }
             guard isRunningOutput(object) else { continue }
             let bundleID = bundleID(of: object)
-            if isExcluded(bundleID: bundleID) { continue }
+            let host = hostBundleID(bundleID) ?? bundleID
+            if isExcluded(bundleID: bundleID) || isExcluded(bundleID: host) { continue }
+            guard isMediaApp(bundleID: host) else { continue }
             // com.apple.* 只认真正的窗口应用（音乐 / 播客 / 浏览器），跳过各种守护进程
-            if bundleID.hasPrefix("com.apple.") {
+            if host.hasPrefix("com.apple.") {
                 let app = NSRunningApplication(processIdentifier: pid)
                 if app?.activationPolicy != .regular { continue }
             }

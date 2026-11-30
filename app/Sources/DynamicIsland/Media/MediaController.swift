@@ -106,13 +106,17 @@ final class MediaController: ObservableObject {
         if !nowPlaying.hasTrack { refresh() }
     }
 
-    /// 只有应用级信息：显示应用名与应用图标，播放态按「在出声」算。
+    /// 外部来源：有窗口标题就显示标题（视频名 / 网页标题），否则退回应用名。
     private func applyActivity(_ source: AudioActivity.Source) {
-        if !usingNetease, nowPlaying.appName == source.name, nowPlaying.artwork != nil { return }
+        let appName = source.name
+        let contentTitle = (source.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = contentTitle.isEmpty ? appName : contentTitle
+        let artist = contentTitle.isEmpty ? "正在播放声音" : appName
+        if !usingNetease, nowPlaying.appName == appName, nowPlaying.title == title, nowPlaying.artwork != nil { return }
         var next = NowPlaying()
-        next.title = source.name
-        next.artist = "正在播放声音"
-        next.appName = source.name
+        next.title = title
+        next.artist = artist
+        next.appName = appName
         next.artwork = source.icon
         next.rate = 1
         usingNetease = false

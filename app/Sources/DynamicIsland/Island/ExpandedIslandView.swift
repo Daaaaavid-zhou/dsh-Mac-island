@@ -74,22 +74,12 @@ struct ExpandedIslandView: View {
         }
     }
 
-    /// 外部音源（视频 / 播客 / 别的播放器）拿不到曲目，右栏说明为什么不显示歌词。
+    /// 外部音源（视频 / 播客 / 别的播放器）拿不到歌词，右栏只留一句说明。
     private var externalColumn: some View {
-        VStack(spacing: 7) {
-            Image(systemName: "waveform")
-                .font(.system(size: 17, weight: .light))
-                .foregroundStyle(.white.opacity(0.22))
-            Text("不显示歌词")
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.42))
-            Text("视频、播客这类内容没有歌词")
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.26))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Text("暂未找到歌词")
+            .font(.system(size: 11.5))
+            .foregroundStyle(.white.opacity(0.34))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// 日历优先；ISLAND_FORCE_AGENDA=1 仍然可以强制显示日程。
@@ -136,28 +126,13 @@ struct ExpandedIslandView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Spacer(minLength: 8)
-            if track.isExternal {
-                externalHint
-            } else {
+            if !track.isExternal {
                 progressBlock
                 Spacer(minLength: 6)
                 controls
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-    }
-
-    /// 别家应用的播放没有 IPC 通道，只能显示、不能控制。
-    private var externalHint: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "speaker.wave.2.fill").font(.system(size: 10, weight: .medium))
-            Text("暂不支持控制这个应用")
-                .font(.system(size: 10.5))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.white.opacity(0.36))
     }
 
     private var header: some View {
