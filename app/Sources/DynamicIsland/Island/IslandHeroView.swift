@@ -13,6 +13,8 @@ struct IslandHeroView: View {
     var topInset: CGFloat
     var notchWidth: CGFloat
     var hostWidth: CGFloat
+    /// 播放源选择器打开时，封面位上改成当前播放器的应用图标（由内容层绘制）。
+    var coverHidden = false
 
     private var accentColor: Color { Color(nsColor: accent) }
 
@@ -22,13 +24,13 @@ struct IslandHeroView: View {
 
     private var wing: CGFloat { IslandMetrics.collapsedExtraWidth / 2 }
     private var contentTop: CGFloat { topInset + 6 }
-    private var coverSize: CGFloat { expanded ? 42 : 24 }
+    private var coverSize: CGFloat { expanded ? 34 : 24 }
 
-    /// 展开态：左列里 18pt 内边距 + 42pt 封面。
+    /// 展开态：左列里 18pt 内边距 + 34pt 封面。
     /// 收起态：窗口正中两侧的"耳朵"中心，左侧那块再往左上挪一点贴住刘海。
     private var coverCenter: CGPoint {
         if expanded {
-            return CGPoint(x: 18 + 21, y: contentTop + 21)
+            return CGPoint(x: 18 + 17, y: contentTop + 17)
         }
         return CGPoint(
             x: (hostWidth - collapsedWidth) / 2 + wing / 2 - 4,
@@ -39,7 +41,7 @@ struct IslandHeroView: View {
     /// 展开态：贴在左列右边缘（标题右侧）；收起态：右耳正中。
     private var waveCenter: CGPoint {
         if expanded {
-            return CGPoint(x: 18 + 200 - 9, y: contentTop + 25)
+            return CGPoint(x: 18 + 200 - 9, y: contentTop + 17)
         }
         return CGPoint(
             x: (hostWidth + collapsedWidth) / 2 - wing / 2,
@@ -52,6 +54,7 @@ struct IslandHeroView: View {
             cover
                 .frame(width: coverSize, height: coverSize)
                 .position(coverCenter)
+                .opacity(coverHidden ? 0 : 1)
 
             wave
                 .scaleEffect(expanded ? 0.82 : 1.0)

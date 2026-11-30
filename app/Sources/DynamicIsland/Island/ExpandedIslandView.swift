@@ -17,35 +17,49 @@ struct ExpandedIslandView: View {
     var body: some View {
         VStack(spacing: 0) {
             // 导航条占据刘海高度的左右两块"耳朵"，不额外增加面板高度
-            IslandNavBar(section: $model.section, notchWidth: model.notchWidth, onAirdrop: onAirdrop)
-                .frame(height: topInset)
+            IslandNavBar(
+                section: $model.section,
+                pickerOpen: $model.sourcePickerOpen,
+                notchWidth: model.notchWidth,
+                onAirdrop: onAirdrop
+            )
+            .frame(height: topInset)
 
-            HStack(alignment: .top, spacing: 14) {
-                Group {
-                    if model.section == .calendar {
-                        MonthCalendarView()
-                    } else if model.section == .weather {
-                        WeatherPanelView()
-                    } else if track.hasTrack {
-                        mediaColumn
-                    } else {
-                        emptyColumn
+            if model.section == .tasks {
+                // 任务面板需要整行宽度，不分左右两栏
+                TaskBoardView()
+                    .padding(.horizontal, 18)
+                    .padding(.top, 6)
+                    .padding(.bottom, 12)
+                    .frame(maxHeight: .infinity)
+            } else {
+                HStack(alignment: .top, spacing: 14) {
+                    Group {
+                        if model.section == .calendar {
+                            MonthCalendarView()
+                        } else if model.section == .weather {
+                            WeatherPanelView()
+                        } else if track.hasTrack {
+                            mediaColumn
+                        } else {
+                            emptyColumn
+                        }
                     }
+                    .frame(width: 200)
+
+                    Rectangle()
+                        .fill(Color.white.opacity(0.07))
+                        .frame(width: 1)
+                        .padding(.vertical, 6)
+
+                    rightColumn
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(width: 200)
-
-                Rectangle()
-                    .fill(Color.white.opacity(0.07))
-                    .frame(width: 1)
-                    .padding(.vertical, 6)
-
-                rightColumn
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
+                .frame(maxHeight: .infinity)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 6)
-            .padding(.bottom, 12)
-            .frame(maxHeight: .infinity)
         }
     }
 
@@ -137,26 +151,82 @@ struct ExpandedIslandView: View {
 
     private var header: some View {
         HStack(spacing: 11) {
-            // 封面由 IslandHeroView 统一绘制（展开/收起共享同一次位移动画），这里只占位
-            Color.clear.frame(width: 42, height: 42)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(track.title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .allowsTightening(true)
-                Text(track.artist.isEmpty ? "未知歌手" : track.artist)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+            if model.sourcePickerOpen {
+                sourcePicker
+            } else {
+                // 封面由 IslandHeroView 统一绘制，这里只放一个透明的点击区
+                Button {
+                    model.sourcePickerOpen = true
+                } label: {
+                    Color.clear
+                        .frame(width: 34, height: 34)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("切换播放源")
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(track.title)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .allowsTightening(true)
+                    Text(track.artist.isEmpty ? "未知歌手" : track.artist)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 2)
+                // 音波同样交给主视图，这里只留出它占据的宽度
+                Color.clear.frame(width: 18, height: 12)
             }
-            .layoutPriority(1)
-            Spacer(minLength: 2)
-            // 音波同样交给主视图，这里只留出它占据的宽度
-            Color.clear.frame(width: 18, height: 12)
         }
+        .frame(height: 34)
+        .animation(.easeOut(duration: 0.18), value: model.sourcePickerOpen)
+    }
+
+    /// 点开封面后：当前源留在封面位，其余最近的播放源向右滑出一排，可横向滑动。
+    private var sourcePicker: some View {
+        HStack(spacing: 8) {
+            if let current = currentSource {
+                sourceButton(current, isCurrent: true)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(otherSources) { source in
+                        sourceButton(source, isCurrent: false)
+                    }
+                }
+                .padding(.trailing, 2)
+            }
+            .frame(height: 34)
+        }
+        .transition(.move(edge: .leading).combined(with: .opacity))
+    }
+
+    private var currentSource: PlaybackSource? {
+        media.sources.first(where: { $0.isCurrent }) ?? media.sources.first
+    }
+
+    private var otherSources: [PlaybackSource] {
+        let currentID = currentSource?.id
+        return media.sources.filter { $0.id != currentID }
+    }
+
+    private func sourceButton(_ source: PlaybackSource, isCurrent: Bool) -> some View {
+        Button {
+            if !isCurrent {
+                media.selectSource(source.id)
+            }
+            model.sourcePickerOpen = false
+        } label: {
+            SourceIconView(image: source.icon, size: 34, highlighted: isCurrent)
+        }
+        .buttonStyle(.plain)
+        .help(source.name)
     }
 
     private var artwork: some View {
@@ -174,7 +244,7 @@ struct ExpandedIslandView: View {
                     .foregroundStyle(.white.opacity(0.28))
             }
         }
-        .frame(width: 42, height: 42)
+        .frame(width: 34, height: 34)
     }
 
     private var progressBlock: some View {
@@ -250,6 +320,38 @@ struct ExpandedIslandView: View {
         guard seconds.isFinite, seconds > 0 else { return "0:00" }
         let total = Int(seconds.rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+/// 播放源图标：圆形底 + 应用图标。
+struct SourceIconView: View {
+    let image: NSImage?
+    var size: CGFloat = 34
+    var highlighted = false
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Color.white.opacity(0.1))
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: size * 0.72, height: size * 0.72)
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: size * 0.3, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(
+            Circle().strokeBorder(
+                Color.white.opacity(highlighted ? 0.55 : 0.1),
+                lineWidth: highlighted ? 1.2 : 0.6
+            )
+        )
+        .contentShape(Circle())
     }
 }
 

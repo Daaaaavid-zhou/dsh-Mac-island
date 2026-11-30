@@ -16,6 +16,8 @@ enum IslandSection: String {
     case media
     case calendar
     case weather
+    /// 导航最右侧：DSH 正在跑的任务与进度。
+    case tasks
 }
 
 final class IslandViewModel: ObservableObject {
@@ -28,4 +30,6 @@ final class IslandViewModel: ObservableObject {
     /// 有文件悬停在岛上（显示投放提示）。
     @Published var dropActive = false
     @Published var dropCount = 0
+    /// 点开封面后，把最近用过的播放源横向排出来。
+    @Published var sourcePickerOpen = false
 }

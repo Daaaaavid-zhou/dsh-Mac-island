@@ -127,8 +127,15 @@ final class IslandWindowController {
             model.section = forced
             DebugLog.line("forced section=\(forced.rawValue)")
             if forced == .weather { WeatherService.shared.start() }
+            if forced == .tasks { HarnessService.shared.start() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.setExpanded(true)
+            }
+            // 调试：ISLAND_PICKER=1 时展开后直接打开播放源选择器，便于截图
+            if ProcessInfo.processInfo.environment["ISLAND_PICKER"] == "1" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+                    self?.model.sourcePickerOpen = true
+                }
             }
         }
     }
@@ -179,6 +186,8 @@ final class IslandWindowController {
         DebugLog.line("setExpanded \(expanded) section=\(model.section.rawValue)")
         model.expanded = expanded
         media.setActive(expanded)
+        // 收起时把播放源选择器也收掉，下次展开还是干净的单曲视图
+        if !expanded { model.sourcePickerOpen = false }
         let screen = ScreenGeometry.targetScreen()
         let target = expanded
             ? ScreenGeometry.expandedFrame(

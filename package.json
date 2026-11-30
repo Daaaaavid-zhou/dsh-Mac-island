@@ -1,7 +1,7 @@
 {
   "name": "dsh-mac-island",
-  "version": "0.3.2",
-  "description": "macOS 灵动岛：刘海处常驻的播放控制面板，显示网易云歌词、今日日程，可把文件拖上去隔空投送。",
+  "version": "0.4.0",
+  "description": "macOS 灵动岛：刘海处常驻的播放控制面板，显示歌词、天气与日程，可切换播放源、看 DSH 任务进度，也能把文件拖上去隔空投送。",
   "type": "module",
   "exports": {
     ".": "./index.js",

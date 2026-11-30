@@ -9,6 +9,10 @@ final class MediaController: ObservableObject {
     @Published private(set) var nowPlaying = NowPlaying()
     /// 从封面里抽出来的主色，给收起态的音波用。
     @Published private(set) var accent: NSColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1)
+    /// 播放源选择器里可选的应用：网易云 + 最近用过的外部播放器。
+    @Published private(set) var sources: [PlaybackSource] = []
+    /// 当前显示的是哪个源：netease / 应用的 bundleID / 空。
+    @Published private(set) var currentSourceID = ""
 
     private let bridge = MediaRemoteBridge.shared
     private let netease = NeteaseBridge.shared
@@ -24,6 +28,8 @@ final class MediaController: ObservableObject {
     private var latestNetease: NeteaseState?
     private var usingNetease = false
     private var lastAccentSource: NSImage?
+    /// 用户在封面上手动选过的源，优先于自动优先级；源消失时自动失效。
+    private var preferredID: String?
 
     private init() {}
 
@@ -53,7 +59,15 @@ final class MediaController: ObservableObject {
         // 通用来源：CoreAudio 检测哪家应用刚开始出声（没有曲目信息，所以不会有歌词）
         AudioActivity.shared.start()
         activitySub = AudioActivity.shared.$current
-            .sink { [weak self] _ in self?.recompute() }
+            .sink { [weak self] source in
+                guard let self else { return }
+                // 手动选的是 A，结果 B 开始出声了：让位给自动优先级
+                if let source, let preferred = self.preferredID,
+                   preferred != "netease", preferred != source.bundleID {
+                    self.preferredID = nil
+                }
+                self.recompute()
+            }
 
         // MediaRemote 在这台机器上拿不到数据，没必要每秒钟问一次；放大到 30 秒兜底即可
         let poll = Timer(timeInterval: 30, repeats: true) { _ in
@@ -88,10 +102,34 @@ final class MediaController: ObservableObject {
 
     // MARK: - 数据落地
 
-    /// 数据源选择：网易云有歌且（在播 或 没有别的声音）时用网易云，否则让位给正在出声的应用。
+    /// 数据源选择：手动选过的源优先；否则网易云有歌且（在播 或 没有别的声音）时用网易云，
+    /// 再让位给正在出声的应用。
     private func recompute() {
+        applyPriority()
+        rebuildSources()
+    }
+
+    private func applyPriority() {
         let state = netease.connected ? latestNetease : nil
         let activity = AudioActivity.shared.current
+
+        if let preferredID {
+            if preferredID == "netease", let state, state.hasTrack {
+                applyNetease(state)
+                return
+            }
+            if preferredID != "netease" {
+                if let activity, activity.bundleID == preferredID {
+                    applyActivity(activity)
+                    return
+                }
+                if AudioActivity.shared.recent.contains(where: { $0.bundleID == preferredID }) {
+                    applyPreferredPlaceholder(preferredID)
+                    return
+                }
+                self.preferredID = nil
+            }
+        }
 
         if let state, state.hasTrack, state.playing || activity == nil {
             applyNetease(state)
@@ -103,9 +141,83 @@ final class MediaController: ObservableObject {
         }
         if usingNetease {
             usingNetease = false
+            currentSourceID = ""
             baseElapsed = 0
             nowPlaying = NowPlaying()
         }
+    }
+
+    /// 选中的外部应用此刻没有音频输出：先把它带到前台，界面上给一个「已切换」的占位，
+    /// 等它真的出声后再换成实际内容。
+    private func applyPreferredPlaceholder(_ bundleID: String) {
+        guard let entry = AudioActivity.shared.recent.first(where: { $0.bundleID == bundleID }),
+              !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else {
+            preferredID = nil
+            return
+        }
+        var next = NowPlaying()
+        next.title = entry.name
+        next.artist = "已切换 · 播放后显示内容"
+        next.appName = entry.name
+        next.artwork = AudioActivity.shared.icon(forBundleID: bundleID)
+        next.rate = 0
+        usingNetease = false
+        baseElapsed = 0
+        baseStamp = Date()
+        currentSourceID = bundleID
+        nowPlaying = next
+        updateAccent(next.artwork)
+    }
+
+    /// 播放源列表：网易云在最前，其余按最近使用排序，最多四个。
+    private func rebuildSources() {
+        var list: [PlaybackSource] = []
+        var seen = Set<String>()
+
+        // 注意：@Published 在 willSet 阶段发通知，sink 里读 netease.state 拿到的还是旧值，
+        // 所以这里必须用订阅缓存下来的 latestNetease。
+        if netease.connected, let latest = latestNetease, latest.hasTrack {
+            seen.insert("netease")
+            list.append(PlaybackSource(
+                id: "netease",
+                name: "网易云音乐",
+                icon: AudioActivity.shared.icon(forBundleID: "com.netease.163music"),
+                isCurrent: currentSourceID == "netease"
+            ))
+        }
+        if let activity = AudioActivity.shared.current, seen.insert(activity.bundleID).inserted {
+            list.append(PlaybackSource(
+                id: activity.bundleID,
+                name: activity.name,
+                icon: activity.icon ?? AudioActivity.shared.icon(forBundleID: activity.bundleID),
+                isCurrent: currentSourceID == activity.bundleID
+            ))
+        }
+        for known in AudioActivity.shared.recent where seen.insert(known.bundleID).inserted {
+            list.append(PlaybackSource(
+                id: known.bundleID,
+                name: known.name,
+                icon: AudioActivity.shared.icon(forBundleID: known.bundleID),
+                isCurrent: currentSourceID == known.bundleID
+            ))
+        }
+        let capped = Array(list.prefix(4))
+        if sources != capped { sources = capped }
+    }
+
+    /// 点播放源图标：网易云会尝试恢复播放，外部应用只切显示（并把窗口带到前台）。
+    func selectSource(_ id: String) {
+        guard id != currentSourceID else { return }
+        preferredID = id
+        if id == "netease" {
+            if let state = latestNetease, state.hasTrack, !state.playing {
+                netease.togglePlayPause()
+            }
+        } else if AudioActivity.shared.current?.bundleID != id,
+                  let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
+            app.activate(options: [.activateIgnoringOtherApps])
+        }
+        recompute()
     }
 
     /// 外部来源：有窗口标题就显示标题（视频名 / 网页标题），否则退回应用名。
@@ -122,6 +234,7 @@ final class MediaController: ObservableObject {
         next.artwork = source.icon
         next.rate = 1
         usingNetease = false
+        currentSourceID = source.bundleID
         baseElapsed = 0
         baseStamp = Date()
         nowPlaying = next
@@ -138,6 +251,7 @@ final class MediaController: ObservableObject {
             return
         }
         usingNetease = true
+        currentSourceID = "netease"
         baseElapsed = state.elapsed
         baseStamp = Date()
         var next = nowPlaying

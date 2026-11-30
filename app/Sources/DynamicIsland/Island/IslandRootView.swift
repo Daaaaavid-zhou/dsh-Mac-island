@@ -31,10 +31,11 @@ struct IslandRootView: View {
                         expanded: model.expanded,
                         topInset: model.topInset,
                         notchWidth: model.notchWidth,
-                        hostWidth: geo.size.width
+                        hostWidth: geo.size.width,
+                        coverHidden: model.expanded && model.sourcePickerOpen
                     )
-                    // 展开在日历/天气板块时左列被占，封面与音波先退场
-                    .opacity(model.expanded && (model.section == .calendar || model.section == .weather) ? 0 : 1)
+                    // 展开在日历/天气/任务板块时左列被占，封面与音波先退场
+                    .opacity(model.expanded && model.section != .media ? 0 : 1)
                     .allowsHitTesting(false)
                     .animation(.easeOut(duration: 0.14), value: model.section)
                 }

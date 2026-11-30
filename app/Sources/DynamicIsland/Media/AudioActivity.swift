@@ -26,6 +26,18 @@ final class AudioActivity: ObservableObject {
     /// 当前正在出声的应用；nil 表示没有（或只有基线进程）。
     @Published private(set) var current: Source?
 
+    /// 最近用过的外部播放源（不含网易云，网易云由 CDP 单独管理）。
+    /// 只存 bundleID 与名字，图标按需取，避免把 NSImage 序列化。
+    struct KnownSource: Identifiable, Equatable {
+        var id: String { bundleID }
+        let bundleID: String
+        let name: String
+    }
+
+    @Published private(set) var recent: [KnownSource] = []
+
+    private static let recentKey = "island.recentSources"
+
     private struct Info {
         let bundleID: String
         let name: String
@@ -47,7 +59,14 @@ final class AudioActivity: ObservableObject {
     private var iconCache: [String: NSImage] = [:]
     private var askedForAccessibility = false
 
-    private init() {}
+    private init() {
+        if let saved = UserDefaults.standard.array(forKey: Self.recentKey) as? [[String: String]] {
+            recent = saved.compactMap { dict in
+                guard let bundleID = dict["bundleID"], let name = dict["name"], !bundleID.isEmpty else { return nil }
+                return KnownSource(bundleID: bundleID, name: name)
+            }
+        }
+    }
 
     func start() {
         guard !started else { return }
@@ -135,6 +154,7 @@ final class AudioActivity: ObservableObject {
         ensureAccessibility()
         current = Source(pid: pid, bundleID: info.bundleID, name: info.name,
                          title: nil, icon: icon(for: info))
+        recordRecent(bundleID: info.bundleID, name: info.name)
         refreshTitleIfNeeded(pid: pid, info: info, force: true)
     }
 
@@ -171,6 +191,33 @@ final class AudioActivity: ObservableObject {
         guard let image = AudioScanner.icon(bundleID: info.bundleID) else { return nil }
         iconCache[info.name] = image
         return image
+    }
+
+    /// 给播放源选择器取图标（网易云也用同一套）。
+    func icon(forBundleID bundleID: String) -> NSImage? {
+        AudioScanner.icon(bundleID: bundleID)
+    }
+
+    /// 记住最近用过的三个外部播放源，重复出现时提到最前面。
+    private func recordRecent(bundleID: String, name: String) {
+        guard !bundleID.isEmpty, !name.isEmpty else { return }
+        if recent.first?.bundleID == bundleID {
+            if recent[0].name != name {
+                recent[0] = KnownSource(bundleID: bundleID, name: name)
+                persistRecent()
+            }
+            return
+        }
+        var list = recent.filter { $0.bundleID != bundleID }
+        list.insert(KnownSource(bundleID: bundleID, name: name), at: 0)
+        if list.count > 3 { list = Array(list.prefix(3)) }
+        recent = list
+        persistRecent()
+    }
+
+    private func persistRecent() {
+        let payload = recent.map { ["bundleID": $0.bundleID, "name": $0.name] }
+        UserDefaults.standard.set(payload, forKey: Self.recentKey)
     }
 }
 

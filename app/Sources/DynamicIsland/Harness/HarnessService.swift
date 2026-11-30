@@ -1,0 +1,172 @@
+import Foundation
+
+/// 一条 DSH 任务（一个会话）的进度快照。
+struct HarnessTask: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let running: Bool
+    let completed: Int
+    let total: Int
+    let step: Int
+    let lastActive: Date
+
+    /// 没有 todo 或一条都还没完成时返回 nil，界面用「进行中」的不确定进度条，
+    /// 免得 0/6 被画成一根空槽看着像卡住。
+    var progress: Double? {
+        guard total > 0, completed > 0 else { return nil }
+        return min(1, Double(completed) / Double(total))
+    }
+
+    var detail: String {
+        if running {
+            if total > 0, step > 0 { return "第 \(step) 步 · \(completed)/\(total)" }
+            if total > 0 { return "\(completed)/\(total)" }
+            return step > 0 ? "第 \(step) 步" : "运行中"
+        }
+        return "空闲"
+    }
+}
+
+/// 从 DSH 的会话缓存里读「现在有哪些任务、各自走到哪」。
+///
+/// Web GUI 的 /api 需要启动 URL 里的 token，桌面端拿不到，所以直接读
+/// ~/.dsh/storages/session_projcache/sessions/session-*.json（未压缩的会话快照）。
+/// 解析全部放在后台队列，只重新解析 mtime 变化的文件。
+@MainActor
+final class HarnessService: ObservableObject {
+    static let shared = HarnessService()
+
+    @Published private(set) var tasks: [HarnessTask] = []
+
+    private var timer: Timer?
+    private var started = false
+    private var scanning = false
+    private var mtimes: [String: Date] = [:]
+    private var cached: [String: HarnessTask] = [:]
+    private let queue = DispatchQueue(label: "local.dsh.island.harness", qos: .utility)
+
+    private init() {}
+
+    func start() {
+        guard !started else { return }
+        started = true
+        refresh()
+        let t = Timer(timeInterval: 4, repeats: true) { _ in
+            MainActor.assumeIsolated { HarnessService.shared.refresh() }
+        }
+        t.tolerance = 1.5
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    func refresh() {
+        guard !scanning else { return }
+        scanning = true
+        let directory = HarnessScanner.directory
+        let knownMtimes = mtimes
+        let knownTasks = cached
+        queue.async { [weak self] in
+            let result = HarnessScanner.scan(directory: directory, mtimes: knownMtimes, cached: knownTasks)
+            Task { @MainActor in
+                guard let self else { return }
+                self.mtimes = result.mtimes
+                self.cached = result.tasks
+                self.tasks = result.ordered
+                self.scanning = false
+            }
+        }
+    }
+}
+
+/// 后台解析：只碰文件系统与 JSONSerialization。
+private enum HarnessScanner {
+    static var directory: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".dsh/storages/session_projcache/sessions", isDirectory: true)
+    }
+
+    struct Result {
+        let mtimes: [String: Date]
+        let tasks: [String: HarnessTask]
+        let ordered: [HarnessTask]
+    }
+
+    static func scan(directory: URL, mtimes: [String: Date], cached: [String: HarnessTask]) -> Result {
+        var newMtimes: [String: Date] = [:]
+        var newTasks: [String: HarnessTask] = [:]
+        var all: [HarnessTask] = []
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey]
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: Array(keys),
+            options: [.skipsHiddenFiles]
+        )) ?? []
+
+        for url in urls where url.pathExtension == "json" {
+            let path = url.path
+            let mtime = (try? url.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
+            newMtimes[path] = mtime
+            if mtimes[path] == mtime, let known = cached[path] {
+                newTasks[path] = known
+                all.append(known)
+                continue
+            }
+            if let parsed = parse(url) {
+                newTasks[path] = parsed
+                all.append(parsed)
+            }
+        }
+
+        // 运行中的排在前面，同状态按最近活跃时间倒序
+        all.sort { lhs, rhs in
+            lhs.running == rhs.running ? lhs.lastActive > rhs.lastActive : lhs.running
+        }
+        return Result(mtimes: newMtimes, tasks: newTasks, ordered: all)
+    }
+
+    private static func parse(_ url: URL) -> HarnessTask? {
+        guard let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let record = root["record"] as? [String: Any],
+              let rows = record["rows"] as? [String: Any] else { return nil }
+
+        func value(_ key: String) -> Any? {
+            (rows[key] as? [String: Any])?["val"]
+        }
+
+        let title = ((value("title") as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+
+        let approval = value("approvalState") as? [String: Any]
+        let boundary = value("turnBoundary") as? [String: Any]
+        let running = (approval?["turnOpen"] as? Bool ?? false)
+            || (boundary?["openTurnStartSeq"] as? NSNumber != nil)
+
+        let stats = value("sessionStats") as? [String: Any]
+        let openStep = stats?["openStep"] as? [String: Any]
+        let step = (openStep?["step"] as? NSNumber)?.intValue ?? 0
+
+        var completed = 0
+        var total = 0
+        if let todos = value("todos") as? [[String: Any]] {
+            total = todos.count
+            completed = todos.reduce(into: 0) { count, todo in
+                if (todo["status"] as? String) == "completed" { count += 1 }
+            }
+        }
+
+        let meta = value("sessionListMetadata") as? [String: Any]
+        let stamp = (meta?["lastPromptAt"] as? NSNumber)?.doubleValue ?? 0
+        let lastActive = Date(timeIntervalSince1970: stamp / 1000)
+
+        return HarnessTask(
+            id: url.deletingPathExtension().lastPathComponent,
+            title: title,
+            running: running,
+            completed: completed,
+            total: total,
+            step: step,
+            lastActive: lastActive
+        )
+    }
+}

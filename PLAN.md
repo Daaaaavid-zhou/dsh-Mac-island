@@ -1,0 +1,147 @@
+# macOS 灵动岛（Dynamic Island）— 设计定稿
+
+## 环境事实（侦察于 2026-11-30 17:20）
+- macOS 27.2.1 (26B131), arm64
+- 仅 Command Line Tools，无 Xcode（xcodebuild 不可用）
+- swiftc / Swift 6.4.2，SDK: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+- MediaRemote 私有框架：dlopen 成功，MRMediaRemoteGetNowPlayingInfo /
+  MRMediaRemoteSendCommand / MRMediaRemoteRegisterForNowPlayingNotifications /
+  MRMediaRemoteSetElapsedTime / MRMediaRemoteGetNowPlayingApplicationIsPlaying 符号齐全
+- EventKit 在 SDK 内可用
+- 0 个代码签名身份 → 只能 ad-hoc 签名（codesign -s -）
+
+## 构建方式
+SPM 可执行目标 + 脚本组装 .app（Info.plist / PkgInfo / ad-hoc codesign）。
+不走 Xcode 工程（无 Xcode）。纯代码 SwiftUI + AppKit，不用 xib。
+
+## 模块
+- Island/  NSPanel(borderless, .statusBar 层级, canJoinAllSpaces + fullScreenAuxiliary)
+           刘海检测：NSScreen.safeAreaInsets.top > 0；无刘海屏幕退化为菜单栏下方胶囊
+           状态机：collapsed pill → hover 展开 → 媒体 / 歌词 / 隔空投送 / 日历
+- Media/   MediaRemoteBridge(dlopen) 全局 now-playing + 命令；AppleScript 兜底 Music/Spotify
+- Lyrics/  LRC 解析 + 时间轴滚动；歌词源可插拔（本地 .lrc 目录优先，网络源默认关闭）
+- AirDrop/ 拖入文件 → 展开成文件 chip → NSSharingService(.sendViaAirDrop) 唤起隔空投送
+- Calendar/EventKit 今日日程 + 下一事件倒计时
+- Settings/ 权限引导 + 模块开关
+
+## 关键约束
+- 不能把像素画进刘海本体：面板中间区域视觉上被刘海遮挡，UI 必须环绕刘海布局
+- ad-hoc 签名下 TCC 授权绑定 cdhash，重新构建后日历/自动化权限会重新弹窗 → 固定 .app 路径，收尾时定型
+- 灵动岛为 .accessory（无 Dock 图标、无菜单栏图标可选）
+
+## 里程碑
+M1 岛壳 + 媒体控制 + 封面 + 进度 + LRC 歌词
+M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
+
+## 验证方式
+构建 → open .app → screencapture -x 截图 → 看图核对渲染，不靠"应该没问题"
+
+## 网易云适配（2026-11-30 17:22 实测）
+- 客户端：/Applications/NeteaseMusic.app，bundle com.netease.163music，版本 3.1.14.3459，是 CEF/Electron 应用
+- 歌词接口匿名可用（需带 Referer: https://music.163.com/ 与常规 UA，否则 403）：
+  - 搜索 GET https://music.163.com/api/search/get?s=<urlencoded>&type=1&limit=5
+  - 歌词 GET https://music.163.com/api/song/lyric?id=<id>&lv=-1&kv=-1&tv=-1
+  - 实测《起风了》返回 71 行带毫秒时间戳的 LRC，uncollected 为 None，无需登录
+- 无版权/无歌词曲目返回单行 "[00:00.00]暂无歌词"，UI 必须识别并降级为纯封面视图
+- fee=8 的 VIP 曲目歌词同样能取到，说明歌词不受付费墙限制
+- 平台以刘海内置屏为主 → 布局以刘海为锚点，无刘海屏幕作为次级退化分支
+
+## 实现要点与踩坑（2026-11-30 定型）
+- MediaRemote 已证伪：ad-hoc 签名进程拿不到 now playing，改用网易云 CDP（--remote-debugging-port=9222）读界面 + 点击它的按钮
+- 无 Xcode 只有 CLT：SwiftUI 宏不可用，项目内禁用 @State/@Binding，状态一律 ObservableObject + @Published，动画用 TimelineView
+- 面板尺寸：收起 332×38（刘海 208 + 两侧各 62 耳朵），展开 440×194（内容 156 + 刘海 37.5）
+- 圆角只圆下沿（CALayer 左上原点，maskedCorners 用 MinY），上沿贴屏幕顶不圆
+- 交互：40Hz 轮询鼠标坐标做悬停判定（SwiftUI .onHover 在窗口改尺寸时会误判离开），进入确认 0.05s、离开 0.4s 后收起；窗口动画 0.36/0.24 + 曲线 (0.33,0,0.2,1)
+- 封面与音波是同一个 IslandHeroView：展开时在左列、收起时滑到两侧耳朵，靠 expanded 状态驱动 position/尺寸动画（0.36/0.24 同曲线）与窗口动画对齐
+- 关键坑：SwiftUI 里放一个比窗口更宽的固定画布，窗口变窄时整块内容不绘制（窗口 332 宽、画布 440 宽时收起态全黑）。
+  修法：用 GeometryReader 把当前窗口宽度传进子视图（hostWidth），所有坐标都在"窗口内"算，不再用超宽画布
+- 顶部导航条放在刘海高度的左右耳朵里（媒体/日历在左，隔空投送/AI 在右），不额外增加面板高度
+- 日历板块（点导航里的日历）：左列换成 Sources/DynamicIsland/Island/MonthCalendarView.swift 的月历
+  （周一开头、今天描边、选中日反白），右列是那天的日程列表；CalendarService 增加 selectedDate + select(_:)，
+  60s 定时刷新沿用同一日期；展开在日历板块时封面/音波淡出（左列已被月历占用）
+- 月历翻月：CalendarService 增加 displayMonth（当前显示的月份 1 号）+ shiftMonth(_:)；翻月时把选中日期落到
+  那个月 1 号并 reload（右栏跟着走）；select(_:) 也会同步 displayMonth，所以点「今天」就跳回本月。
+  网格 rows 改成按 displayMonth 生成，标题跨年时显示「yyyy年M月」
+- 播放模式按钮：读 `[data-testid=tid_playmode_btn]` 里 `span[aria-label]` 的值（order/loop/singleloop/shuffle），
+  点它就能切网易云的播放模式。两个坑：① `el.click()` 对它是无效的，必须手动派发 pointerdown/mousedown/pointerup/mouseup/click
+  一整套事件；② 网易云自己有第四态「顺序播放」，落在那态时再点一下跳到列表循环，所以岛上只有列表循环/单曲循环/随机播放三态
+- 日历 TCC 只在 open 启动时归属正确（直接 spawn 二进制不弹窗、状态永远 notDetermined）
+- 签名身份固定（2026-11-30 晚定型）：ad-hoc 签名每次编译 cdhash 都变，TCC 的 designated requirement 随之失效，
+  于是每改一行代码都要 tccutil reset 重新授权一次。改成**固定自签名证书**后 DR 变成「identifier + 证书」，
+  重编译/重装都不再丢授权。scripts/setup-signing.sh 负责建身份（幂等），scripts/build-app.sh 自动用它签
+  - 身份：CN=DynamicIsland Dev，SHA-1 6CB623B8AFB3DC05E43AA3AE9BA47AEC7753CEA1，专用钥匙串
+    ~/Library/Keychains/island-signing-db，密码 islandpass（脚本里有默认值）
+  - 坑 ①：`security find-identity -v -p codesigning` 永远显示 0 valid identities（自签名不受信任），
+    但 `codesign -s <SHA1>` 照样能签成功，别被这条误导
+  - 坑 ②：`security create-keychain ... island-signing` 在 macOS 27 落盘是 `island-signing-db`（无后缀），
+    后续命令必须用这个真实路径
+  - 坑 ③：不设 partition list 时 codesign 报 errSecInternalComponent；顺序是 unlock-keychain →
+    import -P island → set-key-partition-list -S apple-tool:,apple: -s
+  - 坑 ④：p12 用 LibreSSL 导出时别加 -legacy / -macalg sha1（会 MAC verification failed），默认参数即可
+- 收起态宽度 = 刘海 208 + 两侧耳朵各 46（IslandMetrics.collapsedExtraWidth = 92）→ 300pt，收起时封面/音波在耳朵里
+- 天气板块（点导航里的太阳）：左列 WeatherPanelView（地名 + 5 天高低温折线 + 每天高低温/天气图标），
+  右列 WeatherDetailView（当前温度、今天高低温、体感/湿度/风速/降水），Service 在 Sources/DynamicIsland/Weather/
+  - 定位：CoreLocation 优先，8 秒拿不到坐标就退回 ipwho.is 的 IP 定位；天气数据来自 Open-Meteo（无需 key）
+  - 坑 ①：macOS 上 `CLAuthorizationStatus.authorizedWhenInUse` 是 unavailable（编译直接报错），只能用 `.authorizedAlways`（两者同值 3）
+  - 坑 ②：`requestWhenInUseAuthorization()` 后系统回调很快，实测 status 从 0 跳到 3，没有可见弹窗也能拿到坐标，
+    所以别用"有没有弹窗"判断授权成功，要看日志里的 status 与是否走了 IP 兜底
+  - 折线是 GeometryReader + Path 手绘（高温实线渐变、低温虚线），没有引第三方图表库
+- 顶部导航必须严格落在刘海两侧的"耳朵"里：面板宽 440、刘海 208，所以每条耳朵只有 116pt 可视宽度，
+  超出部分会被屏幕物理开孔挡住（第三个 tab 的太阳图标曾有一角被切）。IslandNavBar 现在按 notchWidth 算
+  earWidth = (expandedWidth - notchWidth) / 2，左右两组各自居中对齐在这个宽度内，中间留 notchWidth 的空档
+- 通用音源（0.3.0）：MediaRemote 在 macOS 27 对第三方确实返回空（正在播歌时 mrprobe2 仍 INFO_COUNT=0），
+  非网易云来源改成读 CoreAudio 的进程输出列表，实现见 Sources/DynamicIsland/Media/AudioActivity.swift
+  - kAudioHardwarePropertyProcessObjectList → 逐个 process 对象读 kAudioProcessPropertyPID /
+    kAudioProcessPropertyBundleID / kAudioProcessPropertyIsRunningOutput（常量在 SDK 的 AudioHardware.h）
+  - IsRunningOutput=1 只代表"输出流开着"：剪映专业版空闲时也常驻 1。所以首轮扫描到的进程记为基线
+    （since = .distantPast，永远不被选中），只有之后 0→1 的转变才算"真的开始播放"
+  - 坑：基线标记必须按 pid 记下来（baselineMark），否则第二轮扫描（防抖满足后）会把基线进程当成 now，
+    剪映就会一直霸占岛；第一版就是这么错的
+  - 连续 2 轮（约 2 秒）都在出声才算数，滤掉系统提示音；com.apple.* 只认 activationPolicy == .regular
+    的窗口应用（音乐/QuickTime/浏览器），跳过 controlcenter、assistantd 这类守护进程
+  - 优先级：网易云在播 > 外部来源 > 网易云暂停中的曲目 > MediaRemote/空。外部来源拿不到曲目，
+    NowPlaying.appName 非空 → LyricsEngine 直接清空歌词、不发请求，右栏只写「暂未找到歌词」，
+    控件区换成「暂不支持控制这个应用」，进度条隐藏
+  - 无 bundle 的 CLI 进程（afplay）用 proc_pidpath 取可执行文件名兜底，否则名字为空会被过滤掉
+- 通用音源收口（0.3.1）：
+  - 只认媒体 / 音乐软件：AudioActivity.mediaBundles 白名单（哔哩哔哩 com.bilibili.bilibiliPC、
+    QuickTime、Music、Podcasts、QQ 音乐、Spotify、IINA、VLC、Chrome/Safari/Edge/Firefox 等），
+    再用 LSApplicationCategoryType 是 music/video 兜底。剪辑（剪映 com.lemon.lvpro）、会议、
+    语音都被挡掉；afplay 这类命令行工具也不上了
+  - 标题来自窗口标题：AXUIElementCreateApplication → kAXMainWindow / kAXFocusedWindow / kAXWindows
+    → kAXTitleAttribute，去掉「 - Google Chrome」这类尾巴，等于应用名就当没标题。
+    AX 元素不能写 as? AXUIElement（Swift 报 conditional downcast will always succeed），
+    要用 CFGetTypeID 判断 + unsafeBitCast，CFArray 里的元素用 Unmanaged.fromOpaque 取
+  - 读窗口标题要「辅助功能」权限：AXIsProcessTrusted() 为 false 时第一次出现外部媒体会
+    调 AXIsProcessTrustedWithOptions(prompt: true) 弹一次系统提示（点「打开系统设置」，
+    在「设备控制和数据访问 / 辅助功能」里勾上 DynamicIsland；权限按签名身份记，重编译不用重给）。
+    实测授权后 QuickTime 标题直接显示成文件名 long.wav
+- 外部来源 UI：右栏只有一行「暂未找到歌词」，左列去掉「暂不支持控制这个应用」，只留封面 + 标题 + 音波
+
+## 性能优化（0.3.2，2026-11-30 晚）
+原先空闲也要吃 8.5% CPU、footprint 33 MB（峰值 189 MB），原因是每帧都在重算 SwiftUI：
+- 音波原来用 TimelineView(.animation, 30fps) 驱动 4 根 Capsule，每帧重建 body + CA 提交。
+  改成 WaveBarsView（NSViewRepresentable + 4 个 CALayer），动画交给窗口服务器：
+  CABasicAnimation scale.y 0.3→1.0，每根 duration 0.5+index*0.09、timeOffset index*0.13、
+  autoreverses + repeatCount .infinity；暂停时 removeAnimation 并把 scale 设回 0.3
+- AudioActivity 原本每秒在主线程枚举 CoreAudio（34 个 process × pid / isRunningOutput ≈ 70 次 IPC），
+  并在主线程跑 NSWorkspace/Bundle 查询和 AX 窗口标题。改成：主线程只留状态机，
+  AudioScanner 在 scanQueue / axQueue 后台跑；扫描 1.5s 一次，标题 3 秒一次；
+  categoryCache / iconCache / appNameCache 加 NSLock
+- MediaRemote 在 macOS 27 上永远是空，去掉 3 个不会发的通知观察者和 1.2s 轮询，改 30s 兜底
+- 网易云 CDP 轮询 0.5s → 1.0s（未连接时 2s 重连一次），封面缓存只留最近 20 首
+- 进度插值只在展开时跑（MediaController.setActive），收起态 0 次/秒
+- 悬停轮询 40Hz → 25Hz，指针没动且没有待执行动作时直接 return；屏幕通知回调改
+  MainActor.assumeIsolated，不再每次建 Task
+- 主色提取不再 tiffRepresentation 展开整张图，改成 CGContext 32×32 采样（峰值内存大降）
+- 日历刷新 60s → 300s
+结果：10 秒 cputime 增量 8.5% → 1.3%（收起）/ 1.9%（展开），footprint 33 MB、峰值 34 MB
+
+## 唯一未决问题：网易云是否向 MediaRemote 上报
+- 17:20 / 17:22 两次探针均返回 INFO_COUNT=0、IS_PLAYING=false，但当时没有任何曲目在播放，
+  因此这不能证明被系统拦截，只能算"未验证"
+- 开工第一步：让用户随手播一首歌，再跑 /tmp/mrprobe/probe 看 INFO_COUNT
+  - >0 → 主通路成立，直接按 MediaRemote 做
+  - 仍为 0 → 切方案 B：网易云是 CEF 应用，尝试调试端口 / AX API 读取曲目，或降级为"只管系统级播放器"
+- 注意 MRMediaRemoteGetNowPlayingClient 系列签名不是 (queue, handler)，
+  误按 PID 探测会抛 'Type mismatch, expecting MROrigin found OS_dispatch_queue_main'，别再踩

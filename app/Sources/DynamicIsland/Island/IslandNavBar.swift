@@ -4,6 +4,8 @@ import SwiftUI
 /// 整条放在刘海高度带里，正好落在两侧"耳朵"上，不额外占用内容高度。
 struct IslandNavBar: View {
     @Binding var section: IslandSection
+    /// 播放源选择器开合状态（切走分区时收起）。
+    @Binding var pickerOpen: Bool
     /// 刘海宽度：中间这块是屏幕物理开孔，任何内容画在那里都会被硬件挡住。
     var notchWidth: CGFloat = 208
     var onAirdrop: () -> Void
@@ -30,6 +32,7 @@ struct IslandNavBar: View {
                     onAirdrop()
                 }
                 NavIconButton(icon: "sparkles", help: "AI 查看（即将上线）", enabled: false) {}
+                tab(.tasks, icon: "chart.bar.xaxis", help: "DSH 任务进度")
             }
             .frame(width: earWidth)
         }
@@ -40,7 +43,9 @@ struct IslandNavBar: View {
         NavIconButton(icon: icon, help: help, selected: section == value) {
             DebugLog.line("tab click -> \(value.rawValue)")
             section = value
+            pickerOpen = false
             if value == .weather { WeatherService.shared.start() }
+            if value == .tasks { HarnessService.shared.start() }
         }
     }
 }
