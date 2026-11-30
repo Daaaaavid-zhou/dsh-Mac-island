@@ -18,7 +18,10 @@
   （时间 + 标题，最多 5 条）；右上角 ‹ › 翻上下个月，翻到别的月份时出现「今天」一键回本月
 - **天气**：点顶部太阳图标，左列换成未来 5 天的天气（高低温折线 + 每天的最高/最低温与天气图标），
   右列是当前气温、体感、湿度、风速、降水概率。只按当前位置定位，不支持搜城市
-- **顶部导航**：展开后面板顶部有一排图标——媒体播放 / 日历日程 / 天气在左，隔空投送 / AI 查看 / DSH 任务在右。
+- **任务完成提示**：任何一个 DSH 会话从「运行中」变成「空闲」，刘海下面会滑出一条提示
+  （绿色对勾 + 任务名 + 「任务完成 · DeepSeek Harness」），4 秒后自己淡出，点一下也能提前关掉；
+  岛展开着的时候提示会自动挪到面板下方，不盖住正在看的内容
+- **顶部导航**：展开后面板顶部有一排图标——媒体播放 / 日历日程 / 天气在左，AI 查看 / 隔空投送 / DSH 任务在右。
   点前几个切换或触发，AI 查看留了位置还没接功能
 - **DSH 任务进度**：点最右边的柱状图标，整个展开区域变成 DeepSeek Harness 的任务面板——
   运行中的会话排在最前，显示任务名、进行到第几步、待办完成比例（进度条跟着 todo 走），
@@ -34,7 +37,7 @@
 开发期只想重新编译看效果：
 
 ```bash
-./scripts/build-app.sh    # → build/DynamicIsland.app（约 1-2 秒）
+./scripts/build-app.sh    # → build/DynamicIsland.app（约 2-4 秒）
 open -n build/DynamicIsland.app
 ```
 
@@ -162,5 +165,5 @@ scripts/      build-app.sh（构建 + 签名）、setup-signing.sh（建签名�
 
 调试环境变量：`ISLAND_DEMO=1`（假曲目 + 假歌词）、`ISLAND_FORCE_AGENDA=1`（右半边强制显示日程）、
 `ISLAND_DROP_DEMO=1`（直接进入拖拽遮罩态）、`ISLAND_SECTION=media|calendar|weather|tasks`（启动即展开到某个板块并钉住）、
-`ISLAND_PICKER=1`（启动 3 秒后自动打开播放源选择器）、
+`ISLAND_PICKER=1`（启动 3 秒后自动打开播放源选择器）、`ISLAND_TOAST_TEST=1`（启动 2.5 秒后弹一条假的完成提示）、
 `ISLAND_DEBUG=1`（交互日志写 /tmp/island_ui.log 与 /tmp/island_drop.log，排查点击/拖放问题用）。

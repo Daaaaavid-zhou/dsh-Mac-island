@@ -28,10 +28,10 @@ struct IslandNavBar: View {
             Color.clear.frame(width: notchWidth)
 
             HStack(spacing: 5) {
+                NavIconButton(icon: "sparkles", help: "AI 查看（即将上线）", enabled: false) {}
                 NavIconButton(icon: "dot.radiowaves.left.and.right", help: "隔空投送") {
                     onAirdrop()
                 }
-                NavIconButton(icon: "sparkles", help: "AI 查看（即将上线）", enabled: false) {}
                 tab(.tasks, icon: "chart.bar.xaxis", help: "DSH 任务进度")
             }
             .frame(width: earWidth)

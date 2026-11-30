@@ -118,6 +118,19 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
     实测授权后 QuickTime 标题直接显示成文件名 long.wav
 - 外部来源 UI：右栏只有一行「暂未找到歌词」，左列去掉「暂不支持控制这个应用」，只留封面 + 标题 + 音波
 
+## 播放源切换 + DSH 任务面板（0.4.0）
+- 播放源：MediaController.sources 由「网易云 + AudioActivity.recent（UserDefaults 存最近 3 个 bundleID）」拼成，
+  当前源带 isCurrent；点击封面把 header 换成图标排（IslandHeroView.coverHidden 同时淡出封面/音波），
+  选中后 selectSource(_:)：网易云走 CDP 恢复播放，外部应用只切显示（app.activate + preferredID 占位）
+- **坑（最花时间）**：Combine 的 @Published 在 willSet 阶段发通知，所以在 netease.$state 的 sink 里同步读
+  netease.state 拿到的还是旧值。rebuildSources 早期写成 `if netease.connected, netease.state.hasTrack`，
+  导致 sources 永远是空数组（点封面没反应）。改用缓存下来的 latestNetease（sink 里先赋值再 recompute）
+- DSH 任务面板：HarnessService 每 4s 扫 `~/.dsh/storages/session_projcache/sessions/*.json`，
+  只在 mtime 变化时重解析（后台队列）。running = approvalState.turnOpen / turnBoundary.openTurnStartSeq 非空；
+  进度 = todos 里 completed / total（0 条完成时不画空槽，改画 32% 宽的不确定脉冲条）；
+  行数据来自 title.val / sessionStats.val.openStep.step / sessionListMetadata.val.lastPromptAt
+- 进度条是 NSViewRepresentable + CALayer（TaskBoardView.TaskProgressBar），避免 SwiftUI 每帧重排
+
 ## 性能优化（0.3.2，2026-11-30 晚）
 原先空闲也要吃 8.5% CPU、footprint 33 MB（峰值 189 MB），原因是每帧都在重算 SwiftUI：
 - 音波原来用 TimelineView(.animation, 30fps) 驱动 4 根 Capsule，每帧重建 body + CA 提交。
@@ -145,3 +158,20 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
   - 仍为 0 → 切方案 B：网易云是 CEF 应用，尝试调试端口 / AX API 读取曲目，或降级为"只管系统级播放器"
 - 注意 MRMediaRemoteGetNowPlayingClient 系列签名不是 (queue, handler)，
   误按 PID 探测会抛 'Type mismatch, expecting MROrigin found OS_dispatch_queue_main'，别再踩
+
+## 任务完成提示（0.4.1）
+- 判断"任务完成"只能靠轮询会话缓存：HarnessService 每 4 秒扫一遍 projcache，
+  记录每个会话这一轮开始跑的时间（runningSince），发现「上一轮 running、这一轮不 running」
+  且已经跑了 ≥20 秒、30 秒内没报过，才回调 onTaskFinished
+  - 20 秒下限是为了过滤缓存文件写入过程中的瞬时抖动（turnOpen 会短暂回 false）
+  - runningSince 会随任务消失一起清理，否则删掉的会话会留一条永不触发的记录
+- 提示面板 TaskToastController：NSPanel(borderless + nonactivatingPanel)，
+  level = CGWindowLevelForKey(.statusWindow) + 2（必须比岛高 1 以上，否则被展开态盖住），
+  isOpaque=false + backgroundColor .clear 才能让 SwiftUI 的圆角卡片透出桌面
+- 定位：岛收起时贴刘海下方 12pt；岛展开时改到面板底部往下 10pt（读 IslandWindowController.shared.panelFrame），
+  不然会正好压在正在看的媒体/歌词上
+- 重复触发只换文字：标题放在 TaskToastModel（ObservableObject）里，面板和 NSHostingView 复用，
+  每次 show 重置 4.2 秒的定时器
+- 截图验证时合成鼠标不可靠，用 ISLAND_TOAST_TEST=1 起假提示；完整链路用
+  在 projcache 里写一个临时 session json（turnOpen true → 等 25 秒 → 改 false）验证，验证完删掉
+

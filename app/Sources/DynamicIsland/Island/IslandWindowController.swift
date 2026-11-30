@@ -80,6 +80,13 @@ final class IslandWindowController {
         media.start()
         lyrics.bind(to: media)
         calendar.start()
+
+        // 任何会话从「运行中」变成「空闲」，就在刘海下面弹一条提示
+        HarnessService.shared.onTaskFinished = { task in
+            TaskToastController.shared.show(title: task.title)
+        }
+        HarnessService.shared.start()
+
         panel.orderFrontRegardless()
 
         // 用鼠标坐标轮询判断进出，比 SwiftUI 的 onHover 稳：窗口改尺寸时不会误判离开。
@@ -119,6 +126,15 @@ final class IslandWindowController {
             }
         }
 
+        // 调试：ISLAND_TOAST_TEST=1 弹一条假的任务完成提示，便于截图验证
+        if ProcessInfo.processInfo.environment["ISLAND_TOAST_TEST"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                MainActor.assumeIsolated {
+                    TaskToastController.shared.show(title: "把播放源选择器接入 DSH 任务面板")
+                }
+            }
+        }
+
         // 调试：ISLAND_SECTION=media|calendar|weather 直接展开到指定板块并钉住，
         // 因为这台机器上合成鼠标会被真实鼠标抢走，不能靠 /tmp/click 点导航。
         if let raw = ProcessInfo.processInfo.environment["ISLAND_SECTION"],
@@ -143,6 +159,10 @@ final class IslandWindowController {
     // MARK: - 进出判断
 
     static weak var shared: IslandWindowController?
+
+    /// 给任务完成提示定位用：岛现在是不是展开的
+    var isExpanded: Bool { model.expanded }
+    var panelFrame: CGRect { panel.frame }
 
     private func pollPointer() {
         guard !pinned else { return }

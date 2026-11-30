@@ -38,11 +38,17 @@ final class HarnessService: ObservableObject {
 
     @Published private(set) var tasks: [HarnessTask] = []
 
+    /// 某个任务从「运行中」变成「空闲」时回调（每条任务 30 秒内最多报一次）。
+    var onTaskFinished: ((HarnessTask) -> Void)?
+
     private var timer: Timer?
     private var started = false
     private var scanning = false
     private var mtimes: [String: Date] = [:]
     private var cached: [String: HarnessTask] = [:]
+    /// 每个任务这一轮是什么时候开始跑的，用来过滤掉「刚闪一下就算完成」的抖动。
+    private var runningSince: [String: Date] = [:]
+    private var lastFinishedNotice: [String: Date] = [:]
     private let queue = DispatchQueue(label: "local.dsh.island.harness", qos: .utility)
 
     private init() {}
@@ -69,11 +75,38 @@ final class HarnessService: ObservableObject {
             let result = HarnessScanner.scan(directory: directory, mtimes: knownMtimes, cached: knownTasks)
             Task { @MainActor in
                 guard let self else { return }
-                self.mtimes = result.mtimes
-                self.cached = result.tasks
-                self.tasks = result.ordered
-                self.scanning = false
+                self.apply(result)
             }
+        }
+    }
+
+    private func apply(_ result: HarnessScanner.Result) {
+        mtimes = result.mtimes
+        cached = result.tasks
+        tasks = result.ordered
+        scanning = false
+
+        // 用「上一轮在跑、这一轮不跑了」判断任务完成。要求至少跑过 20 秒，
+        // 免得缓存文件写入过程中的瞬时抖动被当成一次完成提示。
+        let now = Date()
+        var running: Set<String> = []
+        var byID: [String: HarnessTask] = [:]
+        for task in result.ordered {
+            byID[task.id] = task
+            if task.running {
+                running.insert(task.id)
+                if runningSince[task.id] == nil { runningSince[task.id] = now }
+            }
+        }
+
+        for id in runningSince.keys where !running.contains(id) {
+            guard let since = runningSince.removeValue(forKey: id) else { continue }
+            guard now.timeIntervalSince(since) >= 20 else { continue }
+            guard now.timeIntervalSince(lastFinishedNotice[id] ?? .distantPast) >= 30 else { continue }
+            guard let task = byID[id] else { continue }
+            lastFinishedNotice[id] = now
+            DebugLog.line("task finished: \(task.title)")
+            onTaskFinished?(task)
         }
     }
 }
