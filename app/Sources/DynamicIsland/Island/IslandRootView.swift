@@ -33,8 +33,8 @@ struct IslandRootView: View {
                         notchWidth: model.notchWidth,
                         hostWidth: geo.size.width
                     )
-                    // 展开在日历板块时左列是月历，封面与音波先退场
-                    .opacity(model.expanded && model.section == .calendar ? 0 : 1)
+                    // 展开在日历/天气板块时左列被占，封面与音波先退场
+                    .opacity(model.expanded && (model.section == .calendar || model.section == .weather) ? 0 : 1)
                     .allowsHitTesting(false)
                     .animation(.easeOut(duration: 0.14), value: model.section)
                 }

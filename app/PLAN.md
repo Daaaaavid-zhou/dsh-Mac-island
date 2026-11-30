@@ -79,6 +79,13 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
     import -P island → set-key-partition-list -S apple-tool:,apple: -s
   - 坑 ④：p12 用 LibreSSL 导出时别加 -legacy / -macalg sha1（会 MAC verification failed），默认参数即可
 - 收起态宽度 = 刘海 208 + 两侧耳朵各 46（IslandMetrics.collapsedExtraWidth = 92）→ 300pt，收起时封面/音波在耳朵里
+- 天气板块（点导航里的太阳）：左列 WeatherPanelView（地名 + 5 天高低温折线 + 每天高低温/天气图标），
+  右列 WeatherDetailView（当前温度、今天高低温、体感/湿度/风速/降水），Service 在 Sources/DynamicIsland/Weather/
+  - 定位：CoreLocation 优先，8 秒拿不到坐标就退回 ipwho.is 的 IP 定位；天气数据来自 Open-Meteo（无需 key）
+  - 坑 ①：macOS 上 `CLAuthorizationStatus.authorizedWhenInUse` 是 unavailable（编译直接报错），只能用 `.authorizedAlways`（两者同值 3）
+  - 坑 ②：`requestWhenInUseAuthorization()` 后系统回调很快，实测 status 从 0 跳到 3，没有可见弹窗也能拿到坐标，
+    所以别用"有没有弹窗"判断授权成功，要看日志里的 status 与是否走了 IP 兜底
+  - 折线是 GeometryReader + Path 手绘（高温实线渐变、低温虚线），没有引第三方图表库
 
 ## 唯一未决问题：网易云是否向 MediaRemote 上报
 - 17:20 / 17:22 两次探针均返回 INFO_COUNT=0、IS_PLAYING=false，但当时没有任何曲目在播放，

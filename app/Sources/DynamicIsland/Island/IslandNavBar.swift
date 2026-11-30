@@ -10,6 +10,7 @@ struct IslandNavBar: View {
         HStack(spacing: 6) {
             tab(.media, icon: "play.rectangle.fill", help: "媒体播放")
             tab(.calendar, icon: "calendar", help: "日历日程")
+            tab(.weather, icon: "sun.max.fill", help: "天气")
 
             Spacer(minLength: 0)
 
@@ -26,6 +27,7 @@ struct IslandNavBar: View {
         NavIconButton(icon: icon, help: help, selected: section == value) {
             DebugLog.line("tab click -> \(value.rawValue)")
             section = value
+            if value == .weather { WeatherService.shared.start() }
         }
     }
 }

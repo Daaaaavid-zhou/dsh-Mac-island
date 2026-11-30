@@ -22,7 +22,7 @@ struct IslandHeroView: View {
 
     private var wing: CGFloat { IslandMetrics.collapsedExtraWidth / 2 }
     private var contentTop: CGFloat { topInset + 6 }
-    private var coverSize: CGFloat { expanded ? 50 : 28 }
+    private var coverSize: CGFloat { expanded ? 50 : 24 }
 
     /// 展开态：左列里 18pt 内边距 + 40pt 封面。
     /// 收起态：窗口正中两侧的"耳朵"中心，左侧那块再往左上挪一点贴住刘海。

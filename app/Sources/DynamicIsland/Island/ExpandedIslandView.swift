@@ -24,6 +24,8 @@ struct ExpandedIslandView: View {
                 Group {
                     if model.section == .calendar {
                         MonthCalendarView()
+                    } else if model.section == .weather {
+                        WeatherPanelView()
                     } else if track.hasTrack {
                         mediaColumn
                     } else {
@@ -51,7 +53,9 @@ struct ExpandedIslandView: View {
 
     @ViewBuilder
     private var rightColumn: some View {
-        if showAgenda {
+        if model.section == .weather {
+            WeatherDetailView()
+        } else if showAgenda {
             AgendaView()
         } else if track.hasTrack {
             LyricsPanelView(lines: lyrics.lines, elapsed: track.elapsed, loading: lyrics.loading)
@@ -122,10 +126,10 @@ struct ExpandedIslandView: View {
             Color.clear.frame(width: 50, height: 50)
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
-                    .font(.system(size: 15.5, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.72)
                 Text(track.artist.isEmpty ? "未知歌手" : track.artist)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.white.opacity(0.45))

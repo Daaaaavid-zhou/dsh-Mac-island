@@ -113,6 +113,19 @@ final class IslandWindowController {
                 self?.setExpanded(true)
             }
         }
+
+        // 调试：ISLAND_SECTION=media|calendar|weather 直接展开到指定板块并钉住，
+        // 因为这台机器上合成鼠标会被真实鼠标抢走，不能靠 /tmp/click 点导航。
+        if let raw = ProcessInfo.processInfo.environment["ISLAND_SECTION"],
+           let forced = IslandSection(rawValue: raw) {
+            pinned = true
+            model.section = forced
+            DebugLog.line("forced section=\(forced.rawValue)")
+            if forced == .weather { WeatherService.shared.start() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.setExpanded(true)
+            }
+        }
     }
 
     // MARK: - 进出判断
@@ -129,6 +142,7 @@ final class IslandWindowController {
             let work = DispatchWorkItem { [weak self] in
                 self?.expandWork = nil
                 guard let self else { return }
+                DebugLog.line("hover confirm in mouse=\(NSEvent.mouseLocation) frame=\(self.panel.frame)")
                 guard self.panel.frame.contains(NSEvent.mouseLocation) else { return }
                 self.setExpanded(true)
             }
@@ -139,8 +153,10 @@ final class IslandWindowController {
             expandWork = nil
             guard model.expanded, collapseWork == nil else { return }
             let work = DispatchWorkItem { [weak self] in
-                self?.collapseWork = nil
-                self?.setExpanded(false)
+                guard let self else { return }
+                DebugLog.line("hover out mouse=\(NSEvent.mouseLocation) frame=\(self.panel.frame)")
+                self.collapseWork = nil
+                self.setExpanded(false)
             }
             collapseWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)

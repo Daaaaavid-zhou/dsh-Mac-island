@@ -15,6 +15,7 @@ enum IslandMetrics {
 enum IslandSection: String {
     case media
     case calendar
+    case weather
 }
 
 final class IslandViewModel: ObservableObject {
