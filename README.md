@@ -2,7 +2,7 @@
 
 mac 的灵动岛：贴在刘海上一颗常驻胶囊，左耳是圆形专辑封面、右耳是随封面变色的音波；悬停展开成一块面板，左边控制播放、右边滚动歌词，点顶部的日历图标左半块换成月历、右半块显示当天日程；把文件拖上去松手就是系统隔空投送。
 
-![dsh-Mac-island](assets/island-music.png)
+![dsh-Mac-island](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-music.png)
 
 > A Dynamic Island for macOS, packaged as a DSH plugin: music control, scrolling lyrics, drag-and-drop AirDrop, and today's calendar — living in the notch.
 
