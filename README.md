@@ -35,7 +35,7 @@ dsh plugin --profile web add github:Daaaaavid-zhou/dsh-Mac-island
 
 装好之后**完全退出 DeepSeek Harness（Cmd+Q）再打开** —— 插件会把自带的 `DynamicIsland.app` 复制到 `~/Applications` 并启动。
 
-> 首次启动 app 会被 Gatekeeper 拦下（ad-hoc 签名，没有开发者证书）：右键 →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
+> 首次启动 app 会被 Gatekeeper 拦下（自签名证书，没有 Apple 开发者证书）：右键 →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
 插件带的三条宿主路由（同源，页面可直接用）：
 
@@ -57,7 +57,8 @@ POST /plugins/dsh-mac-island/stop      退出
 tccutil reset Calendar local.dsh.dynamicisland
 ```
 
-改了二进制要重新授权时也是这一条。日历只在本地读，不会上传。
+授权记在 app 的签名身份上。这个 app 用固定自签名证书签名，所以升级插件、换版本都不用重给权限；
+只有手动 reset 过、或者装了别处构建的版本时才需要再允许一次。日历只在本地读，不会上传。
 
 ## 网易云怎么接
 
@@ -92,7 +93,7 @@ EventKit ───────────────────────�
 NSSharingService(.sendViaAirDrop) ▶ 隔空投送
 ```
 
-- `vendor/DynamicIsland.app`：约 1.9 MB 的 SwiftUI 面板，ad-hoc 签名，首次使用时复制到 `~/Applications`（固定路径，授权才不会每次重装都丢）。
+- `vendor/DynamicIsland.app`：约 2 MB 的 SwiftUI 面板，用固定的自签名证书 `DynamicIsland Dev` 签名（固定身份，日历授权才不会因重新构建而失效），首次使用时复制到 `~/Applications`（固定路径，授权随路径走）。
 - 启动必须走 `open`：直接 spawn 可执行文件时 TCC 会把进程算成宿主的子进程，日历授权永远拿不到、连弹窗都不出现。
 - 面板本身是一个 `NSPanel`（`nonactivatingPanel` + 高于状态栏的 window level），所以不会抢焦点、也不占 Dock 和 Cmd-Tab。
 
@@ -100,7 +101,7 @@ NSSharingService(.sendViaAirDrop) ▶ 隔空投送
 
 - 只支持网易云音乐；Spotify / Apple Music 等暂不支持（原因见上）。
 - 没有音源时的展开态左列是空状态，右侧显示今日日程。
-- ad-hoc 签名：每次重新构建都要重授权日历。
+- 发布用的是自签名证书而非 Apple 开发者证书，首次打开需要右键「打开」绕过 Gatekeeper；签名身份固定，所以日历授权能一直沿用。
 
 ## 开发
 
@@ -116,10 +117,13 @@ cd app
 改完代码后把新构建复制回去：
 
 ```sh
-rm -rf vendor/DynamicIsland.app && cp -R app/build/DynamicIsland.app vendor/DynamicIsland.app
-codesign --force --deep --sign - vendor/DynamicIsland.app
-npm pack
+./scripts/setup-signing.sh        # 只需一次：建固定自签名证书 DynamicIsland Dev
+cd app && ./scripts/build-app.sh  # 已自动用该证书签名
+cd .. && rm -rf vendor/DynamicIsland.app && ditto app/build/DynamicIsland.app vendor/DynamicIsland.app
+codesign --verify --strict vendor/DynamicIsland.app && npm pack
 ```
+
+用固定证书而不是 ad-hoc 的意义：TCC 的 designated requirement 绑定在这里，重新构建不会让日历授权失效。
 
 ## License
 

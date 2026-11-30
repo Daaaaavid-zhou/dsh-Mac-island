@@ -6,7 +6,7 @@ enum IslandMetrics {
     /// 展开态内容区高度（不含刘海 inset）。
     static let expandedHeight: CGFloat = 156
     /// 收起态在刘海两侧多出来的总宽度（左边封面，右边音波）。
-    static let collapsedExtraWidth: CGFloat = 124
+    static let collapsedExtraWidth: CGFloat = 92
     /// 圆角：上沿贴屏幕顶不圆，只圆下面两个角。
     static let collapsedCorner: CGFloat = 19
     static let expandedCorner: CGFloat = 24

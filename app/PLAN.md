@@ -65,7 +65,20 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 播放模式按钮：读 `[data-testid=tid_playmode_btn]` 里 `span[aria-label]` 的值（order/loop/singleloop/shuffle），
   点它就能切网易云的播放模式。两个坑：① `el.click()` 对它是无效的，必须手动派发 pointerdown/mousedown/pointerup/mouseup/click
   一整套事件；② 网易云自己有第四态「顺序播放」，落在那态时再点一下跳到列表循环，所以岛上只有列表循环/单曲循环/随机播放三态
-- 日历 TCC 只在 open 启动时归属正确；每次重编译 cdhash 变，需要 tccutil reset + open -n 重新授权
+- 日历 TCC 只在 open 启动时归属正确（直接 spawn 二进制不弹窗、状态永远 notDetermined）
+- 签名身份固定（2026-11-30 晚定型）：ad-hoc 签名每次编译 cdhash 都变，TCC 的 designated requirement 随之失效，
+  于是每改一行代码都要 tccutil reset 重新授权一次。改成**固定自签名证书**后 DR 变成「identifier + 证书」，
+  重编译/重装都不再丢授权。scripts/setup-signing.sh 负责建身份（幂等），scripts/build-app.sh 自动用它签
+  - 身份：CN=DynamicIsland Dev，SHA-1 6CB623B8AFB3DC05E43AA3AE9BA47AEC7753CEA1，专用钥匙串
+    ~/Library/Keychains/island-signing-db，密码 islandpass（脚本里有默认值）
+  - 坑 ①：`security find-identity -v -p codesigning` 永远显示 0 valid identities（自签名不受信任），
+    但 `codesign -s <SHA1>` 照样能签成功，别被这条误导
+  - 坑 ②：`security create-keychain ... island-signing` 在 macOS 27 落盘是 `island-signing-db`（无后缀），
+    后续命令必须用这个真实路径
+  - 坑 ③：不设 partition list 时 codesign 报 errSecInternalComponent；顺序是 unlock-keychain →
+    import -P island → set-key-partition-list -S apple-tool:,apple: -s
+  - 坑 ④：p12 用 LibreSSL 导出时别加 -legacy / -macalg sha1（会 MAC verification failed），默认参数即可
+- 收起态宽度 = 刘海 208 + 两侧耳朵各 46（IslandMetrics.collapsedExtraWidth = 92）→ 300pt，收起时封面/音波在耳朵里
 
 ## 唯一未决问题：网易云是否向 MediaRemote 上报
 - 17:20 / 17:22 两次探针均返回 INFO_COUNT=0、IS_PLAYING=false，但当时没有任何曲目在播放，
