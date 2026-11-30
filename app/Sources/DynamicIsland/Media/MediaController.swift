@@ -1,7 +1,7 @@
 import AppKit
 import Combine
 
-/// 统一数据源：优先网易云（CDP），其次 MediaRemote，最后 Demo。
+/// 统一数据源：网易云正在播放 > 任意正在出声的应用 > 网易云暂停中的曲目 > MediaRemote/Demo。
 @MainActor
 final class MediaController: ObservableObject {
     static let shared = MediaController()
@@ -20,6 +20,8 @@ final class MediaController: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var neteaseSub: AnyCancellable?
     private var coverSub: AnyCancellable?
+    private var activitySub: AnyCancellable?
+    private var latestNetease: NeteaseState?
     private var usingNetease = false
     private var lastAccentSource: NSImage?
 
@@ -43,8 +45,9 @@ final class MediaController: ObservableObject {
         neteaseSub = netease.$state
             .receive(on: RunLoop.main)
             .sink { [weak self] state in
-                guard let self, self.netease.connected else { return }
-                self.applyNetease(state)
+                guard let self else { return }
+                self.latestNetease = state
+                self.recompute()
             }
 
         coverSub = netease.$cover
@@ -54,6 +57,12 @@ final class MediaController: ObservableObject {
                 if self.nowPlaying.artwork != image { self.nowPlaying.artwork = image }
                 self.updateAccent(image)
             }
+
+        // 通用来源：CoreAudio 检测哪家应用刚开始出声（没有曲目信息，所以不会有歌词）
+        AudioActivity.shared.start()
+        activitySub = AudioActivity.shared.$current
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.recompute() }
 
         let center = NotificationCenter.default
         for name in [MediaRemoteBridge.Event.infoDidChange,
@@ -75,6 +84,43 @@ final class MediaController: ObservableObject {
     }
 
     // MARK: - 数据落地
+
+    /// 数据源选择：网易云有歌且（在播 或 没有别的声音）时用网易云，否则让位给正在出声的应用。
+    private func recompute() {
+        let state = netease.connected ? latestNetease : nil
+        let activity = AudioActivity.shared.current
+
+        if let state, state.hasTrack, state.playing || activity == nil {
+            applyNetease(state)
+            return
+        }
+        if let activity {
+            applyActivity(activity)
+            return
+        }
+        if usingNetease {
+            usingNetease = false
+            baseElapsed = 0
+            nowPlaying = NowPlaying()
+        }
+        if !nowPlaying.hasTrack { refresh() }
+    }
+
+    /// 只有应用级信息：显示应用名与应用图标，播放态按「在出声」算。
+    private func applyActivity(_ source: AudioActivity.Source) {
+        if !usingNetease, nowPlaying.appName == source.name, nowPlaying.artwork != nil { return }
+        var next = NowPlaying()
+        next.title = source.name
+        next.artist = "正在播放声音"
+        next.appName = source.name
+        next.artwork = source.icon
+        next.rate = 1
+        usingNetease = false
+        baseElapsed = 0
+        baseStamp = Date()
+        nowPlaying = next
+        updateAccent(source.icon)
+    }
 
     private func applyNetease(_ state: NeteaseState) {
         guard state.hasTrack else {
@@ -152,7 +198,7 @@ final class MediaController: ObservableObject {
     }
 
     func refresh() {
-        guard !usingNetease else { return }
+        guard !usingNetease, !nowPlaying.isExternal else { return }
         bridge.fetchInfo { [weak self] raw in
             Task { @MainActor in
                 guard let self else { return }
@@ -208,6 +254,7 @@ final class MediaController: ObservableObject {
     }
 
     func seek(to seconds: Double) {
+        if nowPlaying.isExternal { return }
         nowPlaying.elapsed = seconds
         baseElapsed = seconds
         baseStamp = Date()

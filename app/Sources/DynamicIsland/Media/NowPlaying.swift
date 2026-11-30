@@ -9,10 +9,14 @@ struct NowPlaying: Equatable {
     var elapsed: Double = 0
     var rate: Double = 0
     var artwork: NSImage?
+    /// 外部音源的应用名（网易云留空）。非空表示只检测到"这个应用在出声"，没有曲目信息。
+    var appName: String = ""
 
     /// 网易云等 CEF 应用会把来源写进客户端信息，暂时按标题/歌手判断。
     var isPlaying: Bool { rate > 0.01 }
     var hasTrack: Bool { !title.isEmpty }
+    /// 只有应用级信息、拿不到曲目，也就没有歌词可显示。
+    var isExternal: Bool { !appName.isEmpty }
 
     var progress: Double {
         guard duration > 0 else { return 0 }
@@ -26,6 +30,7 @@ struct NowPlaying: Equatable {
             && lhs.duration == rhs.duration
             && lhs.rate == rhs.rate
             && lhs.artwork === rhs.artwork
+            && lhs.appName == rhs.appName
     }
 
     static func parse(_ raw: [String: Any]) -> NowPlaying {

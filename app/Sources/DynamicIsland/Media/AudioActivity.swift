@@ -1,0 +1,255 @@
+import AppKit
+import Combine
+import CoreAudio
+
+/// 通用音源检测：问 CoreAudio「现在谁在往外送声音」。
+///
+/// MediaRemote 在 macOS 27 上对第三方返回空数据，所以拿不到系统级的 Now Playing；
+/// 这里退一步，只判断哪些进程打开了输出流，并把"岛运行期间刚开始出声"的进程当作当前来源。
+/// 启动时就已经在出声的进程只记为基线，不参与选择，避免剪映这类常驻音频管线被误判成正在播放。
+@MainActor
+final class AudioActivity: ObservableObject {
+    static let shared = AudioActivity()
+
+    struct Source: Equatable {
+        let pid: pid_t
+        let bundleID: String
+        let name: String
+        let icon: NSImage?
+    }
+
+    /// 当前正在出声的应用；nil 表示没有（或只有基线进程）。
+    @Published private(set) var current: Source?
+
+    private var timer: Timer?
+    private var started = false
+    /// pid -> 开始出声的时间。基线进程记 .distantPast，永远不会被选中。
+    private var since: [pid_t: Date] = [:]
+    /// pid -> 连续几轮检测到在出声。用来滤掉提示音那种一闪而过的声音。
+    private var streak: [pid_t: Int] = [:]
+    /// pid 第一次被发现时是否属于基线（启动前就在出声），决定它能不能被选中。
+    private var baselineMark: [pid_t: Bool] = [:]
+    private var iconCache: [String: NSImage] = [:]
+
+    /// 自己 / 系统进程 / 网易云（走 CDP，界面信息更全）都不算外部来源。
+    private var selfPid: pid_t { ProcessInfo.processInfo.processIdentifier }
+    private let excludedBundles: Set<String> = [
+        "com.netease.163music",
+        "local.dsh.dynamicisland",
+        "com.deepseek.dsh.helper",
+        "com.deepseek.dsh",
+        "com.apple.controlcenter",
+        "com.apple.assistantd",
+        "com.apple.audiomxd",
+        "com.apple.mediaremoted",
+        "com.apple.CoreSpeech",
+        "com.apple.speech.synthesis.framework"
+    ]
+
+    /// 系统提示音、UI 音效这类守护进程不值得占住岛。
+    private func isExcluded(bundleID: String) -> Bool {
+        if excludedBundles.contains(bundleID) { return true }
+        if bundleID.hasPrefix("com.apple.speech") { return true }
+        if bundleID.hasPrefix("com.apple.Siri") { return true }
+        return false
+    }
+
+    private init() {}
+
+    func start() {
+        guard !started else { return }
+        started = true
+        scan(baseline: true)
+        let t = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.scan(baseline: false) }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    /// 手动「重新检测」：把此刻正在出声的进程提升为可选来源（前台 App 优先）。
+    /// 启动时就已经在放的东西只记为基线，用户明确要求时才认。
+    func promoteBaseline() {
+        let live = outputtingPids()
+        guard !live.isEmpty else { return }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var stamp = Date()
+        for pid in live.keys where since[pid] == .distantPast {
+            since[pid] = stamp
+            stamp = stamp.addingTimeInterval(0.001)
+        }
+        if let front, live[front] != nil {
+            since[front] = stamp.addingTimeInterval(1)
+        }
+        scan(baseline: false)
+    }
+
+    // MARK: - 扫描
+
+    private func scan(baseline: Bool) {
+        let live = outputtingPids()
+        let now = Date()
+
+        for pid in live.keys {
+            if streak[pid] == nil { baselineMark[pid] = baseline }
+            streak[pid, default: 0] += 1
+        }
+        for pid in streak.keys where live[pid] == nil {
+            streak.removeValue(forKey: pid)
+            since.removeValue(forKey: pid)
+            baselineMark.removeValue(forKey: pid)
+        }
+
+        // 连续两轮（约 2 秒）都在出声才算数，避免系统提示音让岛闪一下
+        for pid in live.keys where since[pid] == nil && streak[pid, default: 0] >= 2 {
+            since[pid] = (baselineMark[pid] ?? true) ? .distantPast : now
+        }
+
+        // 最近开始出声的那个才是当前来源；基线进程（distantPast）不算。
+        var best: (pid: pid_t, time: Date)?
+        for (pid, time) in since where time > .distantPast {
+            if best == nil || time > best!.time { best = (pid, time) }
+        }
+
+        guard let pid = best?.pid, let info = live[pid] else {
+            if current != nil { current = nil }
+            return
+        }
+        if current?.pid == pid { return }
+        current = Source(pid: pid, bundleID: info.bundleID, name: info.name, icon: icon(for: info))
+    }
+
+    private struct ProcessInfoLite {
+        let bundleID: String
+        let name: String
+    }
+
+    private func outputtingPids() -> [pid_t: ProcessInfoLite] {
+        var result: [pid_t: ProcessInfoLite] = [:]
+        for object in processObjects() {
+            guard let pid = pid(of: object), pid > 0, pid != selfPid else { continue }
+            guard isRunningOutput(object) else { continue }
+            let bundleID = bundleID(of: object)
+            if isExcluded(bundleID: bundleID) { continue }
+            // com.apple.* 只认真正的窗口应用（音乐 / 播客 / 浏览器），跳过各种守护进程
+            if bundleID.hasPrefix("com.apple.") {
+                let app = NSRunningApplication(processIdentifier: pid)
+                if app?.activationPolicy != .regular { continue }
+            }
+            let name = displayName(pid: pid, bundleID: bundleID)
+            if name.isEmpty { continue }
+            result[pid] = ProcessInfoLite(bundleID: bundleID, name: name)
+        }
+        return result
+    }
+
+    // MARK: - CoreAudio
+
+    private func processObjects() -> [AudioObjectID] {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr, size > 0 else {
+            return []
+        }
+        let count = Int(size) / MemoryLayout<AudioObjectID>.size
+        var list = [AudioObjectID](repeating: 0, count: count)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &list) == noErr else {
+            return []
+        }
+        return list
+    }
+
+    private func pid(of object: AudioObjectID) -> pid_t? {
+        var pid: pid_t = 0
+        var size = UInt32(MemoryLayout<pid_t>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyPID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &pid) == noErr else { return nil }
+        return pid
+    }
+
+    private func isRunningOutput(_ object: AudioObjectID) -> Bool {
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyIsRunningOutput,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr else { return false }
+        return value != 0
+    }
+
+    private func bundleID(of object: AudioObjectID) -> String {
+        var value: CFString = "" as CFString
+        var size = UInt32(MemoryLayout<CFString>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyBundleID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr else { return "" }
+        return value as String
+    }
+
+    // MARK: - 显示名与图标
+
+    /// 浏览器/Electron 的音频进程常是 helper，尽量还原成宿主 App 的名字和图标。
+    private func displayName(pid: pid_t, bundleID: String) -> String {
+        if let app = NSRunningApplication(processIdentifier: pid), let name = app.localizedName, !name.isEmpty {
+            return name
+        }
+        if let host = hostBundleID(bundleID), let name = appName(forBundle: host) {
+            return name
+        }
+        if let name = appName(forBundle: bundleID) {
+            return name
+        }
+        // 命令行工具（afplay 之类）没有 bundle 也没有 App 名字，退回可执行文件名
+        if let name = executableName(pid: pid) {
+            return name
+        }
+        return bundleID
+    }
+
+    private func executableName(pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return URL(fileURLWithPath: String(cString: buffer)).lastPathComponent
+    }
+
+    private func icon(for info: ProcessInfoLite) -> NSImage? {
+        if let cached = iconCache[info.name] { return cached }
+        var url: URL?
+        if let host = hostBundleID(info.bundleID) ?? (info.bundleID.isEmpty ? nil : info.bundleID) {
+            url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: host)
+        }
+        guard let appURL = url else { return nil }
+        let image = NSWorkspace.shared.icon(forFile: appURL.path)
+        iconCache[info.name] = image
+        return image
+    }
+
+    private func hostBundleID(_ bundleID: String) -> String? {
+        guard let range = bundleID.range(of: ".helper") else { return nil }
+        return String(bundleID[..<range.lowerBound])
+    }
+
+    private func appName(forBundle bundleID: String) -> String? {
+        guard !bundleID.isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            return nil
+        }
+        if let name = Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleName") as? String, !name.isEmpty {
+            return name
+        }
+        return url.deletingPathExtension().lastPathComponent
+    }
+}

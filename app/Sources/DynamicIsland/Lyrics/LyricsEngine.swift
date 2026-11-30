@@ -40,6 +40,15 @@ final class LyricsEngine: ObservableObject {
         guard key != currentKey else { return }
         currentKey = key
 
+        // 视频 / 播客 / 其他播放器拿不到曲目信息，不做歌词
+        if media.nowPlaying.isExternal {
+            lines = []
+            unavailable = false
+            loading = false
+            matchedTitle = ""
+            return
+        }
+
         if let cached = cache[key] {
             lines = cached
             unavailable = cached.isEmpty
