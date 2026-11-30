@@ -17,6 +17,7 @@ final class IslandWindowController {
     private var collapseWork: DispatchWorkItem?
     private var expandWork: DispatchWorkItem?
     private var screenObserver: NSObjectProtocol?
+    private var lastPointer = NSPoint(x: -1, y: -1)
 
     init() {
         let screen = ScreenGeometry.targetScreen()
@@ -72,6 +73,7 @@ final class IslandWindowController {
         }
         panel.contentView = container
         panel.setFrame(frame, display: false)
+        IslandWindowController.shared = self
     }
 
     func show() {
@@ -80,18 +82,21 @@ final class IslandWindowController {
         calendar.start()
         panel.orderFrontRegardless()
 
-        // 用鼠标坐标轮询判断进出，比 SwiftUI 的 onHover 稳：窗口改尺寸时不会误判离开
-        hoverTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 40.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.pollPointer() }
+        // 用鼠标坐标轮询判断进出，比 SwiftUI 的 onHover 稳：窗口改尺寸时不会误判离开。
+        // 25Hz 足够跟上手速，指针没动时直接跳过。
+        let hover = Timer(timeInterval: 1.0 / 25.0, repeats: true) { _ in
+            MainActor.assumeIsolated { IslandWindowController.shared?.pollPointer() }
         }
-        RunLoop.main.add(hoverTimer!, forMode: .common)
+        hover.tolerance = 0.02
+        RunLoop.main.add(hover, forMode: .common)
+        hoverTimer = hover
 
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.screenChanged() }
+        ) { _ in
+            MainActor.assumeIsolated { IslandWindowController.shared?.screenChanged() }
         }
 
         // 调试：ISLAND_AIRDROP_TEST=/path 启动后直接唤起 AirDrop 面板，便于验证分享链路
@@ -130,11 +135,17 @@ final class IslandWindowController {
 
     // MARK: - 进出判断
 
+    static weak var shared: IslandWindowController?
+
     private func pollPointer() {
         guard !pinned else { return }
+        let mouse = NSEvent.mouseLocation
+        // 指针没动、也没有待执行的进出动作时直接返回，省掉每秒 25 次的矩形命中。
+        if mouse == lastPointer, expandWork == nil, collapseWork == nil { return }
+        lastPointer = mouse
         // 展开时用的是展开后的矩形，所以离开展开区域才收起，天然有滞回。
         // 进出都加一点确认时间：扫过边缘不会触发，也不会来回抖。
-        let inside = panel.frame.contains(NSEvent.mouseLocation)
+        let inside = panel.frame.contains(mouse)
         if inside {
             collapseWork?.cancel()
             collapseWork = nil
@@ -167,6 +178,7 @@ final class IslandWindowController {
         guard model.expanded != expanded else { return }
         DebugLog.line("setExpanded \(expanded) section=\(model.section.rawValue)")
         model.expanded = expanded
+        media.setActive(expanded)
         let screen = ScreenGeometry.targetScreen()
         let target = expanded
             ? ScreenGeometry.expandedFrame(

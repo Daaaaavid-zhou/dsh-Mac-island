@@ -71,9 +71,11 @@ final class CalendarService: ObservableObject {
     func start() {
         guard timer == nil else { return }
         if status == .notDetermined { request() } else { reload() }
-        let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.reload() }
+        // 日程不是秒级数据，5 分钟刷一次足够
+        let t = Timer(timeInterval: 300, repeats: true) { _ in
+            MainActor.assumeIsolated { CalendarService.shared.reload() }
         }
+        t.tolerance = 30
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }

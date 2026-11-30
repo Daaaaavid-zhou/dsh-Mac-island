@@ -28,6 +28,9 @@ final class NeteaseBridge: ObservableObject {
 
     private var coverKey = ""
     private var coverCache: [String: NSImage] = [:]
+    private var coverOrder: [String] = []
+    /// 封面缓存只留最近 20 首，避免长时间使用后一直涨。
+    private let coverLimit = 20
 
     private let client = CDPClient()
     private var timer: Timer?
@@ -51,9 +54,10 @@ final class NeteaseBridge: ObservableObject {
     func start() {
         guard timer == nil else { return }
         appRunning = Self.isAppRunning()
-        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+        let t = Timer(timeInterval: 1.0, repeats: true) { _ in
+            MainActor.assumeIsolated { NeteaseBridge.shared.tick() }
         }
+        t.tolerance = 0.15
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -61,8 +65,8 @@ final class NeteaseBridge: ObservableObject {
     private func tick() {
         ticks += 1
         if connected {
-            if ticks % 2 == 0 { fetchState() }
-        } else if ticks % 4 == 0 {
+            fetchState()
+        } else if ticks % 2 == 0 {
             appRunning = Self.isAppRunning()
             if !connecting { tryConnect() }
         }
@@ -127,6 +131,11 @@ final class NeteaseBridge: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.coverCache[url] = image
+                self.coverOrder.append(url)
+                if self.coverOrder.count > self.coverLimit {
+                    let stale = self.coverOrder.removeFirst()
+                    if stale != self.coverKey { self.coverCache.removeValue(forKey: stale) }
+                }
                 if self.coverKey == url { self.cover = image }
             }
         }.resume()

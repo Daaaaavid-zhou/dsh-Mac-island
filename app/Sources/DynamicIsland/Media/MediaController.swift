@@ -7,7 +7,6 @@ final class MediaController: ObservableObject {
     static let shared = MediaController()
 
     @Published private(set) var nowPlaying = NowPlaying()
-    @Published private(set) var available: Bool = false
     /// 从封面里抽出来的主色，给收起态的音波用。
     @Published private(set) var accent: NSColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1)
 
@@ -17,7 +16,8 @@ final class MediaController: ObservableObject {
     private var displayTimer: Timer?
     private var baseElapsed: Double = 0
     private var baseStamp = Date()
-    private var observers: [NSObjectProtocol] = []
+    /// 展开时才算进度；收起态没有进度条，省掉每秒几次的插值刷新。
+    private var active = false
     private var neteaseSub: AnyCancellable?
     private var coverSub: AnyCancellable?
     private var activitySub: AnyCancellable?
@@ -28,58 +28,61 @@ final class MediaController: ObservableObject {
     private init() {}
 
     func start() {
-        available = bridge.isAvailable
-
         // ISLAND_DEMO=1：不依赖任何真实数据源
         if Demo.enabled {
             nowPlaying = Demo.track()
             baseElapsed = nowPlaying.elapsed
             baseStamp = Date()
-            displayTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.tick() }
-            }
+            startDisplayTimer()
             return
         }
 
         netease.start()
-        neteaseSub = netease.$state
-            .receive(on: RunLoop.main)
-            .sink { [weak self] state in
-                guard let self else { return }
-                self.latestNetease = state
-                self.recompute()
-            }
+        neteaseSub = netease.$state.sink { [weak self] state in
+            guard let self else { return }
+            self.latestNetease = state
+            self.recompute()
+        }
 
-        coverSub = netease.$cover
-            .receive(on: RunLoop.main)
-            .sink { [weak self] image in
-                guard let self, self.usingNetease else { return }
-                if self.nowPlaying.artwork != image { self.nowPlaying.artwork = image }
-                self.updateAccent(image)
-            }
+        coverSub = netease.$cover.sink { [weak self] image in
+            guard let self, self.usingNetease else { return }
+            if self.nowPlaying.artwork != image { self.nowPlaying.artwork = image }
+            self.updateAccent(image)
+        }
 
         // 通用来源：CoreAudio 检测哪家应用刚开始出声（没有曲目信息，所以不会有歌词）
         AudioActivity.shared.start()
         activitySub = AudioActivity.shared.$current
-            .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.recompute() }
 
-        let center = NotificationCenter.default
-        for name in [MediaRemoteBridge.Event.infoDidChange,
-                     MediaRemoteBridge.Event.playingDidChange,
-                     MediaRemoteBridge.Event.applicationDidChange] {
-            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.refresh() }
-            }
-            observers.append(token)
+        // MediaRemote 在这台机器上拿不到数据，没必要每秒钟问一次；放大到 30 秒兜底即可
+        let poll = Timer(timeInterval: 30, repeats: true) { _ in
+            MainActor.assumeIsolated { MediaController.shared.refresh() }
         }
+        poll.tolerance = 5
+        RunLoop.main.add(poll, forMode: .common)
+        pollTimer = poll
 
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+        startDisplayTimer()
+        refresh()
+    }
+
+    private func startDisplayTimer() {
+        let timer = Timer(timeInterval: 0.25, repeats: true) { _ in
+            MainActor.assumeIsolated { MediaController.shared.tick() }
         }
-        displayTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
-        }
+        timer.tolerance = 0.06
+        RunLoop.main.add(timer, forMode: .common)
+        displayTimer = timer
+    }
+
+    /// 只有展开时才需要进度插值，收起态直接停掉。
+    func setActive(_ value: Bool) {
+        guard active != value else { return }
+        active = value
+        guard value else { return }
+        baseStamp = Date()
+        baseElapsed = nowPlaying.elapsed
         refresh()
     }
 
@@ -103,7 +106,6 @@ final class MediaController: ObservableObject {
             baseElapsed = 0
             nowPlaying = NowPlaying()
         }
-        if !nowPlaying.hasTrack { refresh() }
     }
 
     /// 外部来源：有窗口标题就显示标题（视频名 / 网页标题），否则退回应用名。
@@ -161,30 +163,31 @@ final class MediaController: ObservableObject {
     }
 
     /// 取封面主色：按饱和度加权平均，再把亮度拉回黑底上看得见的区间。
+    /// 直接缩到 32x32 再采样，避免整张 TIFF 展开（原图 1000px 时峰值会多占好几 MB）。
     static func dominantColor(of image: NSImage) -> NSColor? {
-        guard let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff) else { return nil }
-        let width = rep.pixelsWide, height = rep.pixelsHigh
-        guard width > 0, height > 0 else { return nil }
-        let stepX = max(1, width / 28), stepY = max(1, height / 28)
+        var rect = CGRect(origin: .zero, size: image.size)
+        guard let cgImage = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        let side = 32
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        guard let context = CGContext(
+            data: &pixels, width: side, height: side,
+            bitsPerComponent: 8, bytesPerRow: side * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.interpolationQuality = .low
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+
         var r = 0.0, g = 0.0, b = 0.0, weightSum = 0.0
-        var y = 0
-        while y < height {
-            var x = 0
-            while x < width {
-                defer { x += stepX }
-                guard let raw = rep.colorAt(x: x, y: y),
-                      let c = raw.usingColorSpace(.deviceRGB) else { continue }
-                let rr = Double(c.redComponent)
-                let gg = Double(c.greenComponent)
-                let bb = Double(c.blueComponent)
-                let hi = max(rr, max(gg, bb))
-                let lo = min(rr, min(gg, bb))
-                let sat = hi <= 0 ? 0 : (hi - lo) / hi
-                let weight = (0.2 + sat) * (0.15 + hi * 0.85)
-                r += rr * weight; g += gg * weight; b += bb * weight; weightSum += weight
-            }
-            y += stepY
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let rr = Double(pixels[index]) / 255
+            let gg = Double(pixels[index + 1]) / 255
+            let bb = Double(pixels[index + 2]) / 255
+            let hi = max(rr, max(gg, bb))
+            let lo = min(rr, min(gg, bb))
+            let sat = hi <= 0 ? 0 : (hi - lo) / hi
+            let weight = (0.2 + sat) * (0.15 + hi * 0.85)
+            r += rr * weight; g += gg * weight; b += bb * weight; weightSum += weight
         }
         guard weightSum > 0 else { return nil }
         r /= weightSum; g /= weightSum; b /= weightSum
@@ -223,7 +226,7 @@ final class MediaController: ObservableObject {
     }
 
     private func tick() {
-        guard nowPlaying.hasTrack, nowPlaying.rate > 0.01 else { return }
+        guard active, nowPlaying.hasTrack, nowPlaying.rate > 0.01 else { return }
         let elapsed = baseElapsed + Date().timeIntervalSince(baseStamp) * nowPlaying.rate
         if abs(elapsed - nowPlaying.elapsed) > 0.3 {
             nowPlaying.elapsed = min(elapsed, max(nowPlaying.duration, elapsed))

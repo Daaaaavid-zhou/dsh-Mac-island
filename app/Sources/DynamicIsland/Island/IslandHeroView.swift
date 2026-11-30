@@ -85,29 +85,7 @@ struct IslandHeroView: View {
     }
 
     private var wave: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !track.isPlaying)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: 2.5) {
-                ForEach(0..<4, id: \.self) { index in
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [accentColor.opacity(0.95), accentColor.opacity(0.45)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .frame(width: 2.6, height: barHeight(index: index, time: t))
-                }
-            }
-            .frame(height: 18)
-        }
-    }
-
-    private func barHeight(index: Int, time: Double) -> CGFloat {
-        guard track.isPlaying else { return 4 }
-        let phase = time * 4.6 + Double(index) * 0.9
-        let level = 0.25 + abs(sin(phase)) * 0.75
-        return 4 + CGFloat(level) * 12
+        WaveBarsView(color: accent, playing: track.isPlaying)
+            .frame(width: 18, height: 18)
     }
 }

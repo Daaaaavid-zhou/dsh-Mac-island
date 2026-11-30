@@ -114,8 +114,11 @@ log show --last 1m --predicate 'process == "tccd"' | grep -i calendar
 
 - 系统自带的 Now Playing（MediaRemote）在 macOS 27 上对第三方进程返回空信息，
   所以媒体数据不走它；控制命令同理，实际由网易云自己的按钮执行。
-- 无 Xcode 环境，Swift 宏不可用，项目里没有用 @State/@Binding，动效靠
-  TimelineView + NSAnimationContext。
+- 无 Xcode 环境，Swift 宏不可用，项目里没有用 @State/@Binding；音波动画交给
+  CALayer（`WaveBarsView`），窗口伸缩靠 NSAnimationContext。
+- 为了省电：收起态不做进度插值、CoreAudio/AX 查询都在后台队列（1.5s / 3s 节流）、
+  网易云 1s 轮询一次、MediaRemote 只做 30s 兜底。实测空闲占 CPU 约 1.3%（收起）/ 1.9%（展开），
+  footprint 约 16–33 MB。
 - 面板高度固定 194pt（其中 37.5pt 是刘海带，导航图标就摆在这条带子的左右两侧），
   展开/收起靠窗口裁剪，内容不会在中途重排。
 
@@ -125,7 +128,8 @@ log show --last 1m --predicate 'process == "tccd"' | grep -i calendar
 Sources/DynamicIsland/
   Island/     面板窗口、刘海几何、根视图、展开视图、导航条、月历、歌词视图、日程视图、
               封面与音波的主视图（IslandHeroView）、拖放容器
-  Media/      MediaController（优先级：网易云 > 系统 Now Playing > Demo）与解析
+  Media/      MediaController（优先级：网易云在播 > 其他出声应用 > 网易云暂停曲目 > 系统 Now Playing）
+              与解析、AudioActivity（CoreAudio 检测谁在出声 + AX 读窗口标题）
   Netease/    CDP 客户端（WebSocket JSON-RPC）、快照脚本、封面下载
   Lyrics/     LRC 解析、网易云歌词搜索、歌词引擎
   Calendar/   EventKit 日程（默认今天，可点月历切到别的日子）

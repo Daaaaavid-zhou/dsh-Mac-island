@@ -118,6 +118,25 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
     实测授权后 QuickTime 标题直接显示成文件名 long.wav
 - 外部来源 UI：右栏只有一行「暂未找到歌词」，左列去掉「暂不支持控制这个应用」，只留封面 + 标题 + 音波
 
+## 性能优化（0.3.2，2026-11-30 晚）
+原先空闲也要吃 8.5% CPU、footprint 33 MB（峰值 189 MB），原因是每帧都在重算 SwiftUI：
+- 音波原来用 TimelineView(.animation, 30fps) 驱动 4 根 Capsule，每帧重建 body + CA 提交。
+  改成 WaveBarsView（NSViewRepresentable + 4 个 CALayer），动画交给窗口服务器：
+  CABasicAnimation scale.y 0.3→1.0，每根 duration 0.5+index*0.09、timeOffset index*0.13、
+  autoreverses + repeatCount .infinity；暂停时 removeAnimation 并把 scale 设回 0.3
+- AudioActivity 原本每秒在主线程枚举 CoreAudio（34 个 process × pid / isRunningOutput ≈ 70 次 IPC），
+  并在主线程跑 NSWorkspace/Bundle 查询和 AX 窗口标题。改成：主线程只留状态机，
+  AudioScanner 在 scanQueue / axQueue 后台跑；扫描 1.5s 一次，标题 3 秒一次；
+  categoryCache / iconCache / appNameCache 加 NSLock
+- MediaRemote 在 macOS 27 上永远是空，去掉 3 个不会发的通知观察者和 1.2s 轮询，改 30s 兜底
+- 网易云 CDP 轮询 0.5s → 1.0s（未连接时 2s 重连一次），封面缓存只留最近 20 首
+- 进度插值只在展开时跑（MediaController.setActive），收起态 0 次/秒
+- 悬停轮询 40Hz → 25Hz，指针没动且没有待执行动作时直接 return；屏幕通知回调改
+  MainActor.assumeIsolated，不再每次建 Task
+- 主色提取不再 tiffRepresentation 展开整张图，改成 CGContext 32×32 采样（峰值内存大降）
+- 日历刷新 60s → 300s
+结果：10 秒 cputime 增量 8.5% → 1.3%（收起）/ 1.9%（展开），footprint 33 MB、峰值 34 MB
+
 ## 唯一未决问题：网易云是否向 MediaRemote 上报
 - 17:20 / 17:22 两次探针均返回 INFO_COUNT=0、IS_PLAYING=false，但当时没有任何曲目在播放，
   因此这不能证明被系统拦截，只能算"未验证"
