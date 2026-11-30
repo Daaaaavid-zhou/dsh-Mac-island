@@ -24,11 +24,17 @@ mac 的灵动岛：贴在刘海上一颗常驻胶囊，左耳是圆形专辑封�
 
 ## 安装
 
-市场收录前，直接从仓库本地安装：
+市场收录后一条命令装（github 源，不经过 npm）：
 
-1. 克隆本仓库。
-2. DeepSeek Harness → Plugins → Add plugin，选仓库根目录（含 `package.json`）。
-3. 完全退出 DeepSeek Harness（Cmd+Q）再打开 —— 插件会把自带的 `DynamicIsland.app` 复制到 `~/Applications` 并启动。
+```sh
+dsh plugin --profile web add github:Daaaaavid-zhou/dsh-Mac-island
+```
+
+也可以克隆本仓库，在 DeepSeek Harness → Plugins → Add plugin 里选仓库根目录（含 `package.json`）。
+
+装好之后**完全退出 DeepSeek Harness（Cmd+Q）再打开** —— 插件会把自带的 `DynamicIsland.app` 复制到 `~/Applications` 并启动。
+
+> 首次启动 app 会被 Gatekeeper 拦下（ad-hoc 签名，没有开发者证书）：右键 →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
 插件带的三条宿主路由（同源，页面可直接用）：
 
