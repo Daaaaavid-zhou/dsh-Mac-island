@@ -22,13 +22,13 @@ struct IslandHeroView: View {
 
     private var wing: CGFloat { IslandMetrics.collapsedExtraWidth / 2 }
     private var contentTop: CGFloat { topInset + 6 }
-    private var coverSize: CGFloat { expanded ? 40 : 28 }
+    private var coverSize: CGFloat { expanded ? 50 : 28 }
 
     /// 展开态：左列里 18pt 内边距 + 40pt 封面。
     /// 收起态：窗口正中两侧的"耳朵"中心，左侧那块再往左上挪一点贴住刘海。
     private var coverCenter: CGPoint {
         if expanded {
-            return CGPoint(x: 18 + 20, y: contentTop + 20)
+            return CGPoint(x: 18 + 25, y: contentTop + 25)
         }
         return CGPoint(
             x: (hostWidth - collapsedWidth) / 2 + wing / 2 - 4,
@@ -39,7 +39,7 @@ struct IslandHeroView: View {
     /// 展开态：贴在左列右边缘（标题右侧）；收起态：右耳正中。
     private var waveCenter: CGPoint {
         if expanded {
-            return CGPoint(x: 18 + 182 - 9, y: contentTop + 20)
+            return CGPoint(x: 18 + 200 - 9, y: contentTop + 25)
         }
         return CGPoint(
             x: (hostWidth + collapsedWidth) / 2 - wing / 2,

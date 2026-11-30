@@ -30,7 +30,7 @@ struct ExpandedIslandView: View {
                         emptyColumn
                     }
                 }
-                .frame(width: 182)
+                .frame(width: 200)
 
                 Rectangle()
                     .fill(Color.white.opacity(0.07))
@@ -117,17 +117,17 @@ struct ExpandedIslandView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 11) {
             // 封面由 IslandHeroView 统一绘制（展开/收起共享同一次位移动画），这里只占位
-            Color.clear.frame(width: 40, height: 40)
-            VStack(alignment: .leading, spacing: 2) {
+            Color.clear.frame(width: 50, height: 50)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 15.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.78)
+                    .minimumScaleFactor(0.7)
                 Text(track.artist.isEmpty ? "未知歌手" : track.artist)
-                    .font(.system(size: 11))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.white.opacity(0.45))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -153,7 +153,7 @@ struct ExpandedIslandView: View {
                     .foregroundStyle(.white.opacity(0.28))
             }
         }
-        .frame(width: 40, height: 40)
+        .frame(width: 50, height: 50)
     }
 
     private var progressBlock: some View {
