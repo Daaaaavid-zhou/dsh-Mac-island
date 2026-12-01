@@ -4,6 +4,8 @@ struct LyricsPanelView: View {
     let lines: [LyricLine]
     let elapsed: Double
     let loading: Bool
+    /// 点某一句歌词时跳转到这一句的时间点。
+    var onSeek: (Double) -> Void = { _ in }
 
     /// 当前行不压在中线上，略高一点，整块歌词看起来更靠上。
     private let focusAnchor = UnitPoint(x: 0.5, y: 0.43)
@@ -21,6 +23,10 @@ struct LyricsPanelView: View {
             }
         }
         return result
+    }
+
+    private func lineColor(index: Int) -> Color {
+        index == currentIndex ? .white : .white.opacity(0.3)
     }
 
     var body: some View {
@@ -46,14 +52,17 @@ struct LyricsPanelView: View {
                                         size: index == currentIndex ? 14.5 : 12,
                                         weight: index == currentIndex ? .semibold : .regular
                                     ))
-                                    .foregroundStyle(index == currentIndex
-                                                     ? Color.white
-                                                     : Color.white.opacity(0.3))
+                                    .foregroundStyle(lineColor(index: index))
                                     .multilineTextAlignment(.center)
                                     .lineLimit(2)
                                     .lineSpacing(1)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, alignment: .center)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { onSeek(line.time) }
+                                    .help("点击跳到这句")
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityHint("跳转到这句歌词")
                                     .id(line.id)
                                     .animation(.easeOut(duration: 0.2), value: currentIndex)
                                     .scaleEffect(index == currentIndex ? 1.0 : 0.985)

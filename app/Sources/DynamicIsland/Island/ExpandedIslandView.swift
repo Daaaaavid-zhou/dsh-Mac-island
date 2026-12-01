@@ -95,7 +95,16 @@ struct ExpandedIslandView: View {
         } else if track.isExternal {
             externalColumn
         } else if track.hasTrack {
-            LyricsPanelView(lines: lyrics.lines, elapsed: track.elapsed, loading: lyrics.loading)
+            LyricsPanelView(
+                lines: lyrics.lines,
+                elapsed: track.elapsed,
+                loading: lyrics.loading,
+                onSeek: { seconds in
+                    DebugLog.line("lyric seek seconds=\(Int(seconds)) duration=\(Int(track.duration))")
+                    guard track.duration > 0 else { return }
+                    media.seek(to: min(max(0, seconds), track.duration))
+                }
+            )
         } else {
             VStack(spacing: 7) {
                 Image(systemName: "text.alignleft")

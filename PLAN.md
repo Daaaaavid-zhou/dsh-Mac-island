@@ -457,3 +457,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 网易云：CDPClient.open 改为在串行队列里先关旧连接再建新连接，旧连接回调按 conn 身份丢弃，点击回调也按 connectionID 丢弃旧代结果；NeteaseBridge 连接期保持 connecting=true + 4s 超时，断开后保留曲目 5s，连续两帧空标题不立刻清空，播放控制断开时暂存并在重连后补发，DOM 未就绪时半秒重试一次
 - 验证：构建通过并安装；用 HarnessService 独立探针读取真实缓存，输出 running=true 0/6 inProgress=1 progress=0.0833，确认扫描与权重计算正确；屏幕锁定，未做视觉确认
 - 版本 0.5.23 / build 38
+
+## 0.5.24 歌词点击跳转（2026-12-01 深夜）
+- 用户 m11816：「点击歌词可以挑转时间」；点某一句歌词跳到该句的时间点
+- LyricsPanelView 每行 Text 加 contentShape(Rectangle()) + onTapGesture，回调 onSeek(line.time)；当前行白色、其余 0.3 白，点击不影响滚动吸附
+- ExpandedIslandView 传闭包：duration > 0 才跳，时间夹在 0...duration；MediaController.seek 同步更新 elapsed/baseElapsed/baseStamp 后再发给网易云或 MediaRemote
+- 验证：把 LyricsPanelView 单独放进 NSHostingView，注入 mouseDown/mouseUp，onSeek 成功收到 12.0（PASS hit=12.0）；完整构建 exit 0。屏幕在深夜仍锁定，未能在真实岛上做点按和截图，需解锁后目视确认一次
+- 版本 0.5.24 / build 39
