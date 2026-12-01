@@ -10,7 +10,7 @@ enum IslandMetrics {
     /// 展开态窗口宽度：岛体 + 左右外扩。
     static let expandedWindowWidth: CGFloat = expandedWidth + surfaceBleed * 2
     /// 展开态内容区高度（不含刘海 inset）。
-    static let expandedHeight: CGFloat = 134
+    static let expandedHeight: CGFloat = 126
     /// 收起态在刘海两侧多出来的总宽度（左边封面，右边音波）。
     static let collapsedExtraWidth: CGFloat = 92
     /// 收起态底部有任务进度条时的高度（刘海 38 + 任务名一行 + 进度条）。

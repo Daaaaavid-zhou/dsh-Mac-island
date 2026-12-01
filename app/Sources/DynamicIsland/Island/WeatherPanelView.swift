@@ -134,24 +134,6 @@ struct WeatherDetailView: View {
                         }
                     }
 
-                    if let today {
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text("今天")
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(.white.opacity(0.35))
-                            Text("\(Int(today.high.rounded()))° / \(Int(today.low.rounded()))°")
-                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.82))
-                            Text(today.condition)
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(.white.opacity(0.35))
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.top, 3)
-                    }
-
                     Spacer(minLength: 2)
 
                     bottomHint

@@ -10,6 +10,8 @@ struct MonthCalendarView: View {
         f.dateFormat = "M月"
         return f
     }()
+    private static let holidayTint = Color(red: 0.96, green: 0.62, blue: 0.45)
+    private static let termTint = Color(red: 0.56, green: 0.78, blue: 1)
     private static let monthYearFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy年M月"
@@ -37,7 +39,7 @@ struct MonthCalendarView: View {
                 navButton("chevron.right", delta: 1, help: "下个月")
             }
             .foregroundStyle(.white.opacity(0.32))
-            .padding(.bottom, 6)
+            .padding(.bottom, 4)
 
             HStack(spacing: 0) {
                 ForEach(Self.weekdays, id: \.self) { name in
@@ -47,9 +49,9 @@ struct MonthCalendarView: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.bottom, 3)
+            .padding(.bottom, 2)
 
-            VStack(spacing: 1) {
+            VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     HStack(spacing: 0) {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, day in
@@ -94,12 +96,17 @@ struct MonthCalendarView: View {
         let cal = Calendar.current
         let isToday = cal.isDateInToday(day)
         let isSelected = cal.isDate(day, inSameDayAs: calendar.selectedDate)
+        let mark = ChineseCalendarMarks.mark(for: day)
+        let markTint: Color? = mark.holiday != nil
+            ? Self.holidayTint
+            : (mark.solarTerm != nil ? Self.termTint : nil)
         return Button {
             calendar.select(day)
         } label: {
             Text("\(cal.component(.day, from: day))")
                 .font(.system(size: 9, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? Color.black : Color.white.opacity(isToday ? 0.95 : 0.62))
+                .foregroundStyle(isSelected ? Color.black : (isToday ? Color.white : (markTint ?? Color.white.opacity(0.62))))
+                .help(mark.label ?? "")
                 .frame(maxWidth: .infinity)
                 .frame(height: 14)
                 .background(

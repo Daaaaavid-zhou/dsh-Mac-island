@@ -10,10 +10,10 @@ struct HarnessTask: Identifiable, Equatable {
     let step: Int
     let lastActive: Date
 
-    /// 没有 todo 或一条都还没完成时返回 nil，界面用「进行中」的不确定进度条，
-    /// 免得 0/6 被画成一根空槽看着像卡住。
+    /// 只返回有真实 todo 总数时的完成比例；没有 todo 时返回 nil，界面留空轨，
+    /// 不画假的百分比、也不做来回扫的动画。0/6 如实显示为空槽。
     var progress: Double? {
-        guard total > 0, completed > 0 else { return nil }
+        guard total > 0 else { return nil }
         return min(1, Double(completed) / Double(total))
     }
 
