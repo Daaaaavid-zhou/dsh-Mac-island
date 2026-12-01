@@ -46,6 +46,8 @@ struct ExpandedIslandView: View {
                         }
                     }
                     .frame(width: 200)
+                    .id(mediaIdentity)
+                    .transition(.opacity)
 
                     Rectangle()
                         .fill(Color.white.opacity(0.07))
@@ -54,13 +56,32 @@ struct ExpandedIslandView: View {
 
                     rightColumn
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .id(lyricIdentity)
+                        .transition(.opacity)
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 6)
                 .padding(.bottom, 12)
                 .frame(maxHeight: .infinity)
+                .animation(.easeInOut(duration: 0.22), value: mediaIdentity)
+                .animation(.easeInOut(duration: 0.22), value: lyricIdentity)
             }
         }
+    }
+
+    /// 左列内容身份：换音源（网易云 ↔ 外部应用）或从空到有歌时整块淡入淡出，不硬切。
+    private var mediaIdentity: String {
+        if track.isExternal { return "external:" + track.appName }
+        return track.hasTrack ? "track" : "empty"
+    }
+
+    /// 右栏内容身份：歌词 / 外部来源 / 日程 / 天气 / 空。
+    private var lyricIdentity: String {
+        if model.section == .weather { return "weather" }
+        if showAgenda { return "agenda" }
+        if track.isExternal { return "external" }
+        if track.hasTrack { return "lyrics" }
+        return "empty"
     }
 
     // MARK: - 右栏（歌词 / 日程）
@@ -80,7 +101,7 @@ struct ExpandedIslandView: View {
                 Image(systemName: "text.alignleft")
                     .font(.system(size: 13, weight: .light))
                     .foregroundStyle(.white.opacity(0.22))
-                Text("播放后会在这里滚动歌词")
+                Text("暂未获取歌词")
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.3))
             }
@@ -108,13 +129,9 @@ struct ExpandedIslandView: View {
             Image(systemName: "music.note")
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(.white.opacity(0.3))
-            Text("还没读到正在播放的歌曲")
+            Text("暂未播放")
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.white.opacity(0.5))
-                .fixedSize(horizontal: false, vertical: true)
-            Text(emptyHint)
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.26))
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
                 if netease.appRunning && !netease.connected {
@@ -123,7 +140,7 @@ struct ExpandedIslandView: View {
                 if !netease.appRunning {
                     EmptyChip(title: "打开网易云") { openNetEase() }
                 }
-                EmptyChip(title: "重新检测") {
+                EmptyChip(title: "刷新") {
                     AudioActivity.shared.promoteBaseline()
                     media.refresh()
                 }
@@ -302,13 +319,6 @@ struct ExpandedIslandView: View {
         case "order": return "顺序播放"
         default: return "列表循环"
         }
-    }
-
-    /// 空状态的说明文案。
-    private var emptyHint: String {
-        if netease.connected { return "网易云已连接，播放一首歌就会亮起来" }
-        if netease.appRunning { return "网易云在运行，需要重启一次才能读取播放状态" }
-        return "先在网易云音乐里播放一首歌"
     }
 
     private func openNetEase() {

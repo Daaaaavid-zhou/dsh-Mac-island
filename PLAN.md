@@ -281,3 +281,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 修法：snapshotJS 改用 textContent（优先 `.main-title > div`，避开同级 VIP 标签），歌手同样用 textContent；换行用 split(String.fromCharCode(10)).join(' ') 规整
 - 验证：CDP 回读 `{"title":"热爱调频物语","artist":"艾热 AIR","playing":true,"dur":240,"mode":"shuffle"}`；重启岛后展开态显示封面、标题、歌手、歌词与控件
 
+
+## 0.5.3 媒体白名单 + 暂停停留 + 切换淡入（2026-12-01 中午）
+- 用户要求「上岛的媒体软件只包括音乐软件以及视频软件，暂停了就停留不要自动播放，弹出其他媒体源的动画丝滑一点」
+- 白名单：AudioScanner.mediaBundles = Apple Music / QuickTime / TV / Podcasts / QQ音乐 / Spotify / IINA / VLC / 哔哩哔哩 / 酷狗 / 酷我 / 五种浏览器；白名单之外再读宿主 App Info.plist 的 LSApplicationCategoryType 是否为 public.app-category.music / video 兜底；剪映（com.lemon.lvpro）、会议、语音备忘录不再上岛。注意哔哩哔哩的 LSApplicationCategoryType 竟是 developer-tools，视频客户端只能靠白名单
+- 暂停不再消失：applyPriority 在「正在出声的应用」之后补一档「网易云有曲目但暂停」→ applyNetease(state)（rate=0），岛停在暂停画面；selectSource 删掉选回网易云时的 togglePlayPause，选源只切显示
+- 空状态文案：左列「暂未播放」+「刷新」（原「还没读到正在播放的歌曲」+「重新检测」），右栏「暂未获取歌词」
+- 切换淡入：ExpandedIslandView 用 mediaIdentity / lyricIdentity 给左右两栏加 .id + .transition(.opacity) + .animation(.easeInOut 0.22)；IslandRootView 给展开层和 hero 加 .transition(.opacity) 与 0.2s 动画；IslandHeroView 封面按「歌名|歌手」换 id 交叉淡入
+- 验证：afplay（无 bundle、不在白名单）出声时岛仍停在网易云的暂停曲目；QuickTime 播放 tone8.wav 时切到 QuickTime 图标 + 文件名，退出后回到暂停的网易云；截图 /tmp/w13_afplay.png、/tmp/w13_qt.png、/tmp/w13_back.png

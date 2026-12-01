@@ -66,6 +66,7 @@ struct IslandHeroView: View {
             .timingCurve(0.33, 0, 0.2, 1, duration: expanded ? 0.36 : 0.24),
             value: expanded
         )
+        .animation(.easeInOut(duration: 0.22), value: track.title + "|" + track.artist)
     }
 
     private var cover: some View {
@@ -75,6 +76,9 @@ struct IslandHeroView: View {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
+                    // 换歌 / 换播放源时封面交叉淡入，不硬切
+                    .id(track.title + "|" + track.artist)
+                    .transition(.opacity)
             } else {
                 Image(systemName: "music.note")
                     .font(.system(size: expanded ? 14 : 11, weight: .medium))

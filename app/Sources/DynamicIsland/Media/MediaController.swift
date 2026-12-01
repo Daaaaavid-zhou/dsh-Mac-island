@@ -108,8 +108,7 @@ final class MediaController: ObservableObject {
 
     // MARK: - 数据落地
 
-    /// 数据源选择：手动选过的源优先；否则网易云有歌且（在播 或 没有别的声音）时用网易云，
-    /// 再让位给正在出声的应用。
+    /// 数据源选择：手动选过的源优先；其次谁在出声用谁；都安静时停在网易云的那一首（不自动播放）。
     private func recompute() {
         applyPriority()
         rebuildSources()
@@ -121,11 +120,11 @@ final class MediaController: ObservableObject {
 
         if let preferredID {
             if preferredID == "netease" {
-                if let state, state.hasTrack, state.playing {
+                // 手动选过网易云：只要它有曲目就留在岛上，暂停时也停在那一首
+                if let state, state.hasTrack {
                     applyNetease(state)
                     return
                 }
-                // 用户在封面上选了网易云但它此刻没声音：交回自动优先级（选源时已经点过播放）
                 self.preferredID = nil
             } else {
                 if let activity, activity.bundleID == preferredID {
@@ -149,7 +148,12 @@ final class MediaController: ObservableObject {
             applyActivity(activity)
             return
         }
-        // 没有任何应用在出声：岛上的媒体区直接清空，不留着上一首的暂停画面
+        // 别的声音都停了，但网易云里还停着一首歌：保留暂停画面，等用户自己继续
+        if let state, state.hasTrack {
+            applyNetease(state)
+            return
+        }
+        // 真的什么都没有：清空
         clearNowPlaying()
     }
 
@@ -240,16 +244,14 @@ final class MediaController: ObservableObject {
         if sources != capped { sources = capped }
     }
 
-    /// 点播放源图标：网易云会尝试恢复播放，外部应用只切显示（并把窗口带到前台）。
+    /// 点播放源图标只切显示，不替用户按播放 / 暂停：
+    /// 选到暂停中的网易云就停在暂停画面，选到外部应用则把它带到前台并等它自己出声。
     func selectSource(_ id: String) {
         guard id != currentSourceID else { return }
         preferredID = id
-        if id == "netease" {
-            if let state = latestNetease, state.hasTrack, !state.playing {
-                netease.togglePlayPause()
-            }
-        } else if AudioActivity.shared.current?.bundleID != id,
-                  let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
+        if id != "netease",
+           AudioActivity.shared.current?.bundleID != id,
+           let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
             app.activate(options: [.activateIgnoringOtherApps])
         }
         recompute()

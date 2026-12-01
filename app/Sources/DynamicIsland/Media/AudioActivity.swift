@@ -8,8 +8,8 @@ import CoreAudio
 /// 这里退一步，只判断哪些进程打开了输出流，并把"岛运行期间刚开始出声"的进程当作当前来源。
 /// 启动时就已经在出声的进程只记为基线，不参与选择，避免剪映这类常驻音频管线被误判成正在播放。
 ///
-/// 只要某个应用在往外送声音就上岛（视频、音乐、播客、浏览器都算），一没声音就消失；
-/// 自己、系统守护进程和网易云除外（网易云走 CDP，能拿到封面、歌词和控制）。
+/// 只认音乐 / 视频播放器：白名单里的客户端，以及 Info.plist 分类为 music / video 的应用。
+/// 一没声音就消失；自己、系统守护进程和网易云除外（网易云走 CDP，能拿到封面、歌词和控制）。
 ///
 /// 性能：CoreAudio 枚举和辅助功能读窗口标题都很慢，全部放到后台串行队列；
 /// 主线程只做「谁该被选中」这点轻量判断，避免悬停动画被卡住。
@@ -249,9 +249,34 @@ private enum AudioScanner {
         "com.apple.speech.synthesis.framework"
     ]
 
+    /// 主流音乐 / 视频播放器（宿主 App 的 bundle id）。
+    /// 网易云不在这里：它走 CDP，能拿到封面、歌词和控制。
+    /// 哔哩哔哩的 LSApplicationCategoryType 竟然是 developer-tools，所以视频客户端必须靠白名单。
+    private static let mediaBundles: Set<String> = [
+        "com.apple.Music",
+        "com.apple.QuickTimePlayerX",
+        "com.apple.TV",
+        "com.apple.podcasts",
+        "com.tencent.QQMusic",
+        "com.spotify.client",
+        "com.colliderli.iina",
+        "org.videolan.vlc",
+        "com.bilibili.bilibiliPC",
+        "com.tencent.kugou",
+        "com.kuwo.mac",
+        // 浏览器播放网页视频 / 音频也算媒体
+        "com.google.Chrome",
+        "com.apple.Safari",
+        "company.thebrowser.Browser",
+        "com.microsoft.edgemac",
+        "org.mozilla.firefox"
+    ]
+
     private static let cacheLock = NSLock()
     private static var iconCache: [String: NSImage] = [:]
     private static var appNameCache: [String: String] = [:]
+    /// bundle id -> 是否属于 music / video 分类（白名单之外的兜底）。
+    private static var categoryCache: [String: Bool] = [:]
 
     static func detect() -> [DetectedSource] {
         var result: [DetectedSource] = []
@@ -261,8 +286,10 @@ private enum AudioScanner {
             let bundleID = bundleID(of: object)
             let host = hostBundleID(bundleID) ?? bundleID
             if isExcluded(bundleID) || isExcluded(host) { continue }
-            // 不限应用类型：谁在出声就认谁。com.apple.* 只认真正的窗口应用，
-            // 跳过各种守护进程与系统提示音，否则每来一条通知岛都会闪一下。
+            // 只让音乐 / 视频播放器上岛：剪辑、会议、语音备忘录这类应用不再出现。
+            guard isMediaApp(bundleID: bundleID) else { continue }
+            // com.apple.* 只认真正的窗口应用，跳过各种守护进程与系统提示音，
+            // 否则每来一条通知岛都会闪一下。
             if host.hasPrefix("com.apple.") {
                 guard NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular else { continue }
             }
@@ -301,6 +328,32 @@ private enum AudioScanner {
         if bundleID.hasPrefix("com.apple.speech") { return true }
         if bundleID.hasPrefix("com.apple.Siri") { return true }
         return false
+    }
+
+    /// 音乐 / 视频播放器：白名单优先，其次看宿主 App 的 Info.plist 分类。
+    private static func isMediaApp(bundleID: String) -> Bool {
+        let host = hostBundleID(bundleID) ?? bundleID
+        if mediaBundles.contains(host) || mediaBundles.contains(bundleID) { return true }
+        return hasMediaCategory(host)
+    }
+
+    /// 白名单之外的兜底：宿主 App 的 LSApplicationCategoryType 是 music / video。
+    private static func hasMediaCategory(_ bundleID: String) -> Bool {
+        guard !bundleID.isEmpty else { return false }
+        cacheLock.lock()
+        let cached = categoryCache[bundleID]
+        cacheLock.unlock()
+        if let cached { return cached }
+        var isMedia = false
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
+           let bundle = Bundle(url: url),
+           let category = bundle.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String {
+            isMedia = category == "public.app-category.music" || category == "public.app-category.video"
+        }
+        cacheLock.lock()
+        categoryCache[bundleID] = isMedia
+        cacheLock.unlock()
+        return isMedia
     }
 
     private static func displayName(pid: pid_t, bundleID: String) -> String {

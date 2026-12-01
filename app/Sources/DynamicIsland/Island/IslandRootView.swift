@@ -33,6 +33,7 @@ struct IslandRootView: View {
                         onAirdrop: onAirdrop
                     )
                     .frame(width: IslandMetrics.expandedWidth, height: fullHeight, alignment: .top)
+                    .transition(.opacity)
                 }
 
                 // 封面与音波只画一次：展开时在左列，收起时滑到刘海两侧的耳朵里。
@@ -49,7 +50,9 @@ struct IslandRootView: View {
                     // 展开在日历/天气/任务板块时左列被占，封面与音波先退场；提示条显示时也退场
                     .opacity(heroOpacity)
                     .allowsHitTesting(false)
-                    .animation(.easeOut(duration: 0.14), value: model.section)
+                    .transition(.opacity)
+                    .animation(.easeOut(duration: 0.18), value: model.section)
+                    .animation(.easeOut(duration: 0.2), value: media.nowPlaying.hasTrack)
                 }
 
                 // 任务完成提示：直接画在岛里，展开时压在内容上方，收起时把岛往下撑高一点
@@ -76,6 +79,7 @@ struct IslandRootView: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
         .clipped()
+        .animation(.easeOut(duration: 0.2), value: model.expanded)
         .animation(.easeOut(duration: 0.16), value: model.dropActive)
         .animation(.easeOut(duration: 0.18), value: model.notice)
         .contextMenu {
