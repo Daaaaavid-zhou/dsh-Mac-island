@@ -420,3 +420,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：收起态截图 /tmp/bar_frame1.png、/tmp/bar_frame2.png 间隔 0.8s，蓝段从轨道右侧移到左侧；展开任务页 /tmp/taskbar_frame1.png、/tmp/taskbar_frame2.png 同样移动；任务名、步骤、其余三行未变化
 - 版本 0.5.18 / build 33；README 任务进度与收起态任务条两处补充「无 todo 时来回滑动」
 
+## 0.5.19 撤回封面色跟随与颜色约束（2026-12-01 晚）
+- 用户 m09634 引用 0.5.15 的「边缘柔光 + 导航选中胶囊 14% + 饱和度/亮度约束」后说「这个算了，回到之前的版本吧」
+- 恢复 0.5.14 的 accent 行为：MediaController 删除 defaultAccent、luminance 和取色失败回退；dominantColor 回到灰封面阈值 0.08、饱和度 min(1,max(s*1.15,0.55))、亮度 min(0.95,max(b,0.78))；收起态音波仍用封面主色
+- IslandRootView 删除 1.2pt 封面色渐变描边；IslandNavBar 删除 accent 参数，选中胶囊恢复白色 10%；ExpandedIslandView 不再传 accent
+- 保留 0.5.15 之后的其他内容：Open-Meteo、134 高度、贴屏上沿与 18/24 下角、0.5.18 的进度条来回滑动
+- 版本 0.5.19 / build 34；媒体/天气/日历/任务/播放源选择器截图重新归档
+

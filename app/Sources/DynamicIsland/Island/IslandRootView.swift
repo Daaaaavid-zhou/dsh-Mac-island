@@ -51,28 +51,6 @@ struct IslandRootView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
 
-                // 封面色只做一圈很淡的边缘柔光，让播放动效和面板有联系，不改变内容语义色。
-                if media.nowPlaying.hasTrack {
-                    IslandSurfaceShape(
-                        bottomRadius: surfaceCorner,
-                        surfaceBleed: IslandMetrics.surfaceBleed
-                    )
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                Color(nsColor: media.accent).opacity(0.10),
-                                Color(nsColor: media.accent).opacity(0.04),
-                                Color(nsColor: media.accent).opacity(0.015)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1.2
-                    )
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .allowsHitTesting(false)
-                }
-
                 if model.expanded {
                     ExpandedIslandView(
                         media: media,
