@@ -76,8 +76,8 @@ struct TaskBoardView: View {
     }
 }
 
-/// 进度条：有 todo 时是确定进度；运行中但还没有 todo 时用小段亮度呼吸表示「还在跑」。
-/// 运行中时末端有一颗会呼吸的发光点。全部走 CALayer 动画，不产生 SwiftUI 每帧重算。
+/// 进度条：有 todo 时是确定进度；运行中但还没有 todo 时，整段沿轨道来回滑动表示「还在跑」。
+/// 全部走 CALayer 动画，不产生 SwiftUI 每帧重算。
 struct TaskProgressBar: NSViewRepresentable {
     var progress: Double?
     var running: Bool
@@ -98,6 +98,9 @@ final class TaskBarLayerView: NSView {
     private let glow = CALayer()
     /// 末端白色渐变光：从条形颜色过渡到白光，越靠近末端越亮。
     private let spill = CAGradientLayer()
+    /// 装 fill / spill / glow 的容器；没有 todo 时整段沿轨道来回滑动。
+    private let segment = CALayer()
+    private var marqueeWidth: CGFloat = 0
     private var progress: Double?
     private var running = false
     private let barHeight: CGFloat = 3
@@ -125,9 +128,10 @@ final class TaskBarLayerView: NSView {
         glow.shadowOpacity = 0
         glow.isHidden = true
         layer?.addSublayer(track)
-        layer?.addSublayer(fill)
-        layer?.addSublayer(spill)
-        layer?.addSublayer(glow)
+        layer?.addSublayer(segment)
+        segment.addSublayer(fill)
+        segment.addSublayer(spill)
+        segment.addSublayer(glow)
     }
 
     required init?(coder: NSCoder) {
@@ -157,48 +161,50 @@ final class TaskBarLayerView: NSView {
         guard width > 0 else { return }
         let height = barHeight
         let y = (bounds.height - height) / 2
-        let end: CGFloat
+        let segmentWidth: CGFloat
         if let progress {
-            end = max(1.5, width * progress)
+            segmentWidth = max(1.5, width * progress)
         } else if running {
-            end = max(12, width * 0.32)
+            segmentWidth = max(12, width * 0.32)
         } else {
-            end = 0
+            segmentWidth = 0
         }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         track.frame = CGRect(x: 0, y: y, width: width, height: height)
+        segment.frame = CGRect(x: 0, y: y, width: segmentWidth, height: height)
+        fill.frame = CGRect(x: 0, y: 0, width: segmentWidth, height: height)
+        let spillWidth = min(segmentWidth, 28)
+        spill.frame = CGRect(x: max(0, segmentWidth - spillWidth), y: 0, width: spillWidth, height: height)
 
-        if let progress {
-            fill.removeAnimation(forKey: "pulse")
-            fill.opacity = 1
-            fill.frame = CGRect(x: 0, y: y, width: end, height: height)
-        } else if running {
-            fill.frame = CGRect(x: 0, y: y, width: end, height: height)
-            fill.opacity = 1
-            if fill.animation(forKey: "pulse") == nil {
-                let pulse = CABasicAnimation(keyPath: "opacity")
-                pulse.fromValue = 0.22
-                pulse.toValue = 0.85
-                pulse.duration = 0.95
-                pulse.autoreverses = true
-                pulse.repeatCount = .infinity
-                fill.add(pulse, forKey: "pulse")
-            }
-        } else {
-            fill.removeAnimation(forKey: "pulse")
-            fill.opacity = 1
-            fill.frame = CGRect(x: 0, y: y, width: 0, height: height)
-        }
-
-        // 末端亮点与白光渐变：运行中才显示，右缘贴着进度条末端，不做动画
-        let showEnd = running && end > 0
+        // 末端亮点与白光渐变跟着整段走，没有 todo 时也一起滑动。
+        let showEnd = running && segmentWidth > 0
         glow.isHidden = !showEnd
         spill.isHidden = !showEnd
-        glow.position = CGPoint(x: end - barHeight / 2, y: y + height / 2)
-        let spillWidth = min(end, 28)
-        spill.frame = CGRect(x: end - spillWidth, y: y, width: spillWidth, height: height)
+        glow.position = CGPoint(x: max(0, segmentWidth - barHeight / 2), y: height / 2)
+        fill.opacity = 1
         CATransaction.commit()
+
+        // 有 todo 时停在实际比例；没有 todo 时整段来回扫，不再固定在 32% 不动。
+        let shouldMarquee = progress == nil && running && segmentWidth > 0 && segmentWidth < width
+        if shouldMarquee {
+            if segment.animation(forKey: "marquee") == nil || marqueeWidth != width {
+                segment.removeAnimation(forKey: "marquee")
+                let anim = CABasicAnimation(keyPath: "position.x")
+                anim.fromValue = segmentWidth / 2
+                anim.toValue = width - segmentWidth / 2
+                anim.duration = 2.2
+                anim.autoreverses = true
+                anim.repeatCount = .infinity
+                anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                segment.add(anim, forKey: "marquee")
+            }
+            marqueeWidth = width
+        } else {
+            segment.removeAnimation(forKey: "marquee")
+            marqueeWidth = 0
+            segment.position = CGPoint(x: segmentWidth / 2, y: y + height / 2)
+        }
     }
 }

@@ -413,3 +413,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：展开 460×232、X=625、Y=-60；收起 320×124、X=695、Y=-60；截图 /tmp/final_media_134.png、/tmp/short_weather_078.png、/tmp/final_calendar_134.png、/tmp/final_tasks_134.png、/tmp/final_picker_134.png、/tmp/final_toast_134.png、/tmp/final_collapsed_134.png
 - 版本 0.5.17 / build 32；README 的 181.5/144 同步为 171.5/134
 
+## 0.5.18 任务进度条无 todo 时来回滑动（2026-12-01 晚）
+- 用户 m09544：「进度条需要移动啊不能一直不动」
+- 原因：HarnessTask.progress 在 total==0 或 completed==0 时返回 nil；收起/展开进度条都按 32% 固定段画，只有 4s 轮询到新数据才重绘，长任务看起来一直卡在同一位置
+- TaskBarLayerView / CollapsedTaskBarView：把 fill / spill / glow 收进 segment 容器；progress 为 nil 且 running 时 segment 沿轨道来回滑动（展开 2.2s、收起 2.4s，autoreverse + easeInEaseOut），末端亮点跟着走；有 todo 时仍按 completed/total 画确定比例
+- 验证：收起态截图 /tmp/bar_frame1.png、/tmp/bar_frame2.png 间隔 0.8s，蓝段从轨道右侧移到左侧；展开任务页 /tmp/taskbar_frame1.png、/tmp/taskbar_frame2.png 同样移动；任务名、步骤、其余三行未变化
+- 版本 0.5.18 / build 33；README 任务进度与收起态任务条两处补充「无 todo 时来回滑动」
+

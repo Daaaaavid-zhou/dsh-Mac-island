@@ -8,6 +8,9 @@ final class CollapsedTaskBarView: NSView {
     private let fill = CALayer()
     private let spill = CAGradientLayer()
     private let glow = CALayer()
+    /// 装 fill / spill / glow 的容器；没有 todo 时整段沿轨道来回滑动。
+    private let segment = CALayer()
+    private var marqueeWidth: CGFloat = 0
     private let inset: CGFloat = 0
     private let barHeight: CGFloat = 3
     private let maskLayer = CAShapeLayer()
@@ -37,9 +40,10 @@ final class CollapsedTaskBarView: NSView {
         glow.shadowOffset = .zero
 
         layer?.addSublayer(track)
-        layer?.addSublayer(fill)
-        layer?.addSublayer(spill)
-        layer?.addSublayer(glow)
+        layer?.addSublayer(segment)
+        segment.addSublayer(fill)
+        segment.addSublayer(spill)
+        segment.addSublayer(glow)
         isHidden = true
     }
 
@@ -100,15 +104,43 @@ final class CollapsedTaskBarView: NSView {
         }
         let width = bounds.width - inset * 2
         let y: CGFloat = 0
-        let fraction = progress ?? 0.32
-        let end = max(barHeight, min(width, width * fraction))
-        let spillWidth = min(end, 28)
+        let segmentWidth: CGFloat
+        if let progress {
+            segmentWidth = max(barHeight, min(width, width * progress))
+        } else if running {
+            segmentWidth = max(12, width * 0.32)
+        } else {
+            segmentWidth = 0
+        }
+        let spillWidth = min(segmentWidth, 28)
 
         track.frame = CGRect(x: inset, y: y, width: width, height: barHeight)
-        fill.frame = CGRect(x: inset, y: y, width: end, height: barHeight)
+        segment.frame = CGRect(x: inset, y: y, width: segmentWidth, height: barHeight)
+        fill.frame = CGRect(x: 0, y: 0, width: segmentWidth, height: barHeight)
         fill.opacity = running ? 1 : 0.6
-        spill.frame = CGRect(x: inset + end - spillWidth, y: y, width: spillWidth, height: barHeight)
-        glow.frame = CGRect(x: inset + end - barHeight, y: y, width: barHeight, height: barHeight)
+        spill.frame = CGRect(x: max(0, segmentWidth - spillWidth), y: 0, width: spillWidth, height: barHeight)
+        glow.frame = CGRect(x: max(0, segmentWidth - barHeight), y: 0, width: barHeight, height: barHeight)
         CATransaction.commit()
+
+        // 没有 todo 时不再固定在一段 32% 的条上，整段带着末端亮点沿轨道来回扫。
+        let shouldMarquee = progress == nil && running && segmentWidth > 0 && segmentWidth < width
+        if shouldMarquee {
+            if segment.animation(forKey: "marquee") == nil || marqueeWidth != width {
+                segment.removeAnimation(forKey: "marquee")
+                let anim = CABasicAnimation(keyPath: "position.x")
+                anim.fromValue = inset + segmentWidth / 2
+                anim.toValue = inset + width - segmentWidth / 2
+                anim.duration = 2.4
+                anim.autoreverses = true
+                anim.repeatCount = .infinity
+                anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                segment.add(anim, forKey: "marquee")
+            }
+            marqueeWidth = width
+        } else {
+            segment.removeAnimation(forKey: "marquee")
+            marqueeWidth = 0
+            segment.position = CGPoint(x: inset + segmentWidth / 2, y: y + barHeight / 2)
+        }
     }
 }
