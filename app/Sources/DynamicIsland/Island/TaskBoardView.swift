@@ -40,17 +40,6 @@ struct TaskBoardView: View {
                 }
             }
 
-            if harness.tasks.contains(where: { $0.running }) {
-                HStack(spacing: 5) {
-                    Image(systemName: "lock.shield")
-                        .font(.system(size: 8.5, weight: .regular))
-                    Text("需要批准时请到 DSH 窗口操作")
-                        .font(.system(size: 9))
-                }
-                .foregroundStyle(.white.opacity(0.28))
-                .padding(.top, 1)
-            }
-
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -77,6 +66,10 @@ struct TaskBoardView: View {
                 TaskProgressBar(progress: task.progress, running: true)
                     .frame(height: 8)
             }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if task.running { HarnessLink.focus() }
         }
     }
 }

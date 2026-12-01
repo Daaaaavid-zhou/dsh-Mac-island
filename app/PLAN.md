@@ -323,4 +323,17 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 因此岛上只在任务面板底部写「需要批准时请到 DSH 窗口操作」，不伪造允许/拒绝按钮；等 DSH 提供 host 级本地 RPC 再接
 - 验证：/tmp/taskbar_057_single.png（300×72，主任务 +「还有 1 个」+ 两层虚影 + 圆角进度条）、/tmp/tasks_panel_057c.png（两行运行中 + 审批提示）、/tmp/tasks_notice_057b.png（展开态提示干净浮在黑底上，窗口保持 440×194）；展开态无底部任务条
 
+## 0.5.8 贴底通栏进度条、顶部反向圆角、任务点击跳 DSH（2026-12-01 晚）
+- 用户要求：进度条紧贴下边界、长短与左右界紧贴；岛上面与屏幕边界之间做反向圆角（下面圆角顺时针转 180°，并与物理刘海圆角对齐）；删掉「需要批准时请到 DSH 窗口操作」；点收起态/展开态的进行任务跳到 Harness 界面
+- 顶部形状：IslandSurfaceShape 改成「上沿满宽 + 向内凹的二次曲线肩 + 竖直侧边 + 下方外凸圆角」；surfaceBleed=14，窗口比岛体每侧宽 14，顶部形成类似垂在屏幕下的唇边；下圆角 collapsedCorner=expandedCorner=10（按常见刘海的约 10pt 取，未实测物理刘海半径）
+- 窗口几何：展开 468×194（岛体 440 居中，X=621）、收起 328×38/64/72（岛体 300，X=691）；注意 SwiftUI 内容在窗口左右各被裁约 6pt（探针确认裁切在 clipShape 外），所以 14pt 外扩只有约 8pt 可见唇边；窗口背景改为 clear，黑色由 SwiftUI 的 IslandSurfaceShape 填充并 clipShape
+- 底部进度条：CollapsedTaskBarView 的 inset 从 18 改为 0、barHeight=3、y=0，frame 改成 x=14、宽 300、高 3（autoresizing min/max），track/fill/spill 通栏贴底；新增 CAShapeLayer mask，按底角 10 的圆弧裁掉左右下角，左右端点跟着圆角收圆。TaskBoardView 里的 spill 也加了 cornerRadius 1.5
+- 删审批提示：TaskBoardView 底部 lock.shield + 「需要批准时请到 DSH 窗口操作」整段删除；0.5.7 的 approval 调研结论仍成立，没有安全外部 RPC，不伪造按钮
+- 任务点击：新增 Harness/HarnessLink.swift，dsh://open + NSRunningApplication(bundleIdentifier: com.deepseek.dsh).activate(options:[.activateIgnoringOtherApps,.activateAllWindows])；TaskBoardView 的运行中任务行加 contentShape + onTapGesture，CollapsedTaskView 增加 onTap
+- 收起态首击：nonactivating panel + hover 展开会把点击吞掉；新增 CollapsedTaskHitView（NSView，acceptsFirstMouse=true）盖在任务行上，controller 在 syncTaskBar 里定位到 (14, targetHeight - topInset - 18, 宽 300, 高 18)
+- 任务行不再响应 hover 展开（之前延迟 0.22s 仍会在点击前展开，0.7s 后的点击会穿透到下层 Finder）；现在指针在任务行上时 pollPointer 直接返回，点击由命中层 + NSEvent 本地 monitor 兜住，悬停封面等任务行以外区域才展开
+- 另一个坑：命中层最初用 container.bounds.height 定位，窗口 38→72 动画期间 bounds 还是旧值，frame 算成 y=-17.5 跑到窗口外；改成用目标高度 collapsedTaskHeight ?? 64
+- 验证：展开态点任务行前台 DeepSeek Harness；收起态停留 0.0/0.7/1.5 秒后点 (800,47)，三次都切到 DeepSeek Harness；悬停封面仍能正常展开；收起 328×72 截图 /tmp/final_collapsed_058.png（唇边 + 两层虚影 + 贴底蓝条）、展开音乐 /tmp/final_expanded_058.png、任务面板 /tmp/final_tasks_058.png；截图归档 docs/island-taskbar.png、docs/island-music.png、docs/island-tasks.png 与 island-harness/assets
+- 版本 0.5.8 / build 23；Info.plist 同步
+
 

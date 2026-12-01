@@ -6,6 +6,7 @@ struct CollapsedTaskView: View {
     /// 除主任务外还在跑的任务数；最多画两层虚影，数字照实显示。
     let extraCount: Int
     let topInset: CGFloat
+    var onTap: () -> Void = {}
 
     private var ghostCount: Int { min(extraCount, 2) }
 
@@ -54,10 +55,11 @@ struct CollapsedTaskView: View {
                 .padding(.horizontal, 18)
                 .frame(height: 18)
             }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
 
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .allowsHitTesting(false)
     }
 }

@@ -8,13 +8,17 @@ final class CollapsedTaskBarView: NSView {
     private let fill = CALayer()
     private let spill = CAGradientLayer()
     private let glow = CALayer()
-    private let inset: CGFloat = 18
+    private let inset: CGFloat = 0
     private let barHeight: CGFloat = 3
+    private let maskLayer = CAShapeLayer()
+    var onClick: (() -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
+        maskLayer.fillColor = NSColor.black.cgColor
+        layer?.mask = maskLayer
 
         track.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
         track.cornerRadius = 1.5
@@ -55,14 +59,43 @@ final class CollapsedTaskBarView: NSView {
 
     override func layout() {
         super.layout()
+        updateMask()
         layoutBar()
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        onClick?()
+    }
+
+    /// 让底条和岛的圆下沿共用同一段曲线：左右端点贴边，但被底部圆角裁掉，
+    /// 不会在透明角落里露出来。
+    private func updateMask() {
+        let w = bounds.width
+        let h = bounds.height
+        guard w > 0, h > 0 else { return }
+        let r = min(IslandMetrics.collapsedCorner, w / 2)
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: r, y: 0))
+        path.addLine(to: CGPoint(x: w - r, y: 0))
+        path.addArc(center: CGPoint(x: w - r, y: r), radius: r,
+                    startAngle: -.pi / 2, endAngle: 0, clockwise: false)
+        path.addLine(to: CGPoint(x: w, y: h))
+        path.addLine(to: CGPoint(x: 0, y: h))
+        path.addLine(to: CGPoint(x: 0, y: r))
+        path.addArc(center: CGPoint(x: r, y: r), radius: r,
+                    startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: false)
+        path.closeSubpath()
+        maskLayer.frame = bounds
+        maskLayer.path = path
     }
 
     private func layoutBar() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let width = bounds.width - inset * 2
-        let y = (bounds.height - barHeight) / 2
+        let y: CGFloat = 0
         let fraction = progress ?? 0.32
         let end = max(barHeight, min(width, width * fraction))
         let spillWidth = min(end, 28)

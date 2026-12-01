@@ -11,6 +11,8 @@ final class IslandWindowController {
     private let lyrics = LyricsEngine.shared
 
     private let container = DropContainerView(frame: .zero)
+    private weak var hostView: NSView?
+    private let taskHit = CollapsedTaskHitView(frame: .zero)
     private let taskBar = CollapsedTaskBarView(frame: .zero)
     private let calendar = CalendarService.shared
     private var hoverTimer: Timer?
@@ -24,6 +26,9 @@ final class IslandWindowController {
     private var noticeWork: DispatchWorkItem?
     private var noticeActive = false
     private var harnessSub: AnyCancellable?
+    /// 收起态任务行的屏幕矩形：非激活面板的首击偶尔落到宿主上，用本地事件兜一层。
+    private var taskRowScreenRect: CGRect?
+    private var clickMonitor: Any?
     /// 提示条高度（不含刘海那一段）。
     static let noticeHeight: CGFloat = 56
 
@@ -31,7 +36,7 @@ final class IslandWindowController {
         let screen = ScreenGeometry.targetScreen()
         let frame = ScreenGeometry.collapsedFrame(
             screen: screen,
-            extraWidth: IslandMetrics.collapsedExtraWidth
+            extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2
         )
         panel = IslandPanel(contentRect: frame)
         model.topInset = ScreenGeometry.barHeight(screen)
@@ -40,26 +45,36 @@ final class IslandWindowController {
         let root = IslandRootView(media: media, lyrics: lyrics, model: model, harness: HarnessService.shared, onAirdrop: {
             Task { @MainActor in self.pickFilesAndAirDrop() }
         })
-        let host = NSHostingView(rootView: root)
+        let host = IslandHostingView(rootView: root)
         host.autoresizingMask = [.width, .height]
 
         // 用普通 NSView 兜住 hosting view：否则 NSHostingView 会按内容尺寸反向改窗口大小
         container.frame = NSRect(origin: .zero, size: frame.size)
         container.autoresizingMask = [.width, .height]
         container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor.black.cgColor
-        container.layer?.cornerCurve = .continuous
-        container.layer?.cornerRadius = IslandMetrics.collapsedCorner
-        // 上沿贴屏幕顶不圆角，只圆下面两个角（CALayer 是左下原点，MinY 才是下边）
-        container.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        container.layer?.masksToBounds = true
+        // 黑色底交给 SwiftUI 的 IslandSurfaceShape 画：上沿要做反向圆角，
+        // 继续用 CALayer 的 cornerMask 只能圆两个角，做不出内凹的形状。
+        container.layer?.backgroundColor = NSColor.clear.cgColor
+        container.layer?.masksToBounds = false
         host.frame = container.bounds
+        hostView = host
         container.addSubview(host)
 
-        // 进度条用 AppKit 子视图叠在 SwiftUI 宿主之上：收起态底部区域由它自己画，不参与 SwiftUI 布局
-        taskBar.frame = NSRect(x: 0, y: 0, width: container.bounds.width, height: 8)
-        taskBar.autoresizingMask = [.width]
+        // 进度条用 AppKit 子视图叠在 SwiftUI 宿主之上：收起态底部区域由它自己画，不参与 SwiftUI 布局。
+        // 高度收到 3pt，贴住窗口下边界，左右不再留 18pt 内缩。
+        taskBar.frame = NSRect(
+            x: IslandMetrics.surfaceBleed,
+            y: 0,
+            width: container.bounds.width - IslandMetrics.surfaceBleed * 2,
+            height: 3
+        )
+        taskBar.autoresizingMask = [.minXMargin, .maxXMargin]
+        taskBar.onClick = { HarnessLink.focus() }
         container.addSubview(taskBar, positioned: .above, relativeTo: host)
+
+        taskHit.isHidden = true
+        taskHit.onTap = { HarnessLink.focus() }
+        container.addSubview(taskHit, positioned: .above, relativeTo: host)
 
         container.onEnter = { [weak self] count in
             guard let self else { return }
@@ -87,6 +102,20 @@ final class IslandWindowController {
         panel.contentView = container
         panel.setFrame(frame, display: false)
         IslandWindowController.shared = self
+
+        // 非激活面板的首击偶尔会落到 SwiftUI 宿主上，SwiftUI 的 onTap 接不到。
+        // 只要落点还在收起态任务行，就把这次点击算作「打开 DSH」。
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            guard self.model.taskActive, !self.model.expanded else { return event }
+            guard let row = self.taskRowScreenRect, row.contains(NSEvent.mouseLocation) else { return event }
+            HarnessLink.focus()
+            return nil
+        }
+    }
+
+    deinit {
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
     }
 
     func show() {
@@ -198,11 +227,25 @@ final class IslandWindowController {
         if inside {
             collapseWork?.cancel()
             collapseWork = nil
-            guard !model.expanded, expandWork == nil else { return }
+            guard !model.expanded else { return }
+            // 收起态任务行是点击目标：悬停不展开，否则展开动画会把这一击吞掉。
+            let hitScreen = taskHit.isHidden ? .zero : CGRect(
+                x: panel.frame.minX + taskHit.frame.minX,
+                y: panel.frame.minY + taskHit.frame.minY,
+                width: taskHit.frame.width,
+                height: taskHit.frame.height
+            )
+            let onTaskRow = !taskHit.isHidden && hitScreen.contains(mouse)
+            // 想展开岛，把指针移到封面/底栏等任务行以外的地方即可。
+            if onTaskRow {
+                expandWork?.cancel()
+                expandWork = nil
+                return
+            }
+            guard expandWork == nil else { return }
             let work = DispatchWorkItem { [weak self] in
                 self?.expandWork = nil
                 guard let self else { return }
-                DebugLog.line("hover confirm in mouse=\(NSEvent.mouseLocation) frame=\(self.panel.frame)")
                 guard self.panel.frame.contains(NSEvent.mouseLocation) else { return }
                 self.setExpanded(true)
             }
@@ -214,7 +257,6 @@ final class IslandWindowController {
             guard model.expanded, collapseWork == nil else { return }
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                DebugLog.line("hover out mouse=\(NSEvent.mouseLocation) frame=\(self.panel.frame)")
                 self.collapseWork = nil
                 self.setExpanded(false)
             }
@@ -248,11 +290,34 @@ final class IslandWindowController {
 
     /// 任务条只在「收起态 + 有任务 + 没有完成提示」时露出来。
     private func syncTaskBar() {
-        let show = model.taskActive && !model.expanded && !noticeActive
+        let collapsed = ScreenGeometry.collapsedFrame(
+            screen: ScreenGeometry.targetScreen(),
+            extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
+            height: collapsedTaskHeight
+        )
+        let settled = abs(panel.frame.width - collapsed.width) < 1
+        let show = model.taskActive && !model.expanded && !noticeActive && settled
         taskBar.isHidden = !show
+        taskHit.isHidden = !show
         if show, let task = HarnessService.shared.primaryRunning {
             taskBar.update(progress: task.progress, running: true)
+            // 用目标高度而不是 container.bounds：窗口从 38 长到 72 的动画期间，
+            // bounds 还是旧值，按它算会把命中层放到窗口外面去。
+            let targetHeight = collapsedTaskHeight ?? IslandMetrics.collapsedTaskHeight
+            taskHit.frame = NSRect(
+                x: IslandMetrics.surfaceBleed,
+                y: targetHeight - model.topInset - 18,
+                width: collapsed.width - IslandMetrics.surfaceBleed * 2,
+                height: 18
+            )
+            taskRowScreenRect = CGRect(
+                x: panel.frame.minX + taskHit.frame.minX,
+                y: panel.frame.minY + taskHit.frame.minY,
+                width: taskHit.frame.width,
+                height: taskHit.frame.height
+            )
         }
+        if !model.taskActive { taskRowScreenRect = nil }
     }
 
     private func setExpanded(_ expanded: Bool) {
@@ -264,7 +329,9 @@ final class IslandWindowController {
         // 收起时把播放源选择器也收掉，下次展开还是干净的单曲视图
         if !expanded { model.sourcePickerOpen = false }
         animateFrame(expanded: expanded, notice: noticeActive)
-        if expanded { media.refresh() }
+        if expanded {
+            media.refresh()
+        }
     }
 
     // MARK: - 任务完成提示（画在岛里）
@@ -305,19 +372,19 @@ final class IslandWindowController {
         if notice && !expanded {
             return ScreenGeometry.expandedFrame(
                 screen: screen,
-                width: IslandMetrics.expandedWidth,
+                width: IslandMetrics.expandedWindowWidth,
                 height: model.topInset + Self.noticeHeight
             )
         }
         return expanded
             ? ScreenGeometry.expandedFrame(
                 screen: screen,
-                width: IslandMetrics.expandedWidth,
+                width: IslandMetrics.expandedWindowWidth,
                 height: IslandMetrics.expandedHeight + model.topInset
             )
             : ScreenGeometry.collapsedFrame(
                 screen: screen,
-                extraWidth: IslandMetrics.collapsedExtraWidth,
+                extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
                 height: collapsedTaskHeight
             )
     }
@@ -340,6 +407,8 @@ final class IslandWindowController {
             context.allowsImplicitAnimation = true
             context.timingFunction = curve
             panel.animator().setFrame(target, display: true)
+        } completionHandler: { [weak self] in
+            self?.syncTaskBar()
         }
     }
 
@@ -376,12 +445,12 @@ final class IslandWindowController {
         let target = model.expanded
             ? ScreenGeometry.expandedFrame(
                 screen: screen,
-                width: IslandMetrics.expandedWidth,
+                width: IslandMetrics.expandedWindowWidth,
                 height: IslandMetrics.expandedHeight + model.topInset
             )
             : ScreenGeometry.collapsedFrame(
                 screen: screen,
-                extraWidth: IslandMetrics.collapsedExtraWidth,
+                extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
                 height: collapsedTaskHeight
             )
         panel.setFrame(target, display: true)

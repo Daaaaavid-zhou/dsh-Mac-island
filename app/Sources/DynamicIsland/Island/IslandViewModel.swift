@@ -1,8 +1,12 @@
 import SwiftUI
 
 enum IslandMetrics {
-    /// 展开态内容宽度。
+    /// 展开态内容宽度（岛体）。
     static let expandedWidth: CGFloat = 440
+    /// 顶部外扩后窗口比岛体每侧多出的宽度。
+    static let surfaceBleed: CGFloat = 14
+    /// 展开态窗口宽度：岛体 + 左右外扩。
+    static let expandedWindowWidth: CGFloat = expandedWidth + surfaceBleed * 2
     /// 展开态内容区高度（不含刘海 inset）。
     static let expandedHeight: CGFloat = 156
     /// 收起态在刘海两侧多出来的总宽度（左边封面，右边音波）。
@@ -11,9 +15,10 @@ enum IslandMetrics {
     static let collapsedTaskHeight: CGFloat = 64
     /// 多个任务时再多留一点，给标题行后面的折叠虚影露出层叠边缘。
     static let collapsedTaskStackHeight: CGFloat = 72
-    /// 圆角：上沿贴屏幕顶不圆，只圆下面两个角。
-    static let collapsedCorner: CGFloat = 19
-    static let expandedCorner: CGFloat = 24
+    /// 底部圆角：与物理刘海的圆角对齐。
+    static let collapsedCorner: CGFloat = 10
+    static let expandedCorner: CGFloat = 10
+
 }
 
 enum IslandSection: String {

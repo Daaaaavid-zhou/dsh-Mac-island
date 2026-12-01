@@ -15,6 +15,8 @@ final class DropContainerView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     private static let debugOn = ProcessInfo.processInfo.environment["ISLAND_DEBUG"] == "1"
 
     private func logLine(_ text: String) {

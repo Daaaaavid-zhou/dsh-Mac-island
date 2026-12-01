@@ -36,7 +36,15 @@ struct IslandRootView: View {
         let fullHeight = IslandMetrics.expandedHeight + model.topInset
         GeometryReader { geo in
             ZStack(alignment: .top) {
-                // 黑色底与圆角由窗口层绘制（见 IslandWindowController），这样收起态也能圆角。
+                // 黑色底由这里画：下沿外凸圆角，上沿反向（内凹）圆角。
+                IslandSurfaceShape(
+                    bottomRadius: model.expanded ? IslandMetrics.expandedCorner : IslandMetrics.collapsedCorner,
+                    surfaceBleed: IslandMetrics.surfaceBleed
+                )
+                .fill(Color.black)
+                .frame(width: geo.size.width, height: geo.size.height)
+                .allowsHitTesting(false)
+
                 if model.expanded {
                     ExpandedIslandView(
                         media: media,
@@ -60,6 +68,7 @@ struct IslandRootView: View {
                         topInset: model.topInset,
                         notchWidth: model.notchWidth,
                         hostWidth: geo.size.width,
+                        surfaceInset: IslandMetrics.surfaceBleed,
                         coverHidden: model.expanded && model.sourcePickerOpen
                     )
                     // 展开在日历/天气/任务板块时左列被占，封面与音波先退场；提示条显示时也退场
@@ -71,9 +80,12 @@ struct IslandRootView: View {
                 }
 
                 if let task = collapsedTask {
-                    CollapsedTaskView(task: task, extraCount: collapsedExtraCount, topInset: model.topInset)
-                        .transition(.opacity)
-                        .zIndex(5)
+                    CollapsedTaskView(task: task, extraCount: collapsedExtraCount, topInset: model.topInset) {
+                        HarnessLink.focus()
+                    }
+                    .padding(.horizontal, IslandMetrics.surfaceBleed)
+                    .transition(.opacity)
+                    .zIndex(5)
                 }
 
                 // 任务完成提示：直接画在岛里；展开时先淡出内容，收起时把岛往下撑高一点
@@ -98,8 +110,14 @@ struct IslandRootView: View {
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+            .clipShape(
+                IslandSurfaceShape(
+                    bottomRadius: model.expanded ? IslandMetrics.expandedCorner : IslandMetrics.collapsedCorner,
+                    surfaceBleed: IslandMetrics.surfaceBleed
+                )
+            )
+
         }
-        .clipped()
         .animation(.easeOut(duration: 0.2), value: model.expanded)
         .animation(.easeOut(duration: 0.16), value: model.dropActive)
         .animation(.easeOut(duration: 0.18), value: model.notice)
