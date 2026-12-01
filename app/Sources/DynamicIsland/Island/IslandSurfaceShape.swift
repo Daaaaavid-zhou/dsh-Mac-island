@@ -9,9 +9,9 @@ struct IslandSurfaceShape: Shape {
     /// 岛体相对窗口左右各内缩的宽度（透明边，不画黑色）。
     var surfaceBleed: CGFloat
     /// 上沿向左右多探出的宽度。只占透明边，不改变岛体。
-    var topFlare: CGFloat = 7
-    /// 圆肩从屏幕顶收到竖直侧边所需的高度。
-    var topShoulder: CGFloat = 12
+    var topFlare: CGFloat = 9
+    /// 圆肩从屏幕顶收到竖直侧边所需的高度。和横向探出对称，做出苹果式的圆肩。
+    var topShoulder: CGFloat = 9
 
     func path(in rect: CGRect) -> Path {
         let w = rect.width
@@ -30,9 +30,11 @@ struct IslandSurfaceShape: Shape {
         var p = Path()
         p.move(to: CGPoint(x: left - flare, y: 0))
         p.addLine(to: CGPoint(x: right + flare, y: 0))
-        p.addQuadCurve(
+        // 凹圆肩用三次曲线，控制点贴着上沿和侧边，弧度比二次曲线更接近苹果的连续圆角。
+        p.addCurve(
             to: CGPoint(x: right, y: shoulder),
-            control: CGPoint(x: right, y: 0)
+            control1: CGPoint(x: right + flare - flare * 0.78, y: 0),
+            control2: CGPoint(x: right, y: shoulder - shoulder * 0.78)
         )
         p.addLine(to: CGPoint(x: right, y: h - br))
         p.addCurve(
@@ -47,9 +49,10 @@ struct IslandSurfaceShape: Shape {
             control2: CGPoint(x: left, y: h - br + corner)
         )
         p.addLine(to: CGPoint(x: left, y: shoulder))
-        p.addQuadCurve(
+        p.addCurve(
             to: CGPoint(x: left - flare, y: 0),
-            control: CGPoint(x: left, y: 0)
+            control1: CGPoint(x: left, y: shoulder - shoulder * 0.78),
+            control2: CGPoint(x: left - flare + flare * 0.78, y: 0)
         )
         p.closeSubpath()
         return p
