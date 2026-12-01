@@ -17,9 +17,9 @@ enum IslandMetrics {
     static let collapsedTaskHeight: CGFloat = 64
     /// 多个任务时再多留一点，给标题行后面的折叠虚影露出层叠边缘。
     static let collapsedTaskStackHeight: CGFloat = 72
-    /// 四角圆角：收起态贴着物理刘海，展开态略大，更接近苹果面板的连续圆角。
-    static let collapsedCorner: CGFloat = 18
-    static let expandedCorner: CGFloat = 24
+    /// 下方两角：收起和展开统一 26pt，用连续圆角曲线。
+    static let collapsedCorner: CGFloat = 26
+    static let expandedCorner: CGFloat = 26
 
 }
 

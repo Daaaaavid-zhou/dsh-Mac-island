@@ -4,7 +4,7 @@ import SwiftUI
 /// 再用一个小圆肩收到竖直侧边；下面两个角单独做成更饱满的连续圆角。
 /// 左右透明边只用来容纳上沿外扩，岛体宽度不变。
 struct IslandSurfaceShape: Shape {
-    /// 下面两个角的圆角半径。展开态比收起态略大。
+    /// 下面两个角的圆角半径。收起和展开统一。
     var bottomRadius: CGFloat
     /// 岛体相对窗口左右各内缩的宽度（透明边，不画黑色）。
     var surfaceBleed: CGFloat
