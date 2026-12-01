@@ -12,10 +12,10 @@ struct WeatherPanelView: View {
 
             switch weather.phase {
             case .ready where !weather.days.isEmpty:
-                Spacer(minLength: 4)
+                Spacer(minLength: 2)
                 TemperatureLines(days: weather.days, accent: accent)
-                    .frame(height: 48)
-                Spacer(minLength: 4)
+                    .frame(height: 42)
+                Spacer(minLength: 2)
                 dayRow
             case .failed(let message):
                 failedBody(message)
@@ -32,34 +32,37 @@ struct WeatherPanelView: View {
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(accent.opacity(0.9))
             Text(weather.placeName.isEmpty ? "读取中" : weather.placeName)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Spacer(minLength: 4)
             Text("未来 5 天")
-                .font(.system(size: 9))
-                .foregroundStyle(.white.opacity(0.3))
+                .font(.system(size: 9.5))
+                .foregroundStyle(.white.opacity(0.34))
         }
     }
 
     private var dayRow: some View {
         HStack(spacing: 0) {
             ForEach(weather.days) { day in
-                VStack(spacing: 3) {
+                VStack(spacing: 2) {
                     Text(day.weekday)
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(day.id == weather.days.first?.id ? 0.85 : 0.45))
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(day.id == weather.days.first?.id ? 0.9 : 0.46))
                         .lineLimit(1)
                     Image(systemName: day.symbol)
                         .font(.system(size: 12.5))
                         .foregroundStyle(.white.opacity(0.88))
                         .frame(height: 14)
                     Text("\(Int(day.high.rounded()))°")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundStyle(.white)
                     Text("\(Int(day.low.rounded()))°")
-                        .font(.system(size: 9.5, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.4))
+                        .font(.system(size: 10, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.42))
                 }
                 .frame(maxWidth: .infinity)
                 .help(day.condition.isEmpty ? "降水概率 \(day.precip)%" : "\(day.condition)　降水概率 \(day.precip)%")
@@ -114,39 +117,56 @@ struct WeatherDetailView: View {
                     HStack(alignment: .top, spacing: 8) {
                         HStack(alignment: .firstTextBaseline, spacing: 2) {
                             Text("\(Int(now.temperature.rounded()))")
-                                .font(.system(size: 40, weight: .thin, design: .rounded))
+                                .font(.system(size: 42, weight: .thin, design: .rounded))
                                 .foregroundStyle(.white)
                             Text("°C")
-                                .font(.system(size: 13, weight: .light))
+                                .font(.system(size: 13.5, weight: .light))
                                 .foregroundStyle(.white.opacity(0.45))
                         }
                         Spacer(minLength: 0)
                         VStack(alignment: .trailing, spacing: 4) {
                             Image(systemName: now.symbol)
-                                .font(.system(size: 19))
+                                .font(.system(size: 20))
                                 .foregroundStyle(.white.opacity(0.9))
                             Text(now.condition)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.white.opacity(0.7))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.white.opacity(0.75))
                         }
                     }
 
                     if let today {
-                        Text("今天 \(Int(today.high.rounded()))° / \(Int(today.low.rounded()))°　\(today.condition)")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.white.opacity(0.4))
-                            .padding(.top, 2)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text("今天")
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.white.opacity(0.35))
+                            Text("\(Int(today.high.rounded()))° / \(Int(today.low.rounded()))°")
+                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.82))
+                            Text(today.condition)
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.white.opacity(0.35))
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.top, 3)
                     }
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 2)
 
                     bottomHint
 
                     HStack(spacing: 0) {
-                        metric("体感", "\(Int(now.feelsLike.rounded()))°", width: 38)
-                        metric("湿度", "\(now.humidity)%", width: 38)
-                        metric("风速", "\(now.windLevel) 级", width: 64)
-                        metric("降水", String(format: "%.1f mm", now.precipMM), width: 42)
+                        metric("体感", "\(Int(now.feelsLike.rounded()))°")
+                        metric("湿度", "\(now.humidity)%")
+                        metric("风速", "\(now.windLevel) 级")
+                        metric("降水", String(format: "%.1f mm", now.precipMM))
+                    }
+                    .padding(.top, 4)
+                    .overlay(alignment: .top) {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.06))
+                            .frame(height: 0.5)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -184,27 +204,30 @@ struct WeatherDetailView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.bottom, 5)
+            .padding(.bottom, 3)
             .help(alert.title)
         } else if let today = weather.days.first {
             HStack(spacing: 4) {
                 Image(systemName: "tshirt.fill")
                     .font(.system(size: 9.5))
                     .foregroundStyle(.white.opacity(0.4))
-                Text("今天宜穿 " + WeatherAdvisor.clothing(
+                (Text("今天宜穿 ")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.white.opacity(0.35))
+                 + Text(WeatherAdvisor.clothing(
                     high: today.high,
                     low: today.low,
                     condition: today.condition,
                     precip: today.precip,
                     wind: weather.now?.windSpeed ?? 0
-                ))
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.white.opacity(0.62))
+                 ))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.7)))
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
                 Spacer(minLength: 0)
             }
-            .padding(.bottom, 5)
+            .padding(.bottom, 3)
         }
     }
 
@@ -217,18 +240,19 @@ struct WeatherDetailView: View {
         }
     }
 
-    private func metric(_ title: String, _ value: String, width: CGFloat) -> some View {
+    private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 9.5))
-                .foregroundStyle(.white.opacity(0.32))
+                .font(.system(size: 9))
+                .foregroundStyle(.white.opacity(0.34))
             Text(value)
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.9))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.78)
         }
-        .frame(width: width, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

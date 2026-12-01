@@ -61,7 +61,7 @@ struct ExpandedIslandView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 6)
-                .padding(.bottom, 12)
+                .padding(.bottom, model.section == .weather ? 5 : 12)
                 .frame(maxHeight: .infinity)
                 .animation(.easeInOut(duration: 0.22), value: mediaIdentity)
                 .animation(.easeInOut(duration: 0.22), value: lyricIdentity)
