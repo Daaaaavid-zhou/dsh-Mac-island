@@ -388,3 +388,14 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：干净启动窗口 320×124，X=695，Y=-60；启动日志无 calendar store；ISLAND_SECTION=calendar 时才出现 store 并正常显示 12 月月历（截图 /tmp/audit_calendar.png）；天气板块日志 weather ready place=江夏区，自己拉起的 Weather 读完退出，用户手动打开的 Weather pid 66841 在读取前后都存活（before=after=66841）；连续切 24 首歌封面/歌词正常，footprint 44–45 MB 后趋缓；空闲 footprint 18.4 MB、RSS 73.6 MB（0.5.13 为 35.4 MB / 116 MB），峰值 18.6 MB
 - 版本 0.5.14 / build 29；README 天气所有权、日历首次点击、内存说明同步
 
+## 0.5.15 四角圆角、更矮的面板与 Open-Meteo（2026-12-01 晚）
+- 用户 m08838：「4个圆角可以圆一点，贴合苹果产品的圆角弧度。展开态的岛的高低可以矮一些」；「Open-Meteo + CoreLocation 这个试一下」；并采纳「封面色只做边缘柔光和导航选中点」+「饱和度 0.45–0.8、亮度 0.65–0.95，低于对比度回退 #70AEF7」
+- 轮廓：IslandSurfaceShape 从「上沿外扩圆肩 + 只圆下角」改成 RoundedRectangle(.continuous) 的四个连续圆角；收起 18pt、展开 24pt；删除 topFlare/topShoulder。顶部两角现在会露出壁纸，这是四角圆角的直接结果；10pt 透明边和 60pt 顶部外延不变
+- 高度：expandedHeight 156→144，展开面板可见高度 181.5pt；天气折线 56→48、上下 Spacer 6→4，日历行高 16→14，任务面板 3 行仍不裁切
+- 天气：新增 Weather/OpenMeteoWeatherProvider.swift，CoreLocation 取一次当前位置（requestWhenInUseAuthorization），反查区名后请求 Open-Meteo；接口取 current 温度/体感/湿度/风速/降水/天气代码和 future 5 天，18s 总超时，每个 host 6s；WeatherService 先走 Open-Meteo，成功 source=open-meteo，失败才回退 WeatherAppReader（source=weather-app）；30 分钟刷新
+- 大陆网络下 api.open-meteo.com 的 A 记录 51.81.167.44 直连超时，historical-forecast-api.open-meteo.com/v1/forecast 返回同一套 current + 5 天数据，所以 forecastHosts 先放 historical-forecast，再回落官方 api 域名
+- Info.plist 增加 NSLocationUsageDescription / NSLocationWhenInUseUsageDescription（「用当前位置获取天气」）；首次定位会弹系统授权，拒绝后自动回退系统天气
+- 封面色：MediaController.dominantColor 灰封面阈值 0.12、饱和度 clamp 0.45–0.8、亮度 0.65–0.95；按 WCAG 线性亮度算黑底对比，低于 0.10 先提亮、仍不够回退默认蓝 #70AEF7；RootView 在黑形上叠 1.2pt 封面色渐变描边（顶部 10%→底部 1.5%），NavBar 选中胶囊用 accent 14% 而不是纯白。天气折线、日历选中态、任务进度条继续用各自语义色，不跟封面
+- 验证：天气日志 weather ready source=open-meteo place=江夏区 now=17 days=5，pgrep Weather 为空；展开窗口 460×242（X=625 Y=-60，可见 181.5pt），收起 320×124（X=695 Y=-60）；四角圆角、媒体/日历/任务/收起四页截图均无裁切；封面边缘柔光与封面色导航胶囊可见
+- 版本 0.5.15 / build 30；README 改为四角圆角、Open-Meteo 优先、辅助功能只用于回退天气和会话跳转
+

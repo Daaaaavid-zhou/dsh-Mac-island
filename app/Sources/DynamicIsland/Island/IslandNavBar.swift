@@ -8,6 +8,8 @@ struct IslandNavBar: View {
     @Binding var pickerOpen: Bool
     /// 刘海宽度：中间这块是屏幕物理开孔，任何内容画在那里都会被硬件挡住。
     var notchWidth: CGFloat = 208
+    /// 封面主色：只给选中项的胶囊底上一层很淡的颜色。
+    var accent: Color = Color(red: 0.44, green: 0.68, blue: 0.97)
     var onAirdrop: () -> Void
 
     /// 左右两条"耳朵"的可视宽度，导航只允许落在这里面。
@@ -39,7 +41,7 @@ struct IslandNavBar: View {
     }
 
     private func tab(_ value: IslandSection, icon: String, help: String) -> some View {
-        NavIconButton(icon: icon, help: help, selected: section == value) {
+        NavIconButton(icon: icon, help: help, selected: section == value, accent: accent) {
             DebugLog.line("tab click -> \(value.rawValue)")
             section = value
             pickerOpen = false
@@ -56,6 +58,7 @@ struct NavIconButton: View {
     let help: String
     var selected = false
     var enabled = true
+    var accent: Color = Color(red: 0.44, green: 0.68, blue: 0.97)
     var action: () -> Void
 
     var body: some View {
@@ -66,7 +69,7 @@ struct NavIconButton: View {
                 .frame(width: 28, height: 24)
                 .background(
                     Capsule(style: .continuous)
-                        .fill(Color.white.opacity(selected ? 0.1 : 0))
+                        .fill(selected ? accent.opacity(0.14) : Color.clear)
                 )
                 .contentShape(Rectangle())
         }

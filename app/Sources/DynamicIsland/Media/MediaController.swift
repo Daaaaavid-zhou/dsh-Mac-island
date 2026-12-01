@@ -7,8 +7,11 @@ import Combine
 final class MediaController: ObservableObject {
     static let shared = MediaController()
 
+    /// 默认强调色：灰封面、对比度不足或取色失败时回退到这里。
+    static let defaultAccent = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1)
+
     @Published private(set) var nowPlaying = NowPlaying()
-    /// 从封面里抽出来的主色，给收起态的音波用。
+    /// 从封面里抽出来的主色，给收起态的音波、边缘柔光和导航选中态用。
     @Published private(set) var accent: NSColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1)
     /// 播放源选择器里可选的应用：网易云 + 最近用过的外部播放器。
     @Published private(set) var sources: [PlaybackSource] = []
@@ -315,7 +318,10 @@ final class MediaController: ObservableObject {
     private func updateAccent(_ image: NSImage?) {
         guard image !== lastAccentSource else { return }
         lastAccentSource = image
-        guard let image, let color = MediaController.dominantColor(of: image) else { return }
+        guard let image, let color = MediaController.dominantColor(of: image) else {
+            accent = MediaController.defaultAccent
+            return
+        }
         accent = color
     }
 
@@ -351,14 +357,40 @@ final class MediaController: ObservableObject {
         let base = NSColor(calibratedRed: r, green: g, blue: b, alpha: 1)
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
         base.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-        // 灰封面上取不到有意义的色相，直接退回默认蓝
-        guard saturation > 0.08 else { return nil }
-        return NSColor(
+        // 灰封面上取不到有意义的色相，退回默认蓝。
+        guard saturation > 0.12 else { return nil }
+
+        // 饱和度、亮度都收在能当强调色使用的区间里；太暗的颜色提亮，
+        // 仍达不到黑底 3:1 对比度就交给调用方回退默认色。
+        let tunedSaturation = min(0.80, max(0.45, saturation * 1.15))
+        let tunedBrightness = min(0.95, max(0.65, brightness))
+        let candidate = NSColor(
             calibratedHue: hue,
-            saturation: min(1, max(saturation * 1.15, 0.55)),
-            brightness: min(0.95, max(brightness, 0.78)),
+            saturation: tunedSaturation,
+            brightness: tunedBrightness,
             alpha: 1
         )
+        if Self.luminance(candidate) >= 0.10 { return candidate }
+
+        let brighter = NSColor(
+            calibratedHue: hue,
+            saturation: tunedSaturation,
+            brightness: 0.95,
+            alpha: 1
+        )
+        return Self.luminance(brighter) >= 0.10 ? brighter : nil
+    }
+
+    /// 相对黑底的亮度。WCAG 对比度 3:1 对应 L >= 0.10。
+    private static func luminance(_ color: NSColor) -> Double {
+        guard let srgb = color.usingColorSpace(.sRGB) else { return 0 }
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        srgb.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        func linear(_ value: CGFloat) -> Double {
+            let v = Double(value)
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
     }
 
     func refresh() {

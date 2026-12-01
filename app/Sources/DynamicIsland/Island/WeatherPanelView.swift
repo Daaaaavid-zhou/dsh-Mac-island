@@ -12,10 +12,10 @@ struct WeatherPanelView: View {
 
             switch weather.phase {
             case .ready where !weather.days.isEmpty:
-                Spacer(minLength: 6)
+                Spacer(minLength: 4)
                 TemperatureLines(days: weather.days, accent: accent)
-                    .frame(height: 56)
-                Spacer(minLength: 6)
+                    .frame(height: 48)
+                Spacer(minLength: 4)
                 dayRow
             case .failed(let message):
                 failedBody(message)
@@ -72,7 +72,7 @@ struct WeatherPanelView: View {
             ProgressView()
                 .controlSize(.small)
                 .scaleEffect(0.8)
-            Text("正在读取系统天气…")
+            Text("正在获取天气…")
                 .font(.system(size: 10.5))
                 .foregroundStyle(.white.opacity(0.4))
         }
@@ -88,7 +88,7 @@ struct WeatherPanelView: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
-            Text("数据来自系统「天气」App，请确认已添加当前位置")
+            Text("请检查定位权限，或确认系统「天气」已添加当前位置")
                 .font(.system(size: 9.5))
                 .foregroundStyle(.white.opacity(0.26))
             EmptyChip(title: "重试") { weather.retry() }

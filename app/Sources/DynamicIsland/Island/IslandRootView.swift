@@ -20,6 +20,11 @@ struct IslandRootView: View {
         return model.expanded && model.section != .media ? 0 : 1
     }
 
+    /// 收起/展开用同一套连续圆角，只是半径不同。
+    private var surfaceCorner: CGFloat {
+        model.expanded ? IslandMetrics.expandedCorner : IslandMetrics.collapsedCorner
+    }
+
     /// 收起态且 DSH 有任务在跑时，底部多出来的一行任务名与进度条。
     /// 多任务时显示控制器轮播到的那一条。
     private var collapsedTask: HarnessTask? {
@@ -37,14 +42,36 @@ struct IslandRootView: View {
         let fullHeight = IslandMetrics.expandedHeight + model.topInset
         GeometryReader { geo in
             ZStack(alignment: .top) {
-                // 黑色底由这里画：下沿外凸圆角，上沿反向（内凹）圆角。
+                // 黑色底由这里画：四角统一的连续圆角。
                 IslandSurfaceShape(
-                    bottomRadius: model.expanded ? IslandMetrics.expandedCorner : IslandMetrics.collapsedCorner,
+                    cornerRadius: surfaceCorner,
                     surfaceBleed: IslandMetrics.surfaceBleed
                 )
                 .fill(Color.black)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
+
+                // 封面色只做一圈很淡的边缘柔光，让播放动效和面板有联系，不改变内容语义色。
+                if media.nowPlaying.hasTrack {
+                    IslandSurfaceShape(
+                        cornerRadius: surfaceCorner,
+                        surfaceBleed: IslandMetrics.surfaceBleed
+                    )
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                Color(nsColor: media.accent).opacity(0.10),
+                                Color(nsColor: media.accent).opacity(0.04),
+                                Color(nsColor: media.accent).opacity(0.015)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1.2
+                    )
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .allowsHitTesting(false)
+                }
 
                 if model.expanded {
                     ExpandedIslandView(
@@ -117,7 +144,7 @@ struct IslandRootView: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
             .clipShape(
                 IslandSurfaceShape(
-                    bottomRadius: model.expanded ? IslandMetrics.expandedCorner : IslandMetrics.collapsedCorner,
+                    cornerRadius: surfaceCorner,
                     surfaceBleed: IslandMetrics.surfaceBleed
                 )
             )

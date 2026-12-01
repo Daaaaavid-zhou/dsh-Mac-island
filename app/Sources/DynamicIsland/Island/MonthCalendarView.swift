@@ -56,7 +56,7 @@ struct MonthCalendarView: View {
                             if let day {
                                 dayCell(day)
                             } else {
-                                Color.clear.frame(height: 16)
+                                Color.clear.frame(height: 14)
                             }
                         }
                     }
@@ -101,16 +101,16 @@ struct MonthCalendarView: View {
                 .font(.system(size: 9, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(isSelected ? Color.black : Color.white.opacity(isToday ? 0.95 : 0.62))
                 .frame(maxWidth: .infinity)
-                .frame(height: 16)
+                .frame(height: 14)
                 .background(
                     Circle()
                         .fill(Color.white.opacity(isSelected ? 0.92 : 0))
-                        .frame(width: 16, height: 16)
+                        .frame(width: 14, height: 14)
                 )
                 .overlay(
                     Circle()
                         .stroke(Color.white.opacity(isToday && !isSelected ? 0.45 : 0), lineWidth: 1)
-                        .frame(width: 16, height: 16)
+                        .frame(width: 14, height: 14)
                 )
                 .contentShape(Rectangle())
         }

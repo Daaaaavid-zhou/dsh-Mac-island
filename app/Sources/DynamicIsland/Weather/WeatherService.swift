@@ -1,7 +1,8 @@
 import Foundation
 
-/// 天气数据完全来自系统「天气」App（通过辅助功能读取它渲染出来的内容），
-/// 不再自己定位、也不联网请求第三方天气接口。
+/// 优先用 CoreLocation 定位后请求 Open-Meteo；定位被拒绝或接口失败时，
+/// 回退到系统「天气」App（通过辅助功能读取它渲染出来的内容）。
+/// 正常情况下不再启动系统天气 App。
 final class WeatherService: ObservableObject {
     static let shared = WeatherService()
 
@@ -51,6 +52,21 @@ final class WeatherService: ObservableObject {
         refreshing = true
         if days.isEmpty { phase = .loading }
 
+        OpenMeteoWeatherProvider.shared.fetch { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let weather):
+                self.refreshing = false
+                self.apply(weather, source: "open-meteo")
+            case .failure(let error):
+                DebugLog.line("weather open-meteo failed: \(error.message); falling back to Weather.app")
+                self.refreshFromWeatherApp()
+            }
+        }
+    }
+
+    /// Open-Meteo 失败时的兜底路径。会按需拉起系统「天气」App，所以放在后台队列。
+    private func refreshFromWeatherApp() {
         queue.async { [weak self] in
             guard let self else { return }
             let result = WeatherAppReader.read()
@@ -58,7 +74,7 @@ final class WeatherService: ObservableObject {
                 self.refreshing = false
                 switch result {
                 case .success(let weather):
-                    self.apply(weather)
+                    self.apply(weather, source: "weather-app")
                 case .failure(let error):
                     DebugLog.line("weather refresh failed: \(error.message)")
                     // 已经显示过数据时保留旧内容，避免面板闪回错误态
@@ -68,7 +84,7 @@ final class WeatherService: ObservableObject {
         }
     }
 
-    private func apply(_ weather: OfficialWeather) {
+    private func apply(_ weather: OfficialWeather, source: String) {
         placeName = weather.place
         now = WeatherNow(
             temperature: weather.temperature,
@@ -98,9 +114,9 @@ final class WeatherService: ObservableObject {
             days = Array(built.prefix(5))
         }
         updatedAt = Date()
-        phase = days.isEmpty ? .failed("系统天气没有返回预报") : .ready
+        phase = days.isEmpty ? .failed("天气服务没有返回预报") : .ready
 
-        DebugLog.line("weather ready place=\(placeName) now=\(Int(weather.temperature))° days=\(days.count) alert=\(alert?.shortText ?? "-")")
+        DebugLog.line("weather ready source=\(source) place=\(placeName) now=\(Int(weather.temperature))° days=\(days.count) alert=\(alert?.shortText ?? "-")")
     }
 
     /// 「今天」「明天」「星期三」→ 具体日期。

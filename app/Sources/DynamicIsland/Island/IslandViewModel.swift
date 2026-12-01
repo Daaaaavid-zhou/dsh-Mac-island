@@ -10,16 +10,16 @@ enum IslandMetrics {
     /// 展开态窗口宽度：岛体 + 左右外扩。
     static let expandedWindowWidth: CGFloat = expandedWidth + surfaceBleed * 2
     /// 展开态内容区高度（不含刘海 inset）。
-    static let expandedHeight: CGFloat = 156
+    static let expandedHeight: CGFloat = 144
     /// 收起态在刘海两侧多出来的总宽度（左边封面，右边音波）。
     static let collapsedExtraWidth: CGFloat = 92
     /// 收起态底部有任务进度条时的高度（刘海 38 + 任务名一行 + 进度条）。
     static let collapsedTaskHeight: CGFloat = 64
     /// 多个任务时再多留一点，给标题行后面的折叠虚影露出层叠边缘。
     static let collapsedTaskStackHeight: CGFloat = 72
-    /// 底部圆角：与物理刘海的圆角对齐。
-    static let collapsedCorner: CGFloat = 10
-    static let expandedCorner: CGFloat = 10
+    /// 四角圆角：收起态贴着物理刘海，展开态略大，更接近苹果面板的连续圆角。
+    static let collapsedCorner: CGFloat = 18
+    static let expandedCorner: CGFloat = 24
 
 }
 

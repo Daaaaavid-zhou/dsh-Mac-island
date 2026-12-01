@@ -21,6 +21,9 @@ struct ExpandedIslandView: View {
                 section: $model.section,
                 pickerOpen: $model.sourcePickerOpen,
                 notchWidth: model.notchWidth,
+                accent: media.nowPlaying.hasTrack
+                    ? Color(nsColor: media.accent)
+                    : Color(red: 0.44, green: 0.68, blue: 0.97),
                 onAirdrop: onAirdrop
             )
             .frame(height: topInset)
