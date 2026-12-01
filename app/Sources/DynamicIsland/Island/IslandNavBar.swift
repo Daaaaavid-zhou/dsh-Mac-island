@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 展开态顶部导航：左二（媒体、日历）右二（隔空投送、AI）。
+/// 展开态顶部导航：左三（媒体、日历、天气），右二（隔空投送、DSH 任务）。
 /// 整条放在刘海高度带里，正好落在两侧"耳朵"上，不额外占用内容高度。
 struct IslandNavBar: View {
     @Binding var section: IslandSection
@@ -28,7 +28,6 @@ struct IslandNavBar: View {
             Color.clear.frame(width: notchWidth)
 
             HStack(spacing: 5) {
-                NavIconButton(icon: "sparkles", help: "AI 查看（即将上线）", enabled: false) {}
                 NavIconButton(icon: "dot.radiowaves.left.and.right", help: "隔空投送") {
                     onAirdrop()
                 }

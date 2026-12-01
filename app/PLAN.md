@@ -295,3 +295,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 用户：「歌词可以整体往上移动一点」
 - LyricsPanelView 新增 `focusAnchor = UnitPoint(x: 0.5, y: 0.43)`，四处 scrollTo 的 anchor 从 `.center` 改用它（换行时一次 + onAppear 三次补滚）；当前行落在视口 43% 高度，整块歌词上移约 10pt，上下渐变遮罩与自动滚动保持不变
 - 验证：截图 /tmp/lyric_raise2.png，高亮行位于右栏中线略上方，上 2 行、下 3 行仍可见
+
+
+## 0.5.5 删掉导航里的 AI 占位按钮（2026-12-01 中午）
+- 用户：审查里提到的 sparkles 永久禁用按钮「这个删掉」
+- IslandNavBar.swift 删除 `NavIconButton(icon: "sparkles", help: "AI 查看（即将上线）", enabled: false)`，右耳只剩隔空投送 + DSH 任务两个按钮，居中排布；顶部注释与 README 导航说明同步
+- 影响面：导航右组少一个图标，耳宽 116pt 内 2×28+5=61pt，两侧留白更宽，不再有「点了没反应」的死按钮
