@@ -242,3 +242,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 坑：第一版用 @State + DragGesture 编译失败 —— 这台机器只有 Command Line Tools，没有 SwiftUI 宏，报 "external macro implementation type 'SwiftUIMacros.StateMacro' could not be found"。以后任何需要本地状态的交互都走 NSViewRepresentable 或 ObservableObject，别用 @State/@Binding
 - 实测：点 20% 跳到 0:39（3:09 的 21%）、从 20% 拖到 88% 落到 2:49，歌词同步跳转
 
+
+### 末端亮点定稿（0.4.7）
+- 用户要求"亮点不要动、贴合末端、大小与末端一样"：去掉 0.4.5 的呼吸动画（scale/opacity 全删），光标不再跳动
+- 亮点改成 barHeight × barHeight（3x3）的方块，右缘对齐进度条末端（position.x = end - barHeight/2），不再像之前那样中心压在末端、半截探出去
+- 光晕 shadow 关掉，只留最后 28pt 的 white 0→0.9 渐变负责"发光"
+- 放大截图确认：白方块与蓝条同高、紧贴条尾，没有任何动画或外溢
+

@@ -1,6 +1,6 @@
 {
   "name": "dsh-mac-island",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "macOS 灵动岛：刘海处常驻的播放控制面板，显示歌词、天气与日程，可切换播放源、看 DSH 任务进度，也能把文件拖上去隔空投送。",
   "type": "module",
   "exports": {

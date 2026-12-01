@@ -88,7 +88,7 @@ struct TaskProgressBar: NSViewRepresentable {
 final class TaskBarLayerView: NSView {
     private let track = CALayer()
     private let fill = CALayer()
-    /// 末端亮点：方块，只在运行中显示，亮度/大小呼吸。
+    /// 末端亮点：方块，和进度条等高，右缘贴着末端，不做动画。
     private let glow = CALayer()
     /// 末端白色渐变光：从条形颜色过渡到白光，越靠近末端越亮。
     private let spill = CAGradientLayer()
@@ -112,13 +112,10 @@ final class TaskBarLayerView: NSView {
         spill.endPoint = CGPoint(x: 1, y: 0.5)
         spill.isHidden = true
 
-        glow.bounds = CGRect(x: 0, y: 0, width: 5, height: 5)
+        glow.bounds = CGRect(x: 0, y: 0, width: barHeight, height: barHeight)
         glow.cornerRadius = 0
         glow.backgroundColor = NSColor(calibratedWhite: 1, alpha: 0.96).cgColor
-        glow.shadowColor = NSColor(calibratedWhite: 1, alpha: 1).cgColor
-        glow.shadowOffset = .zero
-        glow.shadowRadius = 3.5
-        glow.shadowOpacity = 0.9
+        glow.shadowOpacity = 0
         glow.isHidden = true
         layer?.addSublayer(track)
         layer?.addSublayer(fill)
@@ -188,43 +185,13 @@ final class TaskBarLayerView: NSView {
             fill.frame = CGRect(x: 0, y: y, width: 0, height: height)
         }
 
-        // 末端亮点与白光渐变：运行中才显示，位置跟着进度条末端走
+        // 末端亮点与白光渐变：运行中才显示，右缘贴着进度条末端，不做动画
         let showEnd = running && end > 0
         glow.isHidden = !showEnd
         spill.isHidden = !showEnd
-        glow.position = CGPoint(x: end, y: bounds.height / 2)
+        glow.position = CGPoint(x: end - barHeight / 2, y: y + height / 2)
         let spillWidth = min(end, 28)
         spill.frame = CGRect(x: end - spillWidth, y: y, width: spillWidth, height: height)
         CATransaction.commit()
-        startGlowIfNeeded()
-    }
-
-    private func startGlowIfNeeded() {
-        guard glow.animation(forKey: "glowScale") == nil else { return }
-        let scale = CABasicAnimation(keyPath: "transform.scale")
-        scale.fromValue = 0.82
-        scale.toValue = 1.18
-        scale.duration = 0.85
-        scale.autoreverses = true
-        scale.repeatCount = .infinity
-        scale.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        let alpha = CABasicAnimation(keyPath: "opacity")
-        alpha.fromValue = 0.55
-        alpha.toValue = 1.0
-        alpha.duration = 0.85
-        alpha.autoreverses = true
-        alpha.repeatCount = .infinity
-        alpha.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        glow.add(scale, forKey: "glowScale")
-        glow.add(alpha, forKey: "glowAlpha")
-
-        let spillAlpha = CABasicAnimation(keyPath: "opacity")
-        spillAlpha.fromValue = 0.72
-        spillAlpha.toValue = 1.0
-        spillAlpha.duration = 0.85
-        spillAlpha.autoreverses = true
-        spillAlpha.repeatCount = .infinity
-        spillAlpha.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        spill.add(spillAlpha, forKey: "spillAlpha")
     }
 }
