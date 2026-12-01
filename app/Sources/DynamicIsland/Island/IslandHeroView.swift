@@ -15,9 +15,6 @@ struct IslandHeroView: View {
     var hostWidth: CGFloat
     /// 顶部外扩后，展开态内容相对窗口左边多出的偏移。
     var surfaceInset: CGFloat = 0
-    /// 播放源选择器打开时，封面位上改成当前播放器的应用图标（由内容层绘制）。
-    var coverHidden = false
-
     private var accentColor: Color { Color(nsColor: accent) }
 
     private var collapsedWidth: CGFloat {
@@ -56,7 +53,6 @@ struct IslandHeroView: View {
             cover
                 .frame(width: coverSize, height: coverSize)
                 .position(coverCenter)
-                .opacity(coverHidden ? 0 : 1)
 
             wave
                 .scaleEffect(expanded ? 0.82 : 1.0)

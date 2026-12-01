@@ -69,8 +69,7 @@ struct IslandRootView: View {
                         topInset: model.topInset,
                         notchWidth: model.notchWidth,
                         hostWidth: geo.size.width,
-                        surfaceInset: IslandMetrics.surfaceBleed,
-                        coverHidden: model.expanded && model.sourcePickerOpen
+                        surfaceInset: IslandMetrics.surfaceBleed
                     )
                     // 展开在日历/天气/任务板块时左列被占，封面与音波先退场；提示条显示时也退场
                     .opacity(heroOpacity)

@@ -168,60 +168,88 @@ struct ExpandedIslandView: View {
 
     private var header: some View {
         HStack(spacing: 11) {
-            if model.sourcePickerOpen {
-                sourcePicker
-            } else {
-                // 封面由 IslandHeroView 统一绘制，这里只放一个透明的点击区
-                Button {
-                    model.sourcePickerOpen = true
-                } label: {
-                    Color.clear
-                        .frame(width: 34, height: 34)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("切换播放源")
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(track.title)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .allowsTightening(true)
-                    Text(track.artist.isEmpty ? "未知歌手" : track.artist)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.45))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-                .layoutPriority(1)
-                Spacer(minLength: 2)
-                // 音波同样交给主视图，这里只留出它占据的宽度
-                Color.clear.frame(width: 18, height: 12)
+            // 封面由 IslandHeroView 统一绘制，这里只放一个透明的点击区。
+            // 展开时唱片留在原位，其他播放源从唱片后面向右滑出来。
+            Button {
+                model.sourcePickerOpen.toggle()
+            } label: {
+                Color.clear
+                    .frame(width: 34, height: 34)
+                    .contentShape(Circle())
             }
+            .buttonStyle(.plain)
+            .help(model.sourcePickerOpen ? "收起播放源" : "切换播放源")
+
+            ZStack(alignment: .leading) {
+                titleBlock
+                    .opacity(model.sourcePickerOpen ? 0 : 1)
+                    .offset(x: model.sourcePickerOpen ? 10 : 0)
+                    .allowsHitTesting(!model.sourcePickerOpen)
+                    .animation(
+                        model.sourcePickerOpen
+                            ? .easeOut(duration: 0.12)
+                            : .easeOut(duration: 0.18).delay(0.1),
+                        value: model.sourcePickerOpen
+                    )
+
+                sourcePicker
+                    .opacity(model.sourcePickerOpen ? 1 : 0)
+                    .offset(x: model.sourcePickerOpen ? 0 : -18)
+                    .scaleEffect(model.sourcePickerOpen ? 1 : 0.96, anchor: .leading)
+                    .allowsHitTesting(model.sourcePickerOpen)
+                    .animation(
+                        model.sourcePickerOpen
+                            ? .spring(response: 0.42, dampingFraction: 0.86).delay(0.05)
+                            : .easeIn(duration: 0.16),
+                        value: model.sourcePickerOpen
+                    )
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: 34)
-        .animation(.easeOut(duration: 0.18), value: model.sourcePickerOpen)
     }
 
-    /// 点开封面后：当前源留在封面位，其余最近的播放源向右滑出一排，可横向滑动。
-    private var sourcePicker: some View {
-        HStack(spacing: 8) {
-            if let current = currentSource {
-                sourceButton(current, isCurrent: true)
+    private var titleBlock: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.title)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .allowsTightening(true)
+                Text(track.artist.isEmpty ? "未知歌手" : track.artist)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(otherSources) { source in
-                        sourceButton(source, isCurrent: false)
-                    }
-                }
-                .padding(.trailing, 2)
-            }
-            .frame(height: 34)
+            .layoutPriority(1)
+            Spacer(minLength: 2)
+            // 音波同样交给主视图，这里只留出它占据的宽度
+            Color.clear.frame(width: 18, height: 12)
         }
-        .transition(.move(edge: .leading).combined(with: .opacity))
+    }
+
+    /// 当前唱片留在封面位；其余最近的播放源从唱片后面向右滑出，可横向滑动。
+    private var sourcePicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(otherSources.enumerated()), id: \.element.id) { index, source in
+                    sourceButton(source, isCurrent: false)
+                        .offset(x: model.sourcePickerOpen ? 0 : -CGFloat(index + 1) * 7)
+                        .animation(
+                            model.sourcePickerOpen
+                                ? .spring(response: 0.42, dampingFraction: 0.82)
+                                    .delay(0.05 + Double(index) * 0.035)
+                                : .easeIn(duration: 0.16),
+                            value: model.sourcePickerOpen
+                        )
+                }
+            }
+            .padding(.trailing, 2)
+        }
+        .frame(height: 34)
     }
 
     private var currentSource: PlaybackSource? {

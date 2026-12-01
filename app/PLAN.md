@@ -352,3 +352,12 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 窗口动画保护：syncTaskBar 的 settled 同时校验 panel 宽和高，窗口从 64 长到 72 的动画期间不会提前露出任务条；animateFrame 的 completion 改到 MainActor Task 里再 sync
 - 验证：临时复制 session_projcache 造第二个运行任务，/tmp/cycle_contact.png 记录 2s 总设计、4/6s dsh-Mac-island、8/10s 总设计、12s dsh-Mac-island，标题和底部进度同步切换；删除临时文件后 5s 回到单任务，窗口 320×124（host 64），标题不再轮播；展开态 460×254 内容不裁切
 - 版本 0.5.10 / build 25；README 贴屏过渡、任务条轮播、任务面板说明同步更新；docs 截图随发布更新
+
+## 0.5.11 媒体源列表弹出时序（2026-12-01 晚）
+- 用户 m07683：「媒体源列表的弹出丝滑一点，像唱片向右划一样」
+- ExpandedIslandView 的 header 重构成「透明封面点击区 + ZStack(titleBlock/sourcePicker)」：封面不再被 picker 替换，而是一直作为当前唱片；其他播放源只画图标，从唱片右侧滑出，不再用 if/else 硬切
+- 动画时序：展开时标题先以 0.12s easeOut 淡出并右移 10pt，源列表延迟 0.05s 以 spring(response 0.42, damping 0.86) 滑入，每个图标再按 0.035s 错开；收起时源列表 0.16s easeIn 先退回，标题延迟 0.1s 再回来。删掉 header 的全局 animation，避免弹簧把文字和图标绑在一起提前交叉
+- IslandHeroView 删除 coverHidden 与封面 opacity，封面始终可见；IslandRootView 移除对应参数
+- 验证：screencapture 录 /tmp/seq_close.mov、/tmp/seq_open.mov，AVFoundation 抽帧 /tmp/seqc_*.png、/tmp/seqo_*.png；展开 t≈0.5 标题在场、t≈0.6 图标滑出、t≈0.7 到位，无文字重叠；收起 t≈0.6 图标退、t≈0.7 标题回来。截图 docs/island-picker.png 更新为源列表展开态
+- 版本 0.5.11 / build 26；README 播放源切换说明同步
+
