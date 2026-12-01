@@ -20,6 +20,11 @@ enum IslandSection: String {
     case tasks
 }
 
+/// 任务完成提示：显示在岛内部，不再另开一个系统窗口。
+struct IslandNotice: Equatable {
+    let title: String
+}
+
 final class IslandViewModel: ObservableObject {
     @Published var expanded = false
     /// 顶部导航当前选中的分区：媒体播放 / 日历日程。
@@ -32,4 +37,6 @@ final class IslandViewModel: ObservableObject {
     @Published var dropCount = 0
     /// 点开封面后，把最近用过的播放源横向排出来。
     @Published var sourcePickerOpen = false
+    /// 有值的时候岛里显示一条任务完成提示，窗口会临时变高一点。
+    @Published var notice: IslandNotice?
 }

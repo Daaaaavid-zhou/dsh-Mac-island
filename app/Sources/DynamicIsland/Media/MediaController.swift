@@ -1,7 +1,8 @@
 import AppKit
 import Combine
 
-/// 统一数据源：网易云正在播放 > 任意正在出声的应用 > 网易云暂停中的曲目 > MediaRemote/Demo。
+/// 统一数据源：谁在出声就用谁——手动选过的源优先，其次是正在播放的网易云
+/// （封面、歌词、控制都全），再其次是刚出声的任意应用；没有任何应用出声时就清空。
 @MainActor
 final class MediaController: ObservableObject {
     static let shared = MediaController()
@@ -26,10 +27,14 @@ final class MediaController: ObservableObject {
     private var coverSub: AnyCancellable?
     private var activitySub: AnyCancellable?
     private var latestNetease: NeteaseState?
+    /// 同样是 willSet 时机问题：sink 里读 AudioActivity.shared.current 还是旧值，这里缓存新值。
+    private var latestActivity: AudioActivity.Source?
     private var usingNetease = false
     private var lastAccentSource: NSImage?
     /// 用户在封面上手动选过的源，优先于自动优先级；源消失时自动失效。
     private var preferredID: String?
+    /// 手动切到某个正在静音的应用时的占位定时器：几秒内还没出声就撤掉。
+    private var placeholderWork: DispatchWorkItem?
 
     private init() {}
 
@@ -61,6 +66,7 @@ final class MediaController: ObservableObject {
         activitySub = AudioActivity.shared.$current
             .sink { [weak self] source in
                 guard let self else { return }
+                self.latestActivity = source
                 // 手动选的是 A，结果 B 开始出声了：让位给自动优先级
                 if let source, let preferred = self.preferredID,
                    preferred != "netease", preferred != source.bundleID {
@@ -111,14 +117,17 @@ final class MediaController: ObservableObject {
 
     private func applyPriority() {
         let state = netease.connected ? latestNetease : nil
-        let activity = AudioActivity.shared.current
+        let activity = latestActivity
 
         if let preferredID {
-            if preferredID == "netease", let state, state.hasTrack {
-                applyNetease(state)
-                return
-            }
-            if preferredID != "netease" {
+            if preferredID == "netease" {
+                if let state, state.hasTrack, state.playing {
+                    applyNetease(state)
+                    return
+                }
+                // 用户在封面上选了网易云但它此刻没声音：交回自动优先级（选源时已经点过播放）
+                self.preferredID = nil
+            } else {
                 if let activity, activity.bundleID == preferredID {
                     applyActivity(activity)
                     return
@@ -131,7 +140,8 @@ final class MediaController: ObservableObject {
             }
         }
 
-        if let state, state.hasTrack, state.playing || activity == nil {
+        // 谁在出声就用谁：网易云在播就用它（有封面、歌词和控制），否则用刚出声的应用
+        if let state, state.hasTrack, state.playing {
             applyNetease(state)
             return
         }
@@ -139,12 +149,21 @@ final class MediaController: ObservableObject {
             applyActivity(activity)
             return
         }
-        if usingNetease {
-            usingNetease = false
-            currentSourceID = ""
-            baseElapsed = 0
-            nowPlaying = NowPlaying()
-        }
+        // 没有任何应用在出声：岛上的媒体区直接清空，不留着上一首的暂停画面
+        clearNowPlaying()
+    }
+
+    /// 所有音源都安静了：把岛上内容清空（「只要有声音就显示，没声音就消失」）。
+    private func clearNowPlaying() {
+        placeholderWork?.cancel()
+        placeholderWork = nil
+        preferredID = nil
+        guard nowPlaying.hasTrack || usingNetease else { return }
+        usingNetease = false
+        lastAccentSource = nil
+        currentSourceID = ""
+        baseElapsed = 0
+        nowPlaying = NowPlaying()
     }
 
     /// 选中的外部应用此刻没有音频输出：先把它带到前台，界面上给一个「已切换」的占位，
@@ -155,6 +174,8 @@ final class MediaController: ObservableObject {
             preferredID = nil
             return
         }
+        // 这个应用一直没出声的话，6 秒后按「没声音就消失」撤掉占位
+        schedulePlaceholderExpiry(bundleID)
         var next = NowPlaying()
         next.title = entry.name
         next.artist = "已切换 · 播放后显示内容"
@@ -167,6 +188,20 @@ final class MediaController: ObservableObject {
         currentSourceID = bundleID
         nowPlaying = next
         updateAccent(next.artwork)
+    }
+
+    /// 手动选中的源 6 秒内一直没有声音输出，就当没声音处理，把这个选择撤掉。
+    private func schedulePlaceholderExpiry(_ bundleID: String) {
+        placeholderWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                guard let self, self.preferredID == bundleID else { return }
+                self.preferredID = nil
+                self.recompute()
+            }
+        }
+        placeholderWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
     }
 
     /// 播放源列表：网易云在最前，其余按最近使用排序，最多四个。
@@ -185,7 +220,7 @@ final class MediaController: ObservableObject {
                 isCurrent: currentSourceID == "netease"
             ))
         }
-        if let activity = AudioActivity.shared.current, seen.insert(activity.bundleID).inserted {
+        if let activity = latestActivity, seen.insert(activity.bundleID).inserted {
             list.append(PlaybackSource(
                 id: activity.bundleID,
                 name: activity.name,
@@ -222,11 +257,15 @@ final class MediaController: ObservableObject {
 
     /// 外部来源：有窗口标题就显示标题（视频名 / 网页标题），否则退回应用名。
     private func applyActivity(_ source: AudioActivity.Source) {
+        placeholderWork?.cancel()
+        placeholderWork = nil
         let appName = source.name
         let contentTitle = (source.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let title = contentTitle.isEmpty ? appName : contentTitle
         let artist = contentTitle.isEmpty ? "正在播放声音" : appName
-        if !usingNetease, nowPlaying.appName == appName, nowPlaying.title == title, nowPlaying.artwork != nil { return }
+        // 占位态（已切换 · 播放后显示内容）rate 是 0，不能当成已经显示出内容
+        if !usingNetease, nowPlaying.rate > 0, nowPlaying.appName == appName,
+           nowPlaying.title == title, nowPlaying.artwork != nil { return }
         var next = NowPlaying()
         next.title = title
         next.artist = artist
@@ -250,6 +289,8 @@ final class MediaController: ObservableObject {
             }
             return
         }
+        placeholderWork?.cancel()
+        placeholderWork = nil
         usingNetease = true
         currentSourceID = "netease"
         baseElapsed = state.elapsed

@@ -175,3 +175,41 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 截图验证时合成鼠标不可靠，用 ISLAND_TOAST_TEST=1 起假提示；完整链路用
   在 projcache 里写一个临时 session json（turnOpen true → 等 25 秒 → 改 false）验证，验证完删掉
 
+
+## 0.4.2 完成提示搬进岛内 + 媒体来源放开（2026-12-01 早）
+
+### 任务完成提示改为岛内显示
+- 删掉 0.4.1 的独立面板 TaskToastController（NSPanel 方案），提示画在岛自己身上：
+  IslandViewModel.notice（IslandNotice）+ TaskNoticeView，位置在岛中央
+- 岛收起时要临时长高到 440x94（topInset + noticeHeight 56）才能放下提示条：
+  IslandWindowController 抽出 targetFrame(expanded:notice:) / animateFrame(...)，
+  showNotice 走它，4.6 秒后 hideNotice 恢复原状；nil 与展开/收起两条路径共用同一套动画
+- pollPointer 里 `guard !pinned, !noticeActive`，提示期间别被悬停逻辑把窗口收回去
+- 提示出现时 hero 透明（heroOpacity），避免封面/音波和提示条叠在一起
+
+### 封面去掉圆环
+- IslandHeroView 的 cover 删掉 `.overlay(Circle().strokeBorder(...))`，只留 clipShape(Circle())
+  收起态和展开态共用同一个 cover，两处一起生效
+
+### 媒体来源：任何在出声的应用
+- 删掉 AudioActivity 里的媒体白名单（mediaBundles / isMediaApp / categoryCache）。
+  原因：哔哩哔哩.app 的 LSApplicationCategoryType 居然是 public.app-category.developer-tools，
+  按分类判断根本不可靠；用户要的是"有声音就显示"
+- 现在只剩两道过滤：① excludedBundles（自己、网易云走 CDP、com.apple.controlcenter/assistantd/
+  audiomxd/mediaremoted/CoreSpeech/speech.synthesis）；② com.apple.* 必须是 .regular 策略的 App
+- 基线机制保留：岛启动时已经在出声的进程记 .distantPast，永不自动选中（剪映常驻输出流）
+
+### 优先级：谁在出声就用谁
+- applyPriority 新顺序：手动选过的源 → 网易云在播 → 刚出声的应用 → 清空
+- 删掉"网易云暂停中的曲目继续显示"这一档：没声音就要从岛上消失
+- clearNowPlaying 统一收尾（preferredID/usingNetease/currentSourceID/nowPlaying 全部重置）
+- 手动切到静音应用时给占位（"已切换 · 播放后显示内容"），6 秒没出声自动撤（placeholderWork）
+
+### 坑：@Published 是 willSet 时机（这次又踩了一次）
+- 现象：afplay 出声、AudioActivity 日志明明检测到了（since 已建），MediaController.applyActivity 却一次都不执行
+- 根因：`AudioActivity.shared.$current` 的 sink 在 willSet 阶段触发，sink 里调 recompute() 再读
+  `AudioActivity.shared.current` 拿到的还是旧值（nil），于是 applyPriority 走"没有声音"分支直接清空
+- 修法：和 latestNetease 一样缓存 `private var latestActivity: AudioActivity.Source?`，
+  sink 里先赋值再 recompute，applyPriority / rebuildSources 都读缓存
+- 教训：任何"订阅 @Published 后回头读同一个属性"的代码都有这个风险，跨对象订阅尤其隐蔽
+

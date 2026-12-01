@@ -7,6 +7,18 @@ struct IslandRootView: View {
     /// 导航里点隔空投送时执行（由窗口控制器接管，避免视图里塞 AppKit 逻辑）。
     var onAirdrop: () -> Void = {}
 
+    /// 提示条占掉的高度：收起态时岛会临时长到 topInset + 56。
+    private var noticeCenterY: CGFloat {
+        model.expanded
+            ? model.topInset + IslandMetrics.expandedHeight / 2
+            : model.topInset + 28
+    }
+
+    private var heroOpacity: Double {
+        if model.notice != nil { return 0 }
+        return model.expanded && model.section != .media ? 0 : 1
+    }
+
     var body: some View {
         let fullHeight = IslandMetrics.expandedHeight + model.topInset
         GeometryReader { geo in
@@ -34,10 +46,18 @@ struct IslandRootView: View {
                         hostWidth: geo.size.width,
                         coverHidden: model.expanded && model.sourcePickerOpen
                     )
-                    // 展开在日历/天气/任务板块时左列被占，封面与音波先退场
-                    .opacity(model.expanded && model.section != .media ? 0 : 1)
+                    // 展开在日历/天气/任务板块时左列被占，封面与音波先退场；提示条显示时也退场
+                    .opacity(heroOpacity)
                     .allowsHitTesting(false)
                     .animation(.easeOut(duration: 0.14), value: model.section)
+                }
+
+                // 任务完成提示：直接画在岛里，展开时压在内容上方，收起时把岛往下撑高一点
+                if let notice = model.notice {
+                    TaskNoticeView(title: notice.title)
+                        .position(x: geo.size.width / 2, y: noticeCenterY)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
                 }
 
                 if model.dropActive {
@@ -57,6 +77,7 @@ struct IslandRootView: View {
         }
         .clipped()
         .animation(.easeOut(duration: 0.16), value: model.dropActive)
+        .animation(.easeOut(duration: 0.18), value: model.notice)
         .contextMenu {
             Button("退出灵动岛") { NSApp.terminate(nil) }
         }

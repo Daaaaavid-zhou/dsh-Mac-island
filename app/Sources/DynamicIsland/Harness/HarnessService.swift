@@ -99,7 +99,8 @@ final class HarnessService: ObservableObject {
             }
         }
 
-        for id in runningSince.keys where !running.contains(id) {
+        // 必须先拷贝成数组：直接在 dict.keys 上遍历的同时 removeValue 会踩到「遍历中修改集合」
+        for id in Array(runningSince.keys) where !running.contains(id) {
             guard let since = runningSince.removeValue(forKey: id) else { continue }
             guard now.timeIntervalSince(since) >= 20 else { continue }
             guard now.timeIntervalSince(lastFinishedNotice[id] ?? .distantPast) >= 30 else { continue }

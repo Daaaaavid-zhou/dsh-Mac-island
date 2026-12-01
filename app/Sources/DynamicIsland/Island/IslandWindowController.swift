@@ -18,6 +18,11 @@ final class IslandWindowController {
     private var expandWork: DispatchWorkItem?
     private var screenObserver: NSObjectProtocol?
     private var lastPointer = NSPoint(x: -1, y: -1)
+    /// 任务完成提示：直接在岛里显示，窗口临时变高一点，不再另开系统窗口。
+    private var noticeWork: DispatchWorkItem?
+    private var noticeActive = false
+    /// 提示条高度（不含刘海那一段）。
+    static let noticeHeight: CGFloat = 56
 
     init() {
         let screen = ScreenGeometry.targetScreen()
@@ -81,9 +86,9 @@ final class IslandWindowController {
         lyrics.bind(to: media)
         calendar.start()
 
-        // 任何会话从「运行中」变成「空闲」，就在刘海下面弹一条提示
+        // 任何会话从「运行中」变成「空闲」，就在岛里显示一条完成提示
         HarnessService.shared.onTaskFinished = { task in
-            TaskToastController.shared.show(title: task.title)
+            IslandWindowController.shared?.showNotice(title: task.title)
         }
         HarnessService.shared.start()
 
@@ -126,11 +131,11 @@ final class IslandWindowController {
             }
         }
 
-        // 调试：ISLAND_TOAST_TEST=1 弹一条假的任务完成提示，便于截图验证
+        // 调试：ISLAND_TOAST_TEST=1 显示一条假的完成提示，便于截图验证
         if ProcessInfo.processInfo.environment["ISLAND_TOAST_TEST"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                 MainActor.assumeIsolated {
-                    TaskToastController.shared.show(title: "把播放源选择器接入 DSH 任务面板")
+                    IslandWindowController.shared?.showNotice(title: "把播放源选择器接入 DSH 任务面板")
                 }
             }
         }
@@ -165,7 +170,8 @@ final class IslandWindowController {
     var panelFrame: CGRect { panel.frame }
 
     private func pollPointer() {
-        guard !pinned else { return }
+        // 提示条显示期间不响应悬停，免得提示还没看完岛就自己收起来
+        guard !pinned, !noticeActive else { return }
         let mouse = NSEvent.mouseLocation
         // 指针没动、也没有待执行的进出动作时直接返回，省掉每秒 25 次的矩形命中。
         if mouse == lastPointer, expandWork == nil, collapseWork == nil { return }
@@ -208,8 +214,50 @@ final class IslandWindowController {
         media.setActive(expanded)
         // 收起时把播放源选择器也收掉，下次展开还是干净的单曲视图
         if !expanded { model.sourcePickerOpen = false }
+        animateFrame(expanded: expanded, notice: noticeActive)
+        if expanded { media.refresh() }
+    }
+
+    // MARK: - 任务完成提示（画在岛里）
+
+    /// 收起态收到提示：岛先长成「展开宽 + 提示条高」的临时尺寸，4.6 秒后收回去。
+    /// 已经展开时就保持展开尺寸，提示条压在内容上方，看完自动消失。
+    func showNotice(title: String) {
+        model.notice = IslandNotice(title: title)
+        expandWork?.cancel()
+        expandWork = nil
+        collapseWork?.cancel()
+        collapseWork = nil
+        if !noticeActive {
+            noticeActive = true
+            animateFrame(expanded: false, notice: true)
+        }
+        noticeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in self?.hideNotice() }
+        }
+        noticeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.6, execute: work)
+    }
+
+    private func hideNotice() {
+        guard noticeActive else { return }
+        noticeActive = false
+        model.notice = nil
+        animateFrame(expanded: model.expanded, notice: false)
+    }
+
+    /// 岛的目标尺寸：提示态借用展开宽度，高度只留 topInset + 提示条。
+    private func targetFrame(expanded: Bool, notice: Bool) -> CGRect {
         let screen = ScreenGeometry.targetScreen()
-        let target = expanded
+        if notice && !expanded {
+            return ScreenGeometry.expandedFrame(
+                screen: screen,
+                width: IslandMetrics.expandedWidth,
+                height: model.topInset + Self.noticeHeight
+            )
+        }
+        return expanded
             ? ScreenGeometry.expandedFrame(
                 screen: screen,
                 width: IslandMetrics.expandedWidth,
@@ -219,11 +267,12 @@ final class IslandWindowController {
                 screen: screen,
                 extraWidth: IslandMetrics.collapsedExtraWidth
             )
+    }
 
-        // 展开慢一点、收得快一点；曲线做成网站那种先快后慢的缓出
-        // 贴近苹果那套：展开略长一点、收起更快，都是先快后缓的缓出
+    /// 展开慢一点、收得快一点，都是先快后缓的缓出。
+    private func animateFrame(expanded: Bool, notice: Bool) {
+        let target = targetFrame(expanded: expanded, notice: notice)
         let duration: TimeInterval = expanded ? 0.36 : 0.24
-        // 平滑缓出：起步不抢、尾巴拉长，尺寸变化看起来是"展开"而不是"弹出"
         let curve = CAMediaTimingFunction(controlPoints: 0.33, 0.0, 0.2, 1.0)
         let radius = expanded ? IslandMetrics.expandedCorner : IslandMetrics.collapsedCorner
 
@@ -239,8 +288,6 @@ final class IslandWindowController {
             context.timingFunction = curve
             panel.animator().setFrame(target, display: true)
         }
-
-        if expanded { media.refresh() }
     }
 
     /// 导航里的隔空投送：先选文件，再交给系统分享面板。

@@ -82,9 +82,6 @@ struct IslandHeroView: View {
             }
         }
         .clipShape(Circle())
-        .overlay(
-            Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
-        )
     }
 
     private var wave: some View {
