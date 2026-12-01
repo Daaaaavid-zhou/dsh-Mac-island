@@ -289,3 +289,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 空状态文案：左列「暂未播放」+「刷新」（原「还没读到正在播放的歌曲」+「重新检测」），右栏「暂未获取歌词」
 - 切换淡入：ExpandedIslandView 用 mediaIdentity / lyricIdentity 给左右两栏加 .id + .transition(.opacity) + .animation(.easeInOut 0.22)；IslandRootView 给展开层和 hero 加 .transition(.opacity) 与 0.2s 动画；IslandHeroView 封面按「歌名|歌手」换 id 交叉淡入
 - 验证：afplay（无 bundle、不在白名单）出声时岛仍停在网易云的暂停曲目；QuickTime 播放 tone8.wav 时切到 QuickTime 图标 + 文件名，退出后回到暂停的网易云；截图 /tmp/w13_afplay.png、/tmp/w13_qt.png、/tmp/w13_back.png
+
+
+## 0.5.4 歌词整体上移（2026-12-01 中午）
+- 用户：「歌词可以整体往上移动一点」
+- LyricsPanelView 新增 `focusAnchor = UnitPoint(x: 0.5, y: 0.43)`，四处 scrollTo 的 anchor 从 `.center` 改用它（换行时一次 + onAppear 三次补滚）；当前行落在视口 43% 高度，整块歌词上移约 10pt，上下渐变遮罩与自动滚动保持不变
+- 验证：截图 /tmp/lyric_raise2.png，高亮行位于右栏中线略上方，上 2 行、下 3 行仍可见

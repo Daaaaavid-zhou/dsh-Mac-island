@@ -5,6 +5,9 @@ struct LyricsPanelView: View {
     let elapsed: Double
     let loading: Bool
 
+    /// 当前行不压在中线上，略高一点，整块歌词看起来更靠上。
+    private let focusAnchor = UnitPoint(x: 0.5, y: 0.43)
+
     private var currentIndex: Int {
         guard !lines.isEmpty else { return 0 }
         var low = 0, high = lines.count - 1, result = 0
@@ -73,19 +76,19 @@ struct LyricsPanelView: View {
                     .onChange(of: currentIndex) { _, newValue in
                         guard lines.indices.contains(newValue) else { return }
                         withAnimation(.easeOut(duration: 0.35)) {
-                            proxy.scrollTo(lines[newValue].id, anchor: .center)
+                            proxy.scrollTo(lines[newValue].id, anchor: focusAnchor)
                         }
                     }
                     .onAppear {
                         guard lines.indices.contains(currentIndex) else { return }
                         let target = lines[currentIndex].id
-                        proxy.scrollTo(target, anchor: .center)
+                        proxy.scrollTo(target, anchor: focusAnchor)
                         // 首次布局未完成时 scrollTo 会落在错误位置，延后补一次
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                            proxy.scrollTo(target, anchor: .center)
+                            proxy.scrollTo(target, anchor: focusAnchor)
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                            proxy.scrollTo(target, anchor: .center)
+                            proxy.scrollTo(target, anchor: focusAnchor)
                         }
                     }
                 }
