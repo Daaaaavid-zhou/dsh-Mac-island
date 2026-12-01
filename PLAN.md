@@ -275,3 +275,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 ## 0.5.1 文案微调（2026-12-01）
 - 天气面板穿衣建议前缀「今天穿」→「今天宜穿」，更贴合建议语气（WeatherPanelView.swift 第 194 行）；README 同步
 
+## 0.5.2 网易云在播但岛空（2026-12-01）
+- 现象：网易云在放歌，岛却回到「还没读到正在播放的歌曲」
+- 根因：网易云播放条 DOM 改版，`.main-title` 里多包了一层 div，`innerText` 返回空串（标题实际在 div 的 `textContent` 里），snapshotJS 取到空 title → hasTrack=false → MediaController 清空
+- 修法：snapshotJS 改用 textContent（优先 `.main-title > div`，避开同级 VIP 标签），歌手同样用 textContent；换行用 split(String.fromCharCode(10)).join(' ') 规整
+- 验证：CDP 回读 `{"title":"热爱调频物语","artist":"艾热 AIR","playing":true,"dur":240,"mode":"shuffle"}`；重启岛后展开态显示封面、标题、歌手、歌词与控件
+
