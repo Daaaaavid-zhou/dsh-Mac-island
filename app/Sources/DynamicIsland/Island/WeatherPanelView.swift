@@ -31,7 +31,7 @@ struct WeatherPanelView: View {
             Image(systemName: "location.fill")
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(accent.opacity(0.9))
-            Text(weather.placeName.isEmpty ? "正在定位" : weather.placeName)
+            Text(weather.placeName.isEmpty ? "读取中" : weather.placeName)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.85))
                 .lineLimit(1)
@@ -62,7 +62,7 @@ struct WeatherPanelView: View {
                         .foregroundStyle(.white.opacity(0.4))
                 }
                 .frame(maxWidth: .infinity)
-                .help("\(day.condition)　降水概率 \(day.precip)%")
+                .help(day.condition.isEmpty ? "降水概率 \(day.precip)%" : "\(day.condition)　降水概率 \(day.precip)%")
             }
         }
     }
@@ -72,7 +72,7 @@ struct WeatherPanelView: View {
             ProgressView()
                 .controlSize(.small)
                 .scaleEffect(0.8)
-            Text(weather.phase == .loading ? "正在获取天气…" : "正在定位当前位置…")
+            Text("正在读取系统天气…")
                 .font(.system(size: 10.5))
                 .foregroundStyle(.white.opacity(0.4))
         }
@@ -88,7 +88,7 @@ struct WeatherPanelView: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
-            Text("天气来自 Open-Meteo，需要联网")
+            Text("数据来自系统「天气」App，请确认已添加当前位置")
                 .font(.system(size: 9.5))
                 .foregroundStyle(.white.opacity(0.26))
             EmptyChip(title: "重试") { weather.retry() }
@@ -145,8 +145,8 @@ struct WeatherDetailView: View {
                     HStack(spacing: 0) {
                         metric("体感", "\(Int(now.feelsLike.rounded()))°", width: 38)
                         metric("湿度", "\(now.humidity)%", width: 38)
-                        metric("风速", "\(Int(now.wind.rounded())) km/h", width: 64)
-                        metric("降水", today.map { "\($0.precip)%" } ?? "—", width: 34)
+                        metric("风速", "\(now.windLevel) 级", width: 64)
+                        metric("降水", String(format: "%.1f mm", now.precipMM), width: 42)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -155,7 +155,7 @@ struct WeatherDetailView: View {
                     Image(systemName: "location.slash")
                         .font(.system(size: 13, weight: .light))
                         .foregroundStyle(.white.opacity(0.22))
-                    Text("拿到定位后这里显示实况")
+                    Text("系统天气读到后这里显示实况")
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.32))
                 }
@@ -176,10 +176,12 @@ struct WeatherDetailView: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
                     .lineLimit(1)
-                Text("\(alert.issued) 发布")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.white.opacity(0.3))
-                    .lineLimit(1)
+                if !alert.issued.isEmpty {
+                    Text("\(alert.issued) 发布")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.white.opacity(0.3))
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 0)
             }
             .padding(.bottom, 5)
@@ -192,9 +194,9 @@ struct WeatherDetailView: View {
                 Text("今天穿 " + WeatherAdvisor.clothing(
                     high: today.high,
                     low: today.low,
-                    code: today.code,
+                    condition: today.condition,
                     precip: today.precip,
-                    wind: weather.now?.wind ?? 0
+                    wind: weather.now?.windSpeed ?? 0
                 ))
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.white.opacity(0.62))

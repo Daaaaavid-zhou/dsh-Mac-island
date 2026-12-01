@@ -259,3 +259,16 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 调试钩子：`ISLAND_ALERT_CITY=洛阳` 可以指定任意城市验证预警展示（正常不设置时按定位城市）
 - 验证截图：/tmp/w_norm.png（武汉无预警 → 今天穿 大衣或薄羽绒 · 早晚温差大）、/tmp/w_alert.png（洛阳 → 大风蓝色预警 08:46 发布）
 
+
+
+## 天气改用系统「天气」App（0.5.0）
+- 用户要求「天气信息完全用电脑官方软件的信息」：WeatherKit 这条路走不通 —— 自签名 + 手写 com.apple.developer.weatherkit entitlement 后进程直接被 SIGKILL（Killed: 9）；WeatherKit REST 裸调 https://weatherkit.apple.com/api/v2/... 返回 401 {"reason":"MISSING JWT"}；系统天气的 URLCache（~/Library/Containers/com.apple.weather/.../Cache.db + fsCachedData）里是 Apple 私有二进制，strings 只有 attribution URL，解析不了
+- 可行路线：读系统「天气」App 的辅助功能树。新建 Weather/WeatherAppReader.swift（后台队列阻塞读，最多 32 轮、前 12 轮 250ms 后 600ms），DFS 2000 节点上限、depth < 16、跳过 AXMenuBar/AXMenu/AXWindow 等
+- 坑 1（窗口实例）：`open -gj -a Weather` 复用已有实例时，系统天气会停在一个「没有窗口」的状态 —— kAXWindowsAttribute 返回的是 App 自身（role=AXApplication），System Events 也报 window 1 无效，但 CGWindowList 里窗口其实存在（名字是城市名）。改成 `open -n -gj -a Weather` 起新实例就有正常 AXWindow（role=AXWindow、5 个子节点），且 -g -j 保证 frontmost 还是 DeepSeek Harness；同时记住 ownedPid，失效就 terminate 重开，避免实例越积越多
+- 坑 2（捕获组）：firstMatch 返回的数组不含整段匹配，dayRegex 有 4 个括号组，判定却写成 match.count == 5 → days 永远为空（日志里 weather ready ... days=0），改成 == 4
+- 解析：summary 正则匹配「武汉市, 19摄氏度, 晴, 最高：24摄氏度, 最低：14摄氏度」；day 正则匹配「今天, 大部晴朗无云, 最高温24，最低温14」与「星期三, 微雨, 降雨概率75%, 最高温19，最低温16」；指标按前缀「体感温度、」「湿度、」「风、」（风速为风力N级）「降水、」；预警 = 文本含「预警」和 红/橙/黄/蓝色 且 ≤60 字
+- WeatherService 删掉 CoreLocation / ipwho.is / Open-Meteo / nmc.cn 全链路，改成 30 分钟 Timer + 首次立即读；已有数据时读取失败只打日志不清空面板；Info.plist 去掉 NSLocation* 说明（不再定位）
+- WeatherPanelView：风速显示「N 级」、降水显示 "%.1f mm"、失败文案改成「数据来自系统「天气」App，请确认已添加当前位置」
+- 实测（ISLAND_SECTION=weather 钉住）：日志 `weather ready place=武汉 now=19° days=5`，截图显示 武汉 / 19°C 晴 / 今天 24° 14° 大部晴朗无云 / 5 天折线 + 图标 / 体感 21° 湿度 62% 风速 2 级 降水 0.0 mm / 今天穿 外套 + 长袖 · 早晚温差大，与系统天气 App 显示一致
+- 已知：预警只在系统天气自己显示预警横幅时才有；系统天气没窗口时首读会重开实例（约 2–7 秒）
+

@@ -118,6 +118,19 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
     实测授权后 QuickTime 标题直接显示成文件名 long.wav
 - 外部来源 UI：右栏只有一行「暂未找到歌词」，左列去掉「暂不支持控制这个应用」，只留封面 + 标题 + 音波
 
+## 播放源切换 + DSH 任务面板（0.4.0）
+- 播放源：MediaController.sources 由「网易云 + AudioActivity.recent（UserDefaults 存最近 3 个 bundleID）」拼成，
+  当前源带 isCurrent；点击封面把 header 换成图标排（IslandHeroView.coverHidden 同时淡出封面/音波），
+  选中后 selectSource(_:)：网易云走 CDP 恢复播放，外部应用只切显示（app.activate + preferredID 占位）
+- **坑（最花时间）**：Combine 的 @Published 在 willSet 阶段发通知，所以在 netease.$state 的 sink 里同步读
+  netease.state 拿到的还是旧值。rebuildSources 早期写成 `if netease.connected, netease.state.hasTrack`，
+  导致 sources 永远是空数组（点封面没反应）。改用缓存下来的 latestNetease（sink 里先赋值再 recompute）
+- DSH 任务面板：HarnessService 每 4s 扫 `~/.dsh/storages/session_projcache/sessions/*.json`，
+  只在 mtime 变化时重解析（后台队列）。running = approvalState.turnOpen / turnBoundary.openTurnStartSeq 非空；
+  进度 = todos 里 completed / total（0 条完成时不画空槽，改画 32% 宽的不确定脉冲条）；
+  行数据来自 title.val / sessionStats.val.openStep.step / sessionListMetadata.val.lastPromptAt
+- 进度条是 NSViewRepresentable + CALayer（TaskBoardView.TaskProgressBar），避免 SwiftUI 每帧重排
+
 ## 性能优化（0.3.2，2026-11-30 晚）
 原先空闲也要吃 8.5% CPU、footprint 33 MB（峰值 189 MB），原因是每帧都在重算 SwiftUI：
 - 音波原来用 TimelineView(.animation, 30fps) 驱动 4 根 Capsule，每帧重建 body + CA 提交。
@@ -145,3 +158,117 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
   - 仍为 0 → 切方案 B：网易云是 CEF 应用，尝试调试端口 / AX API 读取曲目，或降级为"只管系统级播放器"
 - 注意 MRMediaRemoteGetNowPlayingClient 系列签名不是 (queue, handler)，
   误按 PID 探测会抛 'Type mismatch, expecting MROrigin found OS_dispatch_queue_main'，别再踩
+
+## 任务完成提示（0.4.1）
+- 判断"任务完成"只能靠轮询会话缓存：HarnessService 每 4 秒扫一遍 projcache，
+  记录每个会话这一轮开始跑的时间（runningSince），发现「上一轮 running、这一轮不 running」
+  且已经跑了 ≥20 秒、30 秒内没报过，才回调 onTaskFinished
+  - 20 秒下限是为了过滤缓存文件写入过程中的瞬时抖动（turnOpen 会短暂回 false）
+  - runningSince 会随任务消失一起清理，否则删掉的会话会留一条永不触发的记录
+- 提示面板 TaskToastController：NSPanel(borderless + nonactivatingPanel)，
+  level = CGWindowLevelForKey(.statusWindow) + 2（必须比岛高 1 以上，否则被展开态盖住），
+  isOpaque=false + backgroundColor .clear 才能让 SwiftUI 的圆角卡片透出桌面
+- 定位：岛收起时贴刘海下方 12pt；岛展开时改到面板底部往下 10pt（读 IslandWindowController.shared.panelFrame），
+  不然会正好压在正在看的媒体/歌词上
+- 重复触发只换文字：标题放在 TaskToastModel（ObservableObject）里，面板和 NSHostingView 复用，
+  每次 show 重置 4.2 秒的定时器
+- 截图验证时合成鼠标不可靠，用 ISLAND_TOAST_TEST=1 起假提示；完整链路用
+  在 projcache 里写一个临时 session json（turnOpen true → 等 25 秒 → 改 false）验证，验证完删掉
+
+
+## 0.4.2 完成提示搬进岛内 + 媒体来源放开（2026-12-01 早）
+
+### 任务完成提示改为岛内显示
+- 删掉 0.4.1 的独立面板 TaskToastController（NSPanel 方案），提示画在岛自己身上：
+  IslandViewModel.notice（IslandNotice）+ TaskNoticeView，位置在岛中央
+- 岛收起时要临时长高到 440x94（topInset + noticeHeight 56）才能放下提示条：
+  IslandWindowController 抽出 targetFrame(expanded:notice:) / animateFrame(...)，
+  showNotice 走它，4.6 秒后 hideNotice 恢复原状；nil 与展开/收起两条路径共用同一套动画
+- pollPointer 里 `guard !pinned, !noticeActive`，提示期间别被悬停逻辑把窗口收回去
+- 提示出现时 hero 透明（heroOpacity），避免封面/音波和提示条叠在一起
+
+### 封面去掉圆环
+- IslandHeroView 的 cover 删掉 `.overlay(Circle().strokeBorder(...))`，只留 clipShape(Circle())
+  收起态和展开态共用同一个 cover，两处一起生效
+
+### 媒体来源：任何在出声的应用
+- 删掉 AudioActivity 里的媒体白名单（mediaBundles / isMediaApp / categoryCache）。
+  原因：哔哩哔哩.app 的 LSApplicationCategoryType 居然是 public.app-category.developer-tools，
+  按分类判断根本不可靠；用户要的是"有声音就显示"
+- 现在只剩两道过滤：① excludedBundles（自己、网易云走 CDP、com.apple.controlcenter/assistantd/
+  audiomxd/mediaremoted/CoreSpeech/speech.synthesis）；② com.apple.* 必须是 .regular 策略的 App
+- 基线机制保留：岛启动时已经在出声的进程记 .distantPast，永不自动选中（剪映常驻输出流）
+
+### 优先级：谁在出声就用谁
+- applyPriority 新顺序：手动选过的源 → 网易云在播 → 刚出声的应用 → 清空
+- 删掉"网易云暂停中的曲目继续显示"这一档：没声音就要从岛上消失
+- clearNowPlaying 统一收尾（preferredID/usingNetease/currentSourceID/nowPlaying 全部重置）
+- 手动切到静音应用时给占位（"已切换 · 播放后显示内容"），6 秒没出声自动撤（placeholderWork）
+
+### 坑：@Published 是 willSet 时机（这次又踩了一次）
+- 现象：afplay 出声、AudioActivity 日志明明检测到了（since 已建），MediaController.applyActivity 却一次都不执行
+- 根因：`AudioActivity.shared.$current` 的 sink 在 willSet 阶段触发，sink 里调 recompute() 再读
+  `AudioActivity.shared.current` 拿到的还是旧值（nil），于是 applyPriority 走"没有声音"分支直接清空
+- 修法：和 latestNetease 一样缓存 `private var latestActivity: AudioActivity.Source?`，
+  sink 里先赋值再 recompute，applyPriority / rebuildSources 都读缓存
+- 教训：任何"订阅 @Published 后回头读同一个属性"的代码都有这个风险，跨对象订阅尤其隐蔽
+
+
+### 进度条末端发光点（0.4.3）
+- DSH 任务面板里运行中那一行的进度条，末端加一颗 5pt 圆点：白蓝色填充 + 同色 shadow 当光晕
+- 光晕用 CALayer 动画做呼吸（transform.scale 0.82↔1.18、opacity 0.55↔1.0，0.85s easeInEaseOut 往返），
+  不做逐帧重算；点跟着 fill 末端走（确定进度按比例，未知进度落在 32% 脉冲条的末尾）
+- 条高 3pt 但要放 5pt 的点，所以 TaskProgressBar 的 frame 从 3 改成 8、轨道在高度里垂直居中；
+  空闲行不画条，自然也没有点
+
+
+### 提示去掉胶囊（0.4.4）
+- 用户嫌胶囊丑：任务完成提示不再套半透明圆角底 + 描边，绿色勾和文字直接排岛的黑色底上
+- 改成单行：绿勾 17pt + 任务名 13pt semibold（lineLimit 1、minimumScaleFactor 0.85、layoutPriority 1）+ Spacer + 右侧「任务完成」10pt 白 0.34；左右内边距 20
+- 岛临时长高的高度不变（topInset + 56），文字仍落在刘海以下区域的垂直中心
+
+
+### 亮点改方形 + 白色渐变收尾（0.4.5）
+- 用户要求"亮点方的、末端发白光渐变"：末端标记从 5pt 圆点改成 5x5 方块（cornerRadius 0），纯白 0.96 + 白色 shadow（radius 3.5）当光晕
+- 新增 CAGradientLayer spill：铺在进度条最后 28pt 上，从左到右 white 0 → white 0.9，越靠末端越亮；透明处不遮住原有条形色
+- spill 与方块同拍呼吸（0.85s 往返，opacity 0.72↔1.0 / scale 0.82↔1.18），仍全部走 CALayer，不逐帧重排
+- 注意 CAGradientLayer 的 frame 要按 end 对齐右缘（x = end - spillWidth）；方块中心落在 end 上
+
+
+### 进度条可点可拖（0.4.6）
+- 原来的进度条只有 3pt 高、只在 DragGesture.onEnded 时 seek，实际很难点中、拖动也没反馈
+- 改成 NSViewRepresentable（Island/ProgressBarView.swift，新建）：ProgressBarNSView 自己画 track/fill 两个 CALayer，整块 14pt 高都能收鼠标事件（条仍居中 3pt）
+- mouseDown 立刻按点击位置画预览、mouseDragged 实时跟随手指、mouseUp 才真正 seek；resetCursorRects 给小手光标、acceptsFirstMouse 让非激活面板也能一次点中
+- 坑：第一版用 @State + DragGesture 编译失败 —— 这台机器只有 Command Line Tools，没有 SwiftUI 宏，报 "external macro implementation type 'SwiftUIMacros.StateMacro' could not be found"。以后任何需要本地状态的交互都走 NSViewRepresentable 或 ObservableObject，别用 @State/@Binding
+- 实测：点 20% 跳到 0:39（3:09 的 21%）、从 20% 拖到 88% 落到 2:49，歌词同步跳转
+
+
+### 末端亮点定稿（0.4.7）
+- 用户要求"亮点不要动、贴合末端、大小与末端一样"：去掉 0.4.5 的呼吸动画（scale/opacity 全删），光标不再跳动
+- 亮点改成 barHeight × barHeight（3x3）的方块，右缘对齐进度条末端（position.x = end - barHeight/2），不再像之前那样中心压在末端、半截探出去
+- 光晕 shadow 关掉，只留最后 28pt 的 white 0→0.9 渐变负责"发光"
+- 放大截图确认：白方块与蓝条同高、紧贴条尾，没有任何动画或外溢
+
+
+## 天气穿衣建议 + 气象预警（0.4.8）
+- 穿衣建议（Weather/WeatherModel.swift 的 WeatherAdvisor.clothing）：按今天最低温分档（<0 羽绒/厚裤、<6 厚外套、<12 大衣或薄羽绒、<17 外套+长袖、<22 薄外套、<26 长袖或短袖、其余短袖短裤），再补「早晚温差大」（高温-低温 ≥10）、「带伞」（降水 ≥60% 或 WMO 雨类码）、「注意防风」（风速 ≥25 km/h）、「注意防晒」（高温 ≥30 且风小）
+- 预警：新建 WeatherAlert（title/kind/level/issued + parse），从「XX气象台发布大风蓝色预警信号」里用「发布」后缀和「红/橙/黄/蓝色」拆出类型与等级
+- 数据源：中央气象台 `https://www.nmc.cn/rest/findAlarm?pageNo=N&pageSize=200`，免 key、https 可用；接口不支持 province/city 过滤（带参数会返回 HTML 页面），所以顺序取 3 页（约 600 条）在本地按城市名 contains 匹配；90 秒节流防重复抓
+- 定位地名：CLGeocoder 改用 `reverseGeocodeLocation(_:preferredLocale: Locale(identifier: "zh_CN"))` —— 不加时同一台机器会随机返回「武汉」或「Wuhan」；已有中文地名时不允许英文结果覆盖；IP 兜底 URL 加 `?lang=zh-CN`
+- 右列指标行改成固定列宽 38/38/64/34：之前「10 km/h」在等宽四列里挤压右边的「降水 0%」，截图里两列叠在一起
+- 调试钩子：`ISLAND_ALERT_CITY=洛阳` 可以指定任意城市验证预警展示（正常不设置时按定位城市）
+- 验证截图：/tmp/w_norm.png（武汉无预警 → 今天穿 大衣或薄羽绒 · 早晚温差大）、/tmp/w_alert.png（洛阳 → 大风蓝色预警 08:46 发布）
+
+
+
+## 天气改用系统「天气」App（0.5.0）
+- 用户要求「天气信息完全用电脑官方软件的信息」：WeatherKit 这条路走不通 —— 自签名 + 手写 com.apple.developer.weatherkit entitlement 后进程直接被 SIGKILL（Killed: 9）；WeatherKit REST 裸调 https://weatherkit.apple.com/api/v2/... 返回 401 {"reason":"MISSING JWT"}；系统天气的 URLCache（~/Library/Containers/com.apple.weather/.../Cache.db + fsCachedData）里是 Apple 私有二进制，strings 只有 attribution URL，解析不了
+- 可行路线：读系统「天气」App 的辅助功能树。新建 Weather/WeatherAppReader.swift（后台队列阻塞读，最多 32 轮、前 12 轮 250ms 后 600ms），DFS 2000 节点上限、depth < 16、跳过 AXMenuBar/AXMenu/AXWindow 等
+- 坑 1（窗口实例）：`open -gj -a Weather` 复用已有实例时，系统天气会停在一个「没有窗口」的状态 —— kAXWindowsAttribute 返回的是 App 自身（role=AXApplication），System Events 也报 window 1 无效，但 CGWindowList 里窗口其实存在（名字是城市名）。改成 `open -n -gj -a Weather` 起新实例就有正常 AXWindow（role=AXWindow、5 个子节点），且 -g -j 保证 frontmost 还是 DeepSeek Harness；同时记住 ownedPid，失效就 terminate 重开，避免实例越积越多
+- 坑 2（捕获组）：firstMatch 返回的数组不含整段匹配，dayRegex 有 4 个括号组，判定却写成 match.count == 5 → days 永远为空（日志里 weather ready ... days=0），改成 == 4
+- 解析：summary 正则匹配「武汉市, 19摄氏度, 晴, 最高：24摄氏度, 最低：14摄氏度」；day 正则匹配「今天, 大部晴朗无云, 最高温24，最低温14」与「星期三, 微雨, 降雨概率75%, 最高温19，最低温16」；指标按前缀「体感温度、」「湿度、」「风、」（风速为风力N级）「降水、」；预警 = 文本含「预警」和 红/橙/黄/蓝色 且 ≤60 字
+- WeatherService 删掉 CoreLocation / ipwho.is / Open-Meteo / nmc.cn 全链路，改成 30 分钟 Timer + 首次立即读；已有数据时读取失败只打日志不清空面板；Info.plist 去掉 NSLocation* 说明（不再定位）
+- WeatherPanelView：风速显示「N 级」、降水显示 "%.1f mm"、失败文案改成「数据来自系统「天气」App，请确认已添加当前位置」
+- 实测（ISLAND_SECTION=weather 钉住）：日志 `weather ready place=武汉 now=19° days=5`，截图显示 武汉 / 19°C 晴 / 今天 24° 14° 大部晴朗无云 / 5 天折线 + 图标 / 体感 21° 湿度 62% 风速 2 级 降水 0.0 mm / 今天穿 外套 + 长袖 · 早晚温差大，与系统天气 App 显示一致
+- 已知：预警只在系统天气自己显示预警横幅时才有；系统天气没窗口时首读会重开实例（约 2–7 秒）
+
