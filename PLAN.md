@@ -213,3 +213,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
   sink 里先赋值再 recompute，applyPriority / rebuildSources 都读缓存
 - 教训：任何"订阅 @Published 后回头读同一个属性"的代码都有这个风险，跨对象订阅尤其隐蔽
 
+
+### 进度条末端发光点（0.4.3）
+- DSH 任务面板里运行中那一行的进度条，末端加一颗 5pt 圆点：白蓝色填充 + 同色 shadow 当光晕
+- 光晕用 CALayer 动画做呼吸（transform.scale 0.82↔1.18、opacity 0.55↔1.0，0.85s easeInEaseOut 往返），
+  不做逐帧重算；点跟着 fill 末端走（确定进度按比例，未知进度落在 32% 脉冲条的末尾）
+- 条高 3pt 但要放 5pt 的点，所以 TaskProgressBar 的 frame 从 3 改成 8、轨道在高度里垂直居中；
+  空闲行不画条，自然也没有点
+

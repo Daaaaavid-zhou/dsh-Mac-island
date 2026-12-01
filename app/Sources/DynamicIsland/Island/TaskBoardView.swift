@@ -64,14 +64,14 @@ struct TaskBoardView: View {
             }
             if task.running {
                 TaskProgressBar(progress: task.progress, running: true)
-                    .frame(height: 3)
+                    .frame(height: 8)
             }
         }
     }
 }
 
 /// 进度条：有 todo 时是确定进度；运行中但还没有 todo 时用小段亮度呼吸表示「还在跑」。
-/// 用 CALayer 动画，不产生 SwiftUI 每帧重算。
+/// 运行中时末端有一颗会呼吸的发光点。全部走 CALayer 动画，不产生 SwiftUI 每帧重算。
 struct TaskProgressBar: NSViewRepresentable {
     var progress: Double?
     var running: Bool
@@ -88,8 +88,12 @@ struct TaskProgressBar: NSViewRepresentable {
 final class TaskBarLayerView: NSView {
     private let track = CALayer()
     private let fill = CALayer()
+    /// 末端发光点：只在运行中显示，亮度/大小呼吸。
+    private let glow = CALayer()
     private var progress: Double?
     private var running = false
+    private let barHeight: CGFloat = 3
+    private let glowSize: CGFloat = 5
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -98,8 +102,18 @@ final class TaskBarLayerView: NSView {
         track.cornerRadius = 1.5
         fill.backgroundColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1).cgColor
         fill.cornerRadius = 1.5
+        let blue = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1)
+        glow.bounds = CGRect(x: 0, y: 0, width: 5, height: 5)
+        glow.cornerRadius = 2.5
+        glow.backgroundColor = NSColor(calibratedRed: 0.76, green: 0.88, blue: 1.0, alpha: 1).cgColor
+        glow.shadowColor = blue.cgColor
+        glow.shadowOffset = .zero
+        glow.shadowRadius = 4.5
+        glow.shadowOpacity = 0.95
+        glow.isHidden = true
         layer?.addSublayer(track)
         layer?.addSublayer(fill)
+        layer?.addSublayer(glow)
     }
 
     required init?(coder: NSCoder) {
@@ -127,18 +141,27 @@ final class TaskBarLayerView: NSView {
     private func layoutLayers() {
         let width = bounds.width
         guard width > 0 else { return }
-        let height: CGFloat = 3
+        let height = barHeight
+        let y = (bounds.height - height) / 2
+        let end: CGFloat
+        if let progress {
+            end = max(1.5, width * progress)
+        } else if running {
+            end = max(12, width * 0.32)
+        } else {
+            end = 0
+        }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        track.frame = CGRect(x: 0, y: 0, width: width, height: height)
+        track.frame = CGRect(x: 0, y: y, width: width, height: height)
 
         if let progress {
             fill.removeAnimation(forKey: "pulse")
             fill.opacity = 1
-            fill.frame = CGRect(x: 0, y: 0, width: max(1.5, width * progress), height: height)
+            fill.frame = CGRect(x: 0, y: y, width: end, height: height)
         } else if running {
-            fill.frame = CGRect(x: 0, y: 0, width: max(12, width * 0.32), height: height)
+            fill.frame = CGRect(x: 0, y: y, width: end, height: height)
             fill.opacity = 1
             if fill.animation(forKey: "pulse") == nil {
                 let pulse = CABasicAnimation(keyPath: "opacity")
@@ -152,8 +175,33 @@ final class TaskBarLayerView: NSView {
         } else {
             fill.removeAnimation(forKey: "pulse")
             fill.opacity = 1
-            fill.frame = CGRect(x: 0, y: 0, width: 0, height: height)
+            fill.frame = CGRect(x: 0, y: y, width: 0, height: height)
         }
+
+        // 发光点落在进度条末端，运行中才显示；亮度与大小自己呼吸，不用逐帧重排
+        glow.isHidden = !running || end <= 0
+        glow.position = CGPoint(x: end, y: bounds.height / 2)
         CATransaction.commit()
+        startGlowIfNeeded()
+    }
+
+    private func startGlowIfNeeded() {
+        guard glow.animation(forKey: "glowScale") == nil else { return }
+        let scale = CABasicAnimation(keyPath: "transform.scale")
+        scale.fromValue = 0.82
+        scale.toValue = 1.18
+        scale.duration = 0.85
+        scale.autoreverses = true
+        scale.repeatCount = .infinity
+        scale.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        let alpha = CABasicAnimation(keyPath: "opacity")
+        alpha.fromValue = 0.55
+        alpha.toValue = 1.0
+        alpha.duration = 0.85
+        alpha.autoreverses = true
+        alpha.repeatCount = .infinity
+        alpha.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        glow.add(scale, forKey: "glowScale")
+        glow.add(alpha, forKey: "glowAlpha")
     }
 }
