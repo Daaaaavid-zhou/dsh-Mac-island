@@ -403,27 +403,3 @@ struct PlayingBars: View {
     }
 }
 
-struct ProgressBar: View {
-    let progress: Double
-    var onSeek: (Double) -> Void
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.15))
-                Capsule()
-                    .fill(Color.white.opacity(0.85))
-                    .frame(width: max(0, geo.size.width * min(max(progress, 0), 1)))
-            }
-            .frame(height: 3)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onEnded { value in
-                        onSeek(min(max(value.location.x / geo.size.width, 0), 1))
-                    }
-            )
-        }
-        .frame(height: 3)
-    }
-}

@@ -234,3 +234,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - spill 与方块同拍呼吸（0.85s 往返，opacity 0.72↔1.0 / scale 0.82↔1.18），仍全部走 CALayer，不逐帧重排
 - 注意 CAGradientLayer 的 frame 要按 end 对齐右缘（x = end - spillWidth）；方块中心落在 end 上
 
+
+### 进度条可点可拖（0.4.6）
+- 原来的进度条只有 3pt 高、只在 DragGesture.onEnded 时 seek，实际很难点中、拖动也没反馈
+- 改成 NSViewRepresentable（Island/ProgressBarView.swift，新建）：ProgressBarNSView 自己画 track/fill 两个 CALayer，整块 14pt 高都能收鼠标事件（条仍居中 3pt）
+- mouseDown 立刻按点击位置画预览、mouseDragged 实时跟随手指、mouseUp 才真正 seek；resetCursorRects 给小手光标、acceptsFirstMouse 让非激活面板也能一次点中
+- 坑：第一版用 @State + DragGesture 编译失败 —— 这台机器只有 Command Line Tools，没有 SwiftUI 宏，报 "external macro implementation type 'SwiftUIMacros.StateMacro' could not be found"。以后任何需要本地状态的交互都走 NSViewRepresentable 或 ObservableObject，别用 @State/@Binding
+- 实测：点 20% 跳到 0:39（3:09 的 21%）、从 20% 拖到 88% 落到 2:49，歌词同步跳转
+
