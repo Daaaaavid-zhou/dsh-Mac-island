@@ -399,3 +399,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：天气日志 weather ready source=open-meteo place=江夏区 now=17 days=5，pgrep Weather 为空；展开窗口 460×242（X=625 Y=-60，可见 181.5pt），收起 320×124（X=695 Y=-60）；四角圆角、媒体/日历/任务/收起四页截图均无裁切；封面边缘柔光与封面色导航胶囊可见
 - 版本 0.5.15 / build 30；README 改为四角圆角、Open-Meteo 优先、辅助功能只用于回退天气和会话跳转
 
+## 0.5.16 上沿恢复贴屏旧肩线（2026-12-01 晚）
+- 用户 m09217：「上边界的两个圆角保持之前的形状啊」；0.5.15 的四角 RoundedRectangle 把顶部两角也裁圆了，需要收回
+- IslandSurfaceShape 改回混合轮廓：上沿 move(left-flare,0) → line(right+flare,0) → quad 到 (right,shoulder)，flare=min(7,max(0,bleed-1))、shoulder=min(12,h/3)；左右竖直；下面两个角用 cubic 连续圆角（控制点 0.78r，半径收起 18pt / 展开 24pt），不再用 RoundedRectangle
+- RootView 三个调用改为 bottomRadius: surfaceCorner；顶部不再露出壁纸；10pt 透明边与 60pt 顶部外延不变
+- 验证：收起 320×124、X=695、Y=-60；展开 460×242；顶部外沿 7pt、肩线 12pt，下面 18/24 连续圆角；媒体/天气/日历/任务页面无裁切
+- 版本 0.5.16 / build 31；README 轮廓段同步
+
