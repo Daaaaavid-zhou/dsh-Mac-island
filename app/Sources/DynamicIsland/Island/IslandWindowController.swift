@@ -29,7 +29,8 @@ final class IslandWindowController {
     /// 收起态任务行的屏幕矩形：非激活面板的首击偶尔落到宿主上，用本地事件兜一层。
     private var taskRowScreenRect: CGRect?
     private var clickMonitor: Any?
-    /// 收起态多任务轮播：每 3.8 秒换一个正在跑的任务。
+    /// 收起态多任务轮播：每 6 秒换一个正在跑的任务。
+    private static let taskCycleInterval: TimeInterval = 6.0
     private var runningTasks: [HarnessTask] = []
     private var taskCycleTimer: Timer?
     private var taskCycleIndex = 0
@@ -358,7 +359,7 @@ final class IslandWindowController {
             return
         }
         guard taskCycleTimer == nil else { return }
-        let timer = Timer(timeInterval: 3.8, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: Self.taskCycleInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.advanceTaskCycle() }
         }
         timer.tolerance = 0.4

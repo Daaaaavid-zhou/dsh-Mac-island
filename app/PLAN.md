@@ -371,3 +371,8 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：点收起态任务行 → session jump: title=dsh-Mac-island press=0，DSH 前台；点完成提示（即使提示动画中）→ DSH 窗口标题变成「总设计 — DeepSeek Harness」，左侧总设计高亮；截图 docs/island-toast.png
 - 版本 0.5.12 / build 27；README 完成提示、任务面板、任务条和辅助功能权限段同步
 
+## 0.5.13 收起态多任务轮播放慢到 6 秒（2026-12-01 晚）
+- 用户 m08333：「收起态每 3.8 秒循」→「6秒吧，现在太快了」
+- IslandWindowController 增加 taskCycleInterval = 6.0，收起态多任务轮播 Timer 从 3.8s 改为 6s（tolerance 0.4 不变），其余轮播逻辑不变
+- 版本 0.5.13 / build 28；README 两处轮播间隔同步为 6 秒
+
