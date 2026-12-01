@@ -21,9 +21,10 @@ struct IslandRootView: View {
     }
 
     /// 收起态且 DSH 有任务在跑时，底部多出来的一行任务名与进度条。
+    /// 多任务时显示控制器轮播到的那一条。
     private var collapsedTask: HarnessTask? {
         guard !model.expanded, model.notice == nil, model.taskActive else { return nil }
-        return harness.primaryRunning
+        return model.displayedTask ?? harness.primaryRunning
     }
 
     /// 收起态任务条里的折叠虚影数量：主任务之外还在跑的任务。
@@ -83,6 +84,7 @@ struct IslandRootView: View {
                     CollapsedTaskView(task: task, extraCount: collapsedExtraCount, topInset: model.topInset) {
                         HarnessLink.focus()
                     }
+                    .id(task.id)
                     .padding(.horizontal, IslandMetrics.surfaceBleed)
                     .transition(.opacity)
                     .zIndex(5)
@@ -123,6 +125,7 @@ struct IslandRootView: View {
         .animation(.easeOut(duration: 0.18), value: model.notice)
         .animation(.easeOut(duration: 0.2), value: model.taskActive)
         .animation(.easeOut(duration: 0.2), value: model.taskExtraCount)
+        .animation(.easeInOut(duration: 0.24), value: model.displayedTask?.id)
         .contextMenu {
             Button("退出灵动岛") { NSApp.terminate(nil) }
         }

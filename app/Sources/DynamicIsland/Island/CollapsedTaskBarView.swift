@@ -47,11 +47,11 @@ final class CollapsedTaskBarView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(progress: Double?, running: Bool) {
+    func update(progress: Double?, running: Bool, animated: Bool = false) {
         self.progress = progress
         self.running = running
         needsLayout = true
-        layoutBar()
+        layoutBar(animated: animated)
     }
 
     private var progress: Double?
@@ -91,9 +91,13 @@ final class CollapsedTaskBarView: NSView {
         maskLayer.path = path
     }
 
-    private func layoutBar() {
+    private func layoutBar(animated: Bool = false) {
         CATransaction.begin()
-        CATransaction.setDisableActions(true)
+        CATransaction.setDisableActions(!animated)
+        if animated {
+            CATransaction.setAnimationDuration(0.32)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
+        }
         let width = bounds.width - inset * 2
         let y: CGFloat = 0
         let fraction = progress ?? 0.32

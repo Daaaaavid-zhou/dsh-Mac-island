@@ -29,6 +29,10 @@ final class IslandWindowController {
     /// 收起态任务行的屏幕矩形：非激活面板的首击偶尔落到宿主上，用本地事件兜一层。
     private var taskRowScreenRect: CGRect?
     private var clickMonitor: Any?
+    /// 收起态多任务轮播：每 3.8 秒换一个正在跑的任务。
+    private var runningTasks: [HarnessTask] = []
+    private var taskCycleTimer: Timer?
+    private var taskCycleIndex = 0
     /// 提示条高度（不含刘海那一段）。
     static let noticeHeight: CGFloat = 56
 
@@ -122,6 +126,7 @@ final class IslandWindowController {
 
     deinit {
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        taskCycleTimer?.invalidate()
     }
 
     func show() {
@@ -273,8 +278,18 @@ final class IslandWindowController {
 
     private func applyTaskActivity(_ tasks: [HarnessTask]) {
         let running = tasks.filter { $0.running }
+        runningTasks = running
         let active = !running.isEmpty
         let extra = max(0, running.count - 1)
+        // 尽量跟着当前显示的任务走；它结束了才回退到同下标的另一条。
+        if let currentID = model.displayedTask?.id,
+           let index = running.firstIndex(where: { $0.id == currentID }) {
+            taskCycleIndex = index
+        } else {
+            taskCycleIndex = min(taskCycleIndex, max(0, running.count - 1))
+        }
+        model.taskCycleIndex = taskCycleIndex
+        model.displayedTask = running.isEmpty ? nil : running[taskCycleIndex]
         let changed = model.taskActive != active || model.taskExtraCount != extra
         model.taskActive = active
         model.taskExtraCount = extra
@@ -303,11 +318,17 @@ final class IslandWindowController {
             topOverhang: IslandMetrics.surfaceOverhang
         )
         let settled = abs(panel.frame.width - collapsed.width) < 1
+            && abs(panel.frame.height - collapsed.height) < 1
         let show = model.taskActive && !model.expanded && !noticeActive && settled
         taskBar.isHidden = !show
         taskHit.isHidden = !show
-        if show, let task = HarnessService.shared.primaryRunning {
-            taskBar.update(progress: task.progress, running: true)
+        if show {
+            startTaskCycleIfNeeded()
+        } else {
+            stopTaskCycle()
+        }
+        if show, let task = model.displayedTask ?? HarnessService.shared.primaryRunning {
+            taskBar.update(progress: task.progress, running: true, animated: true)
             // 用目标高度而不是 container.bounds：窗口从 38 长到 72 的动画期间，
             // bounds 还是旧值，按它算会把命中层放到窗口外面去。
             let targetHeight = collapsedTaskHeight ?? IslandMetrics.collapsedTaskHeight
@@ -325,6 +346,37 @@ final class IslandWindowController {
             )
         }
         if !model.taskActive { taskRowScreenRect = nil }
+    }
+
+    /// 多任务时启动收起态轮播；单任务、展开态、提示条期间都停掉。
+    private func startTaskCycleIfNeeded() {
+        guard runningTasks.count > 1, model.taskActive, !model.expanded, !noticeActive else {
+            stopTaskCycle()
+            return
+        }
+        guard taskCycleTimer == nil else { return }
+        let timer = Timer(timeInterval: 3.8, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.advanceTaskCycle() }
+        }
+        timer.tolerance = 0.4
+        RunLoop.main.add(timer, forMode: .common)
+        taskCycleTimer = timer
+    }
+
+    private func stopTaskCycle() {
+        taskCycleTimer?.invalidate()
+        taskCycleTimer = nil
+    }
+
+    private func advanceTaskCycle() {
+        guard runningTasks.count > 1, model.taskActive, !model.expanded, !noticeActive else {
+            stopTaskCycle()
+            return
+        }
+        taskCycleIndex = (taskCycleIndex + 1) % runningTasks.count
+        model.taskCycleIndex = taskCycleIndex
+        model.displayedTask = runningTasks[taskCycleIndex]
+        syncTaskBar()
     }
 
     private func setExpanded(_ expanded: Bool) {
@@ -418,7 +470,7 @@ final class IslandWindowController {
             context.timingFunction = curve
             panel.animator().setFrame(target, display: true)
         } completionHandler: { [weak self] in
-            self?.syncTaskBar()
+            Task { @MainActor in self?.syncTaskBar() }
         }
     }
 

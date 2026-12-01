@@ -344,3 +344,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 关键坑：macOS 会给窗口自身加圆角遮罩，顶部两角在窗口服务器层就被切掉，SwiftUI 里把 frameView.layer.cornerRadius 设为 0 也无效。窗口顶部增加 surfaceOverhang=60 的透明外延，把系统圆角移到屏幕外；窗口 y 仍按可见内容高度算，host 高度 = 窗口高 - 60 并贴窗口底部。外延加到 60 后顶行 alpha 才完整覆盖 320pt 宽
 - 验证：收起 300×72 截图 /tmp/notch_style.png（上沿齐平、两侧竖直、下角 10pt、底部蓝条贴底）；展开 440×194 截图 /tmp/notch_exp.png（内容不裁切，上沿齐平）；点任务行仍切到 DeepSeek Harness
 - 版本 0.5.9 / build 24；README 贴屏过渡段同步改写
+
+## 0.5.10 上沿圆肩与收起态多任务轮播（2026-12-01 晚）
+- 用户 m07391：「上沿也做一下过渡。如果有多任务运行收起态的界面就循环播放各个任务」
+- 上沿过渡：IslandSurfaceShape 增加 topFlare=7、topShoulder=12。上沿从 body 左右各向外多画 7pt，再用二次曲线在 12pt 高度内收进竖直侧边；外扩部分落在窗口的 10pt 透明边里，黑色岛体仍是 300/440 宽。实测顶行黑宽 618px（309pt），可见每侧约 4.5pt（窗口/抗锯齿吃掉约 2.5pt），截图 /tmp/top_shoulder7.png、/tmp/top_expanded7.png
+- 多任务轮播：IslandViewModel 增加 displayedTask、taskCycleIndex；Controller 保存 runningTasks，3.8s Timer（tolerance 0.4，common mode）只在「运行中任务 >1、收起态、无完成提示」时走，展开/提示/剩一条时停。applyTaskActivity 先按当前 displayedTask.id 定位再设置，避免刷新时跳回第一条；CollapsedTaskView 用 .id(task.id) + .transition(.opacity)，进度条 update(animated:) 走 0.32s easeInEaseOut
+- 窗口动画保护：syncTaskBar 的 settled 同时校验 panel 宽和高，窗口从 64 长到 72 的动画期间不会提前露出任务条；animateFrame 的 completion 改到 MainActor Task 里再 sync
+- 验证：临时复制 session_projcache 造第二个运行任务，/tmp/cycle_contact.png 记录 2s 总设计、4/6s dsh-Mac-island、8/10s 总设计、12s dsh-Mac-island，标题和底部进度同步切换；删除临时文件后 5s 回到单任务，窗口 320×124（host 64），标题不再轮播；展开态 460×254 内容不裁切
+- 版本 0.5.10 / build 25；README 贴屏过渡、任务条轮播、任务面板说明同步更新；docs 截图随发布更新

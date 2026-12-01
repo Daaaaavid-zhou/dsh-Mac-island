@@ -54,4 +54,8 @@ final class IslandViewModel: ObservableObject {
     @Published var taskActive = false
     /// 除主任务外还有几个任务在跑，用来画折叠虚影与「还有 N 个」。
     @Published var taskExtraCount = 0
+    /// 收起态当前轮播到的那条运行中任务。多任务时由窗口控制器定时切换。
+    @Published var displayedTask: HarnessTask?
+    /// 当前轮播下标，从 0 开始。
+    @Published var taskCycleIndex = 0
 }
