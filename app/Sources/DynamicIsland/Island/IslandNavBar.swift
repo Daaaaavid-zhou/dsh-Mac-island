@@ -44,6 +44,7 @@ struct IslandNavBar: View {
             section = value
             pickerOpen = false
             if value == .weather { WeatherService.shared.start() }
+            if value == .calendar { CalendarService.shared.start() }
             if value == .tasks { HarnessService.shared.start() }
         }
     }

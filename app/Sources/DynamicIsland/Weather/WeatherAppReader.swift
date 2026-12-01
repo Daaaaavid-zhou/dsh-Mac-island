@@ -34,12 +34,14 @@ struct OfficialWeather {
 enum WeatherAppReader {
     private static let bundleID = "com.apple.weather"
     private static var askedForAccessibility = false
-    /// 我们自己拉起来的天气实例。系统天气偶尔会停在「没有窗口」的状态（AX 的 windows 只返回 App 自身），
+    /// 只有 `open -n` 新拉起的实例才记在这里。用户自己的天气实例不碰，读完也不会退。
+    /// 系统天气偶尔会停在「没有窗口」的状态（AX 的 windows 只返回 App 自身），
     /// 复用这种实例永远读不到内容，所以记住自己开的那个，失效时退出重开。
-    private static var ownedPid: pid_t?
+    private static var spawnedPid: pid_t?
 
     /// 读取一次系统天气。阻塞调用，放到后台队列执行。
     static func read() -> Result<OfficialWeather, WeatherReadError> {
+        defer { releaseSpawnedWeather() }
         guard ensureAccessibility() else {
             return .failure(WeatherReadError(message: "需要辅助功能权限才能读取系统天气"))
         }
@@ -79,14 +81,18 @@ enum WeatherAppReader {
     }
 
     private static func ensureRunning() -> NSRunningApplication? {
+        // 用户已经开着的天气（哪怕是我们上次读完后留下的）优先直接复用。
         if let running = usableInstance() { return running }
 
-        // 没有可读窗口的实例：如果是我们自己开的就先退出，避免越积越多
-        if let pid = ownedPid, let old = NSRunningApplication(processIdentifier: pid), !old.isTerminated {
+        // 没有可读窗口的实例：如果是我们自己开的就先退出，避免越积越多。
+        if let pid = spawnedPid, let old = NSRunningApplication(processIdentifier: pid), !old.isTerminated {
             old.terminate()
+            spawnedPid = nil
             usleep(400_000)
         }
 
+        let before = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .map(\.processIdentifier))
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         // -n 起新实例：复用已在跑的实例经常拿到「无窗口」的状态；
@@ -96,23 +102,43 @@ enum WeatherAppReader {
         process.waitUntilExit()
 
         for _ in 0..<40 {
-            if let running = usableInstance() { return running }
+            if let running = usableInstance() {
+                if !before.contains(running.processIdentifier) {
+                    spawnedPid = running.processIdentifier
+                }
+                return running
+            }
             usleep(250_000)
         }
         return nil
     }
 
-    /// 找一个真的有窗口（AXWindow）的天气实例；已经存在的用户实例优先复用，不抢。
+    /// 找一个真的有窗口（AXWindow）的天气实例。优先我们这次拉起的，其次用户已有的实例。
+    /// 这里只负责挑选，不改变所有权。
     private static func usableInstance() -> NSRunningApplication? {
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-            .sorted { lhs, _ in lhs.processIdentifier == ownedPid }
-        for app in apps where !app.isTerminated {
-            if hasRealWindow(app.processIdentifier) {
-                ownedPid = app.processIdentifier
-                return app
+            .sorted { lhs, rhs in
+                let leftOwned = lhs.processIdentifier == spawnedPid
+                let rightOwned = rhs.processIdentifier == spawnedPid
+                if leftOwned != rightOwned { return leftOwned }
+                return lhs.processIdentifier < rhs.processIdentifier
             }
+        for app in apps where !app.isTerminated {
+            if hasRealWindow(app.processIdentifier) { return app }
         }
         return nil
+    }
+
+    /// 读完只退出自己拉起的实例；用户切到前台正在看，或者本来就不是我们开的，都不动。
+    private static func releaseSpawnedWeather() {
+        guard let pid = spawnedPid else { return }
+        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
+            spawnedPid = nil
+            return
+        }
+        guard !app.isActive else { return }
+        spawnedPid = nil
+        app.terminate()
     }
 
     private static func hasRealWindow(_ pid: pid_t) -> Bool {

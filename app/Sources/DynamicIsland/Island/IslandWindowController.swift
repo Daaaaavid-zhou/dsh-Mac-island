@@ -14,7 +14,6 @@ final class IslandWindowController {
     private weak var hostView: NSView?
     private let taskHit = CollapsedTaskHitView(frame: .zero)
     private let taskBar = CollapsedTaskBarView(frame: .zero)
-    private let calendar = CalendarService.shared
     private var hoverTimer: Timer?
     private var pinned = Demo.enabled
 
@@ -133,7 +132,6 @@ final class IslandWindowController {
     func show() {
         media.start()
         lyrics.bind(to: media)
-        calendar.start()
 
         // 任何会话从「运行中」变成「空闲」，就在岛里显示一条完成提示
         HarnessService.shared.onTaskFinished = { task in
@@ -207,6 +205,7 @@ final class IslandWindowController {
             model.section = forced
             DebugLog.line("forced section=\(forced.rawValue)")
             if forced == .weather { WeatherService.shared.start() }
+            if forced == .calendar { CalendarService.shared.start() }
             if forced == .tasks { HarnessService.shared.start() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.setExpanded(true)

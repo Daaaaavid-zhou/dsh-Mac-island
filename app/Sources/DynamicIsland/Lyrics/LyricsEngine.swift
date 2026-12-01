@@ -12,9 +12,10 @@ final class LyricsEngine: ObservableObject {
     @Published private(set) var matchedTitle = ""
 
     private var cache: [String: [LyricLine]] = [:]
+    private var cacheOrder: [String] = []
+    private let cacheLimit = 30
     private var cancellables = Set<AnyCancellable>()
     private var currentKey = ""
-    private var inFlight = false
 
     private init() {}
 
@@ -50,8 +51,10 @@ final class LyricsEngine: ObservableObject {
         }
 
         if let cached = cache[key] {
+            touchCache(key)
             lines = cached
             unavailable = cached.isEmpty
+            loading = false
             return
         }
 
@@ -60,6 +63,7 @@ final class LyricsEngine: ObservableObject {
         guard !title.isEmpty else {
             lines = []
             unavailable = false
+            loading = false
             matchedTitle = ""
             return
         }
@@ -67,7 +71,6 @@ final class LyricsEngine: ObservableObject {
         lines = []
         unavailable = false
         loading = true
-        inFlight = true
 
         searchMatch(title: title, artist: artist) { [weak self] match in
             guard let self else { return }
@@ -127,14 +130,23 @@ final class LyricsEngine: ObservableObject {
     private func finish(key: String, lines newLines: [LyricLine]) {
         if newLines.isEmpty {
             cache.removeValue(forKey: key)
+            cacheOrder.removeAll { $0 == key }
         } else {
             cache[key] = newLines
+            touchCache(key)
+            while cacheOrder.count > cacheLimit {
+                cache.removeValue(forKey: cacheOrder.removeFirst())
+            }
         }
         guard key == currentKey else { return }
         lines = newLines
         unavailable = newLines.isEmpty
         loading = false
-        inFlight = false
+    }
+
+    private func touchCache(_ key: String) {
+        cacheOrder.removeAll { $0 == key }
+        cacheOrder.append(key)
     }
 
     /// 当前应高亮的行号，二分查找。

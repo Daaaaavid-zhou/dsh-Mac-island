@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import ImageIO
 
 struct NeteaseState: Equatable {
     var title = ""
@@ -29,8 +30,10 @@ final class NeteaseBridge: ObservableObject {
     private var coverKey = ""
     private var coverCache: [String: NSImage] = [:]
     private var coverOrder: [String] = []
-    /// 封面缓存只留最近 20 首，避免长时间使用后一直涨。
-    private let coverLimit = 20
+    private var coverRequests: Set<String> = []
+    /// 封面只留最近几首，并在下载时缩到 384px：原图常见 1000×1000，缓存 20 张会占几十 MB。
+    private let coverLimit = 4
+    private static let coverMaxPixel = 384
 
     private let client = CDPClient()
     private var timer: Timer?
@@ -120,25 +123,62 @@ final class NeteaseBridge: ObservableObject {
         guard url != coverKey else { return }
         coverKey = url
         if url.isEmpty { cover = nil; return }
-        if let cached = coverCache[url] { cover = cached; return }
-        guard let link = URL(string: url) else { return }
+        if let cached = coverCache[url] {
+            touchCover(url)
+            cover = cached
+            return
+        }
+        guard !coverRequests.contains(url), let link = URL(string: url) else { return }
+        coverRequests.insert(url)
         var request = URLRequest(url: link)
         request.timeoutInterval = 5
         request.setValue("https://music.163.com/", forHTTPHeaderField: "Referer")
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
-            guard let data, let image = NSImage(data: data) else { return }
             Task { @MainActor in
                 guard let self else { return }
-                self.coverCache[url] = image
-                self.coverOrder.append(url)
-                if self.coverOrder.count > self.coverLimit {
-                    let stale = self.coverOrder.removeFirst()
-                    if stale != self.coverKey { self.coverCache.removeValue(forKey: stale) }
-                }
+                self.coverRequests.remove(url)
+                guard let data, let image = Self.downsampledCover(data) else { return }
+                self.cacheCover(image, for: url)
                 if self.coverKey == url { self.cover = image }
             }
         }.resume()
+    }
+
+    /// 只保留缩略图，避免把原图整张留在内存里。
+    private static func downsampledCover(_ data: Data) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return NSImage(data: data)
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: coverMaxPixel,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return NSImage(data: data)
+        }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+    }
+
+    /// 访问即移到队尾；按最近使用淘汰，不再把当前封面从 LRU 里漏掉。
+    private func touchCover(_ url: String) {
+        coverOrder.removeAll { $0 == url }
+        coverOrder.append(url)
+    }
+
+    private func cacheCover(_ image: NSImage, for url: String) {
+        coverCache[url] = image
+        touchCover(url)
+        while coverOrder.count > coverLimit {
+            let stale = coverOrder.removeFirst()
+            if stale == coverKey {
+                coverOrder.append(stale)
+                continue
+            }
+            coverCache.removeValue(forKey: stale)
+        }
     }
 
     // MARK: - 控制

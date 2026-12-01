@@ -386,7 +386,7 @@ final class MediaController: ObservableObject {
         guard active, nowPlaying.hasTrack, nowPlaying.rate > 0.01 else { return }
         let elapsed = baseElapsed + Date().timeIntervalSince(baseStamp) * nowPlaying.rate
         if abs(elapsed - nowPlaying.elapsed) > 0.3 {
-            nowPlaying.elapsed = min(elapsed, max(nowPlaying.duration, elapsed))
+            nowPlaying.elapsed = nowPlaying.duration > 0 ? min(elapsed, nowPlaying.duration) : elapsed
         }
     }
 

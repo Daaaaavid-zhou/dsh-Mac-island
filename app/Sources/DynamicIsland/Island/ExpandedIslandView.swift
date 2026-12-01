@@ -274,24 +274,6 @@ struct ExpandedIslandView: View {
         .help(source.name)
     }
 
-    private var artwork: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.08))
-            if let image = track.artwork {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            } else {
-                Image(systemName: "music.note")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.28))
-            }
-        }
-        .frame(width: 34, height: 34)
-    }
-
     private var progressBlock: some View {
         VStack(spacing: 5) {
             ProgressBar(progress: track.progress) { ratio in
@@ -423,21 +405,3 @@ struct IslandButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
     }
 }
-
-/// 播放中的三根跳动竖条。用 TimelineView 驱动，避开 @State 宏（CLT 无 Xcode 时宏插件缺失）。
-struct PlayingBars: View {
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(0..<3, id: \.self) { i in
-                    Capsule()
-                        .fill(Color.white.opacity(0.7))
-                        .frame(width: 2.5, height: 5 + abs(sin(t * 3.4 + Double(i) * 0.9)) * 8)
-                }
-            }
-            .frame(height: 12)
-        }
-    }
-}
-

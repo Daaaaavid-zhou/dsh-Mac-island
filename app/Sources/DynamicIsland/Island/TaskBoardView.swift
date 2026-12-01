@@ -101,7 +101,6 @@ final class TaskBarLayerView: NSView {
     private var progress: Double?
     private var running = false
     private let barHeight: CGFloat = 3
-    private let glowSize: CGFloat = 5
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)

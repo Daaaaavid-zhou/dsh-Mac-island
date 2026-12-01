@@ -24,7 +24,7 @@ final class CalendarService: ObservableObject {
         return cal.date(from: cal.dateComponents([.year, .month], from: Date())) ?? Date()
     }()
 
-    private let store = EKEventStore()
+    private lazy var store = EKEventStore()
     private var timer: Timer?
 
     private init() {}

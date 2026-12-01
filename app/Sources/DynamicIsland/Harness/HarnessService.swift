@@ -38,7 +38,6 @@ final class HarnessService: ObservableObject {
 
     @Published private(set) var tasks: [HarnessTask] = []
 
-    var hasRunningTask: Bool { tasks.contains { $0.running } }
     /// 运行中的任务已经按最近活跃排好序，第一条就是当前主任务。
     var primaryRunning: HarnessTask? { tasks.first { $0.running } }
 

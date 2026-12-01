@@ -376,3 +376,15 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - IslandWindowController 增加 taskCycleInterval = 6.0，收起态多任务轮播 Timer 从 3.8s 改为 6s（tolerance 0.4 不变），其余轮播逻辑不变
 - 版本 0.5.13 / build 28；README 两处轮播间隔同步为 6 秒
 
+## 0.5.14 代码审查与内存收缩（2026-12-01 晚）
+- 用户 m08358：「现在审一遍代码看有没有bug，然后精简一下，不要影响任何功能，收缩一下运存。」
+- 审查结论：0.5.13 空闲 footprint 35.4 MB（ps RSS 116 MB）主要是启动即创建 EKEventStore/读日历；封面缓存最多 20 张网易云 1000×1000 原图（最坏约 80 MB），LyricsEngine 缓存无上限；WeatherAppReader 把用户实例记成自己的、读完不退出，隐藏 Weather 曾占 282 MB；MediaController clamp 恒等于 elapsed；另有若干死代码
+- CalendarService：store 改 lazy，IslandWindowController.show() 不再在启动时 start，只有点日历 tab / ISLAND_SECTION=calendar 才创建 store 并申请权限；启动不再读日历
+- NeteaseBridge：封面下载用 ImageIO 下采样到最长边 384px，coverLimit=4，LRU 去重、当前封面移队尾；coverRequests 防重复下载
+- LyricsEngine：cacheLimit=30 + cacheOrder LRU；空结果只删当前 key；删除只写不读的 inFlight；缓存命中/空标题时补 loading=false，避免快速切歌停在加载态
+- WeatherAppReader：ownedPid 改 spawnedPid；只把 open -n 新拉起的实例记为自己的；读完 defer releaseSpawnedWeather()，只退出自己拉起且不在前台的实例；用户自己的 Weather 实例不设所有权、不终止；usableInstance 先找有 AXWindow 的实例，spawned 优先
+- MediaController：elapsed = duration > 0 ? min(elapsed,duration) : elapsed，修掉恒等 clamp
+- 删除死代码：ExpandedIslandView.artwork / PlayingBars、TaskBoardView.glowSize、HarnessService.hasRunningTask、Controller 未用的 calendar 属性
+- 验证：干净启动窗口 320×124，X=695，Y=-60；启动日志无 calendar store；ISLAND_SECTION=calendar 时才出现 store 并正常显示 12 月月历（截图 /tmp/audit_calendar.png）；天气板块日志 weather ready place=江夏区，自己拉起的 Weather 读完退出，用户手动打开的 Weather pid 66841 在读取前后都存活（before=after=66841）；连续切 24 首歌封面/歌词正常，footprint 44–45 MB 后趋缓；空闲 footprint 18.4 MB、RSS 73.6 MB（0.5.13 为 35.4 MB / 116 MB），峰值 18.6 MB
+- 版本 0.5.14 / build 29；README 天气所有权、日历首次点击、内存说明同步
+
