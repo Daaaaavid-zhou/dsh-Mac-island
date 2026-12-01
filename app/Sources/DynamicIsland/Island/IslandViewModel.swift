@@ -3,8 +3,10 @@ import SwiftUI
 enum IslandMetrics {
     /// 展开态内容宽度（岛体）。
     static let expandedWidth: CGFloat = 440
-    /// 顶部外扩后窗口比岛体每侧多出的宽度。
-    static let surfaceBleed: CGFloat = 14
+    /// 窗口左右比黑色岛体多出的透明边宽度。
+    static let surfaceBleed: CGFloat = 10
+    /// 窗口顶部留一段透明外延，把系统的圆角遮罩挪到屏幕外；可见内容仍从屏幕顶开始。
+    static let surfaceOverhang: CGFloat = 60
     /// 展开态窗口宽度：岛体 + 左右外扩。
     static let expandedWindowWidth: CGFloat = expandedWidth + surfaceBleed * 2
     /// 展开态内容区高度（不含刘海 inset）。

@@ -25,19 +25,19 @@ enum ScreenGeometry {
     }
 
     /// 收起态面板：贴着屏幕顶部居中，宽度略大于刘海。
-    static func collapsedFrame(screen: NSScreen, extraWidth: CGFloat = 80, height: CGFloat? = nil) -> CGRect {
+    static func collapsedFrame(screen: NSScreen, extraWidth: CGFloat = 80, height: CGFloat? = nil, topOverhang: CGFloat = 0) -> CGRect {
         let h = height ?? barHeight(screen)
         let w = (notchWidth(screen) ?? 0) + extraWidth
-        return CGRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h)
+        return CGRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h + topOverhang)
     }
 
     /// 展开态面板：保持顶部同一基线，向下长高。
-    static func expandedFrame(screen: NSScreen, width: CGFloat, height: CGFloat) -> CGRect {
+    static func expandedFrame(screen: NSScreen, width: CGFloat, height: CGFloat, topOverhang: CGFloat = 0) -> CGRect {
         CGRect(
             x: screen.frame.midX - width / 2,
             y: screen.frame.maxY - height,
             width: width,
-            height: height
+            height: height + topOverhang
         )
     }
 }

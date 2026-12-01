@@ -36,7 +36,8 @@ final class IslandWindowController {
         let screen = ScreenGeometry.targetScreen()
         let frame = ScreenGeometry.collapsedFrame(
             screen: screen,
-            extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2
+            extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
+            topOverhang: IslandMetrics.surfaceOverhang
         )
         panel = IslandPanel(contentRect: frame)
         model.topInset = ScreenGeometry.barHeight(screen)
@@ -56,7 +57,12 @@ final class IslandWindowController {
         // 继续用 CALayer 的 cornerMask 只能圆两个角，做不出内凹的形状。
         container.layer?.backgroundColor = NSColor.clear.cgColor
         container.layer?.masksToBounds = false
-        host.frame = container.bounds
+        host.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: container.bounds.width,
+            height: container.bounds.height - IslandMetrics.surfaceOverhang
+        )
         hostView = host
         container.addSubview(host)
 
@@ -293,7 +299,8 @@ final class IslandWindowController {
         let collapsed = ScreenGeometry.collapsedFrame(
             screen: ScreenGeometry.targetScreen(),
             extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
-            height: collapsedTaskHeight
+            height: collapsedTaskHeight,
+            topOverhang: IslandMetrics.surfaceOverhang
         )
         let settled = abs(panel.frame.width - collapsed.width) < 1
         let show = model.taskActive && !model.expanded && !noticeActive && settled
@@ -373,19 +380,22 @@ final class IslandWindowController {
             return ScreenGeometry.expandedFrame(
                 screen: screen,
                 width: IslandMetrics.expandedWindowWidth,
-                height: model.topInset + Self.noticeHeight
+                height: model.topInset + Self.noticeHeight,
+                topOverhang: IslandMetrics.surfaceOverhang
             )
         }
         return expanded
             ? ScreenGeometry.expandedFrame(
                 screen: screen,
                 width: IslandMetrics.expandedWindowWidth,
-                height: IslandMetrics.expandedHeight + model.topInset
+                height: IslandMetrics.expandedHeight + model.topInset,
+                topOverhang: IslandMetrics.surfaceOverhang
             )
             : ScreenGeometry.collapsedFrame(
                 screen: screen,
                 extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
-                height: collapsedTaskHeight
+                height: collapsedTaskHeight,
+                topOverhang: IslandMetrics.surfaceOverhang
             )
     }
 
@@ -446,12 +456,14 @@ final class IslandWindowController {
             ? ScreenGeometry.expandedFrame(
                 screen: screen,
                 width: IslandMetrics.expandedWindowWidth,
-                height: IslandMetrics.expandedHeight + model.topInset
+                height: IslandMetrics.expandedHeight + model.topInset,
+                topOverhang: IslandMetrics.surfaceOverhang
             )
             : ScreenGeometry.collapsedFrame(
                 screen: screen,
                 extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
-                height: collapsedTaskHeight
+                height: collapsedTaskHeight,
+                topOverhang: IslandMetrics.surfaceOverhang
             )
         panel.setFrame(target, display: true)
     }
