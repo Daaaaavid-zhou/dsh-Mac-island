@@ -88,8 +88,10 @@ struct TaskProgressBar: NSViewRepresentable {
 final class TaskBarLayerView: NSView {
     private let track = CALayer()
     private let fill = CALayer()
-    /// 末端发光点：只在运行中显示，亮度/大小呼吸。
+    /// 末端亮点：方块，只在运行中显示，亮度/大小呼吸。
     private let glow = CALayer()
+    /// 末端白色渐变光：从条形颜色过渡到白光，越靠近末端越亮。
+    private let spill = CAGradientLayer()
     private var progress: Double?
     private var running = false
     private let barHeight: CGFloat = 3
@@ -102,17 +104,25 @@ final class TaskBarLayerView: NSView {
         track.cornerRadius = 1.5
         fill.backgroundColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1).cgColor
         fill.cornerRadius = 1.5
-        let blue = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1)
+        spill.colors = [
+            NSColor(calibratedWhite: 1, alpha: 0).cgColor,
+            NSColor(calibratedWhite: 1, alpha: 0.9).cgColor
+        ]
+        spill.startPoint = CGPoint(x: 0, y: 0.5)
+        spill.endPoint = CGPoint(x: 1, y: 0.5)
+        spill.isHidden = true
+
         glow.bounds = CGRect(x: 0, y: 0, width: 5, height: 5)
-        glow.cornerRadius = 2.5
-        glow.backgroundColor = NSColor(calibratedRed: 0.76, green: 0.88, blue: 1.0, alpha: 1).cgColor
-        glow.shadowColor = blue.cgColor
+        glow.cornerRadius = 0
+        glow.backgroundColor = NSColor(calibratedWhite: 1, alpha: 0.96).cgColor
+        glow.shadowColor = NSColor(calibratedWhite: 1, alpha: 1).cgColor
         glow.shadowOffset = .zero
-        glow.shadowRadius = 4.5
-        glow.shadowOpacity = 0.95
+        glow.shadowRadius = 3.5
+        glow.shadowOpacity = 0.9
         glow.isHidden = true
         layer?.addSublayer(track)
         layer?.addSublayer(fill)
+        layer?.addSublayer(spill)
         layer?.addSublayer(glow)
     }
 
@@ -178,9 +188,13 @@ final class TaskBarLayerView: NSView {
             fill.frame = CGRect(x: 0, y: y, width: 0, height: height)
         }
 
-        // 发光点落在进度条末端，运行中才显示；亮度与大小自己呼吸，不用逐帧重排
-        glow.isHidden = !running || end <= 0
+        // 末端亮点与白光渐变：运行中才显示，位置跟着进度条末端走
+        let showEnd = running && end > 0
+        glow.isHidden = !showEnd
+        spill.isHidden = !showEnd
         glow.position = CGPoint(x: end, y: bounds.height / 2)
+        let spillWidth = min(end, 28)
+        spill.frame = CGRect(x: end - spillWidth, y: y, width: spillWidth, height: height)
         CATransaction.commit()
         startGlowIfNeeded()
     }
@@ -203,5 +217,14 @@ final class TaskBarLayerView: NSView {
         alpha.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         glow.add(scale, forKey: "glowScale")
         glow.add(alpha, forKey: "glowAlpha")
+
+        let spillAlpha = CABasicAnimation(keyPath: "opacity")
+        spillAlpha.fromValue = 0.72
+        spillAlpha.toValue = 1.0
+        spillAlpha.duration = 0.85
+        spillAlpha.autoreverses = true
+        spillAlpha.repeatCount = .infinity
+        spillAlpha.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        spill.add(spillAlpha, forKey: "spillAlpha")
     }
 }

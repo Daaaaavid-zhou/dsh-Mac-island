@@ -227,3 +227,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 改成单行：绿勾 17pt + 任务名 13pt semibold（lineLimit 1、minimumScaleFactor 0.85、layoutPriority 1）+ Spacer + 右侧「任务完成」10pt 白 0.34；左右内边距 20
 - 岛临时长高的高度不变（topInset + 56），文字仍落在刘海以下区域的垂直中心
 
+
+### 亮点改方形 + 白色渐变收尾（0.4.5）
+- 用户要求"亮点方的、末端发白光渐变"：末端标记从 5pt 圆点改成 5x5 方块（cornerRadius 0），纯白 0.96 + 白色 shadow（radius 3.5）当光晕
+- 新增 CAGradientLayer spill：铺在进度条最后 28pt 上，从左到右 white 0 → white 0.9，越靠末端越亮；透明处不遮住原有条形色
+- spill 与方块同拍呼吸（0.85s 往返，opacity 0.72↔1.0 / scale 0.82↔1.18），仍全部走 CALayer，不逐帧重排
+- 注意 CAGradientLayer 的 frame 要按 end 对齐右缘（x = end - spillWidth）；方块中心落在 end 上
+
