@@ -34,6 +34,8 @@ enum IslandSection: String {
 /// 任务完成提示：显示在岛内部，不再另开一个系统窗口。
 struct IslandNotice: Equatable {
     let title: String
+    /// 完成时间，用来在同名会话里挑最近活跃的那一行。
+    let lastActive: Date
 }
 
 final class IslandViewModel: ObservableObject {

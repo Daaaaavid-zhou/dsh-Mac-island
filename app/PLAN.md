@@ -361,3 +361,13 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：screencapture 录 /tmp/seq_close.mov、/tmp/seq_open.mov，AVFoundation 抽帧 /tmp/seqc_*.png、/tmp/seqo_*.png；展开 t≈0.5 标题在场、t≈0.6 图标滑出、t≈0.7 到位，无文字重叠；收起 t≈0.6 图标退、t≈0.7 标题回来。截图 docs/island-picker.png 更新为源列表展开态
 - 版本 0.5.11 / build 26；README 播放源切换说明同步
 
+## 0.5.12 完成提示点击跳到对应会话（2026-12-01 晚）
+- 用户 m07978：「提示任务完成时点击其就可以自动跳转对应会话」
+- DSH 桌面端没有会话级深链：dsh://open 只 focusPrimaryWindow，Web bundle 没有 session 路由；dsh-app:// 只在 app 内部使用，外部拿不到 host token
+- 改用 macOS 辅助功能：HarnessLink.openSession(title:lastActive:) 先 focus()，0.35s 后 selectSession；在 DSH 的 AX 树里找 AXOutline（描述「会话」或含 sessionRow 类），遍历 AXRow，优先 AXDOMClassList 含 sessionRow，排除 projectRow；标题 normalize 去掉「进行中 / 等待中 / 已完成 / 运行中 / 空闲」前缀、「N 个自动化任务」和末尾相对时间，按 exact → 省略号/前缀 → 唯一 contains 匹配，同名多行按相对时间与 lastActive 的差排序，最后 AXUIElementPerformAction(kAXPressAction)
+- 没有辅助功能权限时只聚焦 DSH 主窗口并弹一次系统授权提示；本机已授权，新机器第一次点会弹
+- UI：TaskNoticeView 增加 onTap 与右侧 chevron.right，整条 56pt 提示可点；IslandNotice 增加 lastActive，showNotice(title:lastActive:) 传递；IslandWindowController.openDisplayedTask() 统一处理收起任务条、命中层和点击兜底；任务面板运行中的行也改为 openSession
+- 观察到一次点击可能触发两次 onTap（两条 session jump 日志同一时刻），openSession 对同标题 0.5 秒内去抖，避免重复 AX press；去抖后单次点击只产生一条日志
+- 验证：点收起态任务行 → session jump: title=dsh-Mac-island press=0，DSH 前台；点完成提示（即使提示动画中）→ DSH 窗口标题变成「总设计 — DeepSeek Harness」，左侧总设计高亮；截图 docs/island-toast.png
+- 版本 0.5.12 / build 27；README 完成提示、任务面板、任务条和辅助功能权限段同步
+

@@ -69,7 +69,9 @@ struct TaskBoardView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            if task.running { HarnessLink.focus() }
+            if task.running {
+                HarnessLink.openSession(title: task.title, lastActive: task.lastActive)
+            }
         }
     }
 }

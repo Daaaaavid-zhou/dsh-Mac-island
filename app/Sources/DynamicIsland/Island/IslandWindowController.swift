@@ -79,11 +79,11 @@ final class IslandWindowController {
             height: 3
         )
         taskBar.autoresizingMask = [.minXMargin, .maxXMargin]
-        taskBar.onClick = { HarnessLink.focus() }
+        taskBar.onClick = { [weak self] in self?.openDisplayedTask() }
         container.addSubview(taskBar, positioned: .above, relativeTo: host)
 
         taskHit.isHidden = true
-        taskHit.onTap = { HarnessLink.focus() }
+        taskHit.onTap = { [weak self] in self?.openDisplayedTask() }
         container.addSubview(taskHit, positioned: .above, relativeTo: host)
 
         container.onEnter = { [weak self] count in
@@ -117,9 +117,9 @@ final class IslandWindowController {
         // 只要落点还在收起态任务行，就把这次点击算作「打开 DSH」。
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
             guard let self else { return event }
-            guard self.model.taskActive, !self.model.expanded else { return event }
+            guard self.model.taskActive, !self.model.expanded, !self.noticeActive else { return event }
             guard let row = self.taskRowScreenRect, row.contains(NSEvent.mouseLocation) else { return event }
-            HarnessLink.focus()
+            self.openDisplayedTask()
             return nil
         }
     }
@@ -136,7 +136,7 @@ final class IslandWindowController {
 
         // 任何会话从「运行中」变成「空闲」，就在岛里显示一条完成提示
         HarnessService.shared.onTaskFinished = { task in
-            IslandWindowController.shared?.showNotice(title: task.title)
+            IslandWindowController.shared?.showNotice(title: task.title, lastActive: task.lastActive)
         }
         // 有任务在跑时收起态向下长出任务条，任务结束后自动收回
         harnessSub = HarnessService.shared.$tasks
@@ -189,9 +189,11 @@ final class IslandWindowController {
 
         // 调试：ISLAND_TOAST_TEST=1 显示一条假的完成提示，便于截图验证
         if ProcessInfo.processInfo.environment["ISLAND_TOAST_TEST"] == "1" {
+            let toastTitle = ProcessInfo.processInfo.environment["ISLAND_TOAST_TITLE"]
+                ?? "把播放源选择器接入 DSH 任务面板"
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                 MainActor.assumeIsolated {
-                    IslandWindowController.shared?.showNotice(title: "把播放源选择器接入 DSH 任务面板")
+                    IslandWindowController.shared?.showNotice(title: toastTitle)
                 }
             }
         }
@@ -345,7 +347,8 @@ final class IslandWindowController {
                 height: taskHit.frame.height
             )
         }
-        if !model.taskActive { taskRowScreenRect = nil }
+        // 任务条不可见时（展开、提示、动画中）清掉命中矩形，别让它抢走提示条的点击。
+        if !show { taskRowScreenRect = nil }
     }
 
     /// 多任务时启动收起态轮播；单任务、展开态、提示条期间都停掉。
@@ -395,10 +398,19 @@ final class IslandWindowController {
 
     // MARK: - 任务完成提示（画在岛里）
 
+    /// 收起态/任务条上点的那条会话：跳到 DSH 里对应的会话。
+    private func openDisplayedTask() {
+        guard let task = model.displayedTask ?? HarnessService.shared.primaryRunning else {
+            HarnessLink.focus()
+            return
+        }
+        HarnessLink.openSession(title: task.title, lastActive: task.lastActive)
+    }
+
     /// 收起态收到提示：岛先长成「展开宽 + 提示条高」的临时尺寸，4.6 秒后收回去。
     /// 已经展开时就保持展开尺寸，提示条压在内容上方，看完自动消失。
-    func showNotice(title: String) {
-        model.notice = IslandNotice(title: title)
+    func showNotice(title: String, lastActive: Date = Date()) {
+        model.notice = IslandNotice(title: title, lastActive: lastActive)
         expandWork?.cancel()
         expandWork = nil
         collapseWork?.cancel()

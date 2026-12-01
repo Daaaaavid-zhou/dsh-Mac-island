@@ -81,7 +81,7 @@ struct IslandRootView: View {
 
                 if let task = collapsedTask {
                     CollapsedTaskView(task: task, extraCount: collapsedExtraCount, topInset: model.topInset) {
-                        HarnessLink.focus()
+                        HarnessLink.openSession(title: task.title, lastActive: task.lastActive)
                     }
                     .id(task.id)
                     .padding(.horizontal, IslandMetrics.surfaceBleed)
@@ -91,10 +91,14 @@ struct IslandRootView: View {
 
                 // 任务完成提示：直接画在岛里；展开时先淡出内容，收起时把岛往下撑高一点
                 if let notice = model.notice {
-                    TaskNoticeView(title: notice.title)
-                        .position(x: geo.size.width / 2, y: noticeCenterY)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
+                    TaskNoticeView(title: notice.title) {
+                        HarnessLink.openSession(title: notice.title, lastActive: notice.lastActive)
+                    }
+                    .frame(width: geo.size.width, height: 56)
+                    .contentShape(Rectangle())
+                    .position(x: geo.size.width / 2, y: noticeCenterY)
+                    .transition(.opacity)
+                    .zIndex(10)
                 }
 
                 if model.dropActive {
