@@ -6,15 +6,17 @@ struct HarnessTask: Identifiable, Equatable {
     let title: String
     let running: Bool
     let completed: Int
+    let inProgress: Int
     let total: Int
     let step: Int
     let lastActive: Date
 
-    /// 只返回有真实 todo 总数时的完成比例；没有 todo 时返回 nil，界面留空轨，
-    /// 不画假的百分比、也不做来回扫的动画。0/6 如实显示为空槽。
+    /// 只返回有真实 todo 总数时的比例：完成项算 1，正在做的一项算 0.5。
+    /// 没有 todo 时返回 nil，界面留空轨，不画假的百分比、也不做来回扫的动画。
     var progress: Double? {
         guard total > 0 else { return nil }
-        return min(1, Double(completed) / Double(total))
+        let weighted = Double(completed) + Double(inProgress) * 0.5
+        return min(1, weighted / Double(total))
     }
 
     var detail: String {
@@ -184,11 +186,16 @@ private enum HarnessScanner {
         let step = (openStep?["step"] as? NSNumber)?.intValue ?? 0
 
         var completed = 0
+        var inProgress = 0
         var total = 0
         if let todos = value("todos") as? [[String: Any]] {
             total = todos.count
-            completed = todos.reduce(into: 0) { count, todo in
-                if (todo["status"] as? String) == "completed" { count += 1 }
+            for todo in todos {
+                switch todo["status"] as? String {
+                case "completed": completed += 1
+                case "in_progress": inProgress += 1
+                default: break
+                }
             }
         }
 
@@ -201,6 +208,7 @@ private enum HarnessScanner {
             title: title,
             running: running,
             completed: completed,
+            inProgress: inProgress,
             total: total,
             step: step,
             lastActive: lastActive

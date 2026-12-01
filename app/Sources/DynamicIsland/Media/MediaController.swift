@@ -115,7 +115,8 @@ final class MediaController: ObservableObject {
     }
 
     private func applyPriority() {
-        let state = netease.connected ? latestNetease : nil
+        // 连接短暂抖动时仍保留上一首，NeteaseBridge 会在 5 秒后清空状态。
+        let state = latestNetease
         let activity = latestActivity
 
         if let preferredID {
@@ -215,7 +216,7 @@ final class MediaController: ObservableObject {
 
         // 注意：@Published 在 willSet 阶段发通知，sink 里读 netease.state 拿到的还是旧值，
         // 所以这里必须用订阅缓存下来的 latestNetease。
-        if netease.connected, let latest = latestNetease, latest.hasTrack {
+        if let latest = latestNetease, latest.hasTrack {
             seen.insert("netease")
             list.append(PlaybackSource(
                 id: "netease",

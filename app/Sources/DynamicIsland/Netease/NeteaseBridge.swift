@@ -40,17 +40,35 @@ final class NeteaseBridge: ObservableObject {
     private var connecting = false
     private var ticks = 0
     private var failures = 0
+    private var emptyTicks = 0
+    private var pendingClick: (selector: String, at: Date)?
+    private var stateClearWork: DispatchWorkItem?
+    private var connectTimeoutWork: DispatchWorkItem?
+    private var connectionID = 0
 
     private init() {
         client.onOpen = { [weak self] in
             guard let self else { return }
             self.connected = true
+            self.connecting = false
             self.failures = 0
+            self.emptyTicks = 0
+            self.connectTimeoutWork?.cancel()
+            self.connectTimeoutWork = nil
+            self.stateClearWork?.cancel()
+            self.stateClearWork = nil
+            if let pending = self.pendingClick {
+                self.pendingClick = nil
+                if Date().timeIntervalSince(pending.at) < 4 {
+                    self.evaluateClick(pending.selector, allowRetry: false)
+                }
+            }
         }
         client.onClose = { [weak self] in
             guard let self else { return }
             self.connected = false
-            self.state = NeteaseState()
+            self.connecting = false
+            self.scheduleStateClear()
         }
     }
 
@@ -78,20 +96,49 @@ final class NeteaseBridge: ObservableObject {
     private func tryConnect() {
         guard !connecting else { return }
         connecting = true
+        connectTimeoutWork?.cancel()
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, self.connecting else { return }
+            self.connecting = false
+            self.client.close()
+            self.scheduleStateClear()
+        }
+        connectTimeoutWork = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: timeout)
         Self.pagePath { [weak self] path in
             Task { @MainActor in
                 guard let self else { return }
-                self.connecting = false
-                guard let path else { return }
+                guard self.connecting else { return }
+                guard let path else {
+                    self.connecting = false
+                    self.connectTimeoutWork?.cancel()
+                    self.connectTimeoutWork = nil
+                    return
+                }
                 self.appRunning = true
+                self.connectionID += 1
                 self.client.open(path: path)
             }
         }
     }
 
+    private func scheduleStateClear() {
+        stateClearWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.connected else { return }
+            self.state = NeteaseState()
+            self.emptyTicks = 0
+            self.cover = nil
+            self.coverKey = ""
+        }
+        stateClearWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+    }
+
     private func fetchState() {
+        let generation = connectionID
         client.evaluate(Self.snapshotJS) { [weak self] value in
-            guard let self else { return }
+            guard let self, self.connectionID == generation else { return }
             guard let json = value as? String,
                   let data = json.data(using: .utf8),
                   let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -100,12 +147,20 @@ final class NeteaseBridge: ObservableObject {
                     self.failures = 0
                     self.connected = false
                     self.client.close()
+                    self.scheduleStateClear()
                 }
                 return
             }
             self.failures = 0
             var next = NeteaseState()
             next.title = (dict["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            // 网易云切页/刷新时会短暂读不到标题；保留上一首两秒，避免岛闪一下就空。
+            if next.title.isEmpty, self.state.hasTrack {
+                self.emptyTicks += 1
+                if self.emptyTicks < 3 { return }
+            } else {
+                self.emptyTicks = 0
+            }
             next.artist = Self.cleanArtist(dict["artist"] as? String ?? "")
             next.playing = dict["playing"] as? Bool ?? false
             next.elapsed = dict["el"] as? Double ?? 0
@@ -217,11 +272,27 @@ final class NeteaseBridge: ObservableObject {
         }
     }
 
-    private func evaluateClick(_ selector: String) {
+    private func evaluateClick(_ selector: String, allowRetry: Bool = true) {
+        guard connected else {
+            pendingClick = (selector, Date())
+            tryConnect()
+            return
+        }
         let js = "(()=>{const e=document.querySelector('\(selector)');if(e){e.click();return 'ok';}return 'missing';})()"
-        client.evaluate(js) { [weak self] _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                self?.fetchState()
+        client.evaluate(js) { [weak self] value in
+            guard let self else { return }
+            if (value as? String) == "ok" {
+                self.pendingClick = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    self.fetchState()
+                }
+            } else if allowRetry {
+                // DOM 刚切页时按钮可能还没挂上，半秒后补一次。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                    self?.evaluateClick(selector, allowRetry: false)
+                }
+            } else {
+                self.failures += 1
             }
         }
     }

@@ -16,34 +16,41 @@ final class CDPClient {
     var onClose: (() -> Void)?
 
     func open(host: String = "127.0.0.1", port: UInt16 = 9222, path: String) {
-        close()
-        let c = NWConnection(host: .init(host), port: .init(rawValue: port)!, using: .tcp)
-        conn = c
-        c.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            switch state {
-            case .ready:
-                self.sendHandshake(path: path)
-            case .failed, .cancelled:
-                self.dropConnection()
-            default:
-                break
+        queue.async {
+            self.closeInternal()
+            let c = NWConnection(host: .init(host), port: .init(rawValue: port)!, using: .tcp)
+            self.conn = c
+            c.stateUpdateHandler = { [weak self] state in
+                guard let self, c === self.conn else { return }
+                switch state {
+                case .ready:
+                    self.sendHandshake(path: path)
+                case .failed, .cancelled:
+                    self.dropConnection()
+                default:
+                    break
+                }
             }
+            c.start(queue: self.queue)
+            self.readMore(c)
         }
-        c.start(queue: queue)
-        readMore(c)
     }
 
     func close() {
-        queue.async {
-            self.alive = false
-            self.handshaken = false
-            self.conn?.cancel()
-            self.conn = nil
-            self.buffer.removeAll()
-            let waiters = self.pending
-            self.pending.removeAll()
-            for (_, cb) in waiters { cb(nil) }
+        queue.async { self.closeInternal() }
+    }
+
+    /// 只在 queue 上调用：取消旧连接并把等待中的回调安全地送回主线程。
+    private func closeInternal() {
+        alive = false
+        handshaken = false
+        conn?.cancel()
+        conn = nil
+        buffer.removeAll()
+        let waiters = pending
+        pending.removeAll()
+        for (_, cb) in waiters {
+            DispatchQueue.main.async { cb(nil) }
         }
     }
 
@@ -88,7 +95,7 @@ final class CDPClient {
 
     private func readMore(_ c: NWConnection) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [weak self] data, _, complete, error in
-            guard let self else { return }
+            guard let self, c === self.conn else { return }
             if error != nil { self.dropConnection(); return }
             if let data, !data.isEmpty {
                 self.queue.async { self.ingest(data) }

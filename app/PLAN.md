@@ -450,3 +450,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 进度：HarnessTask.progress 只在 total>0 时返回 completed/total（0/6 也如实为 0）；TaskBarLayerView / CollapsedTaskBarView 删除左右扫动画，没有 todo 或总数未知时只画空轨，不再用 32% 假进度
 - 验证：/tmp/new_calendar.png、/tmp/new_weather.png、/tmp/new_tasks.png、/tmp/new_collapsed.png；节气/节日单元测试覆盖 2026-01-01、02-16/17、04-05、06-05、12-07/22
 - 版本 0.5.22 / build 37
+
+## 0.5.23 进度条可见性与网易云重连（2026-12-01 深夜）
+- 用户 m10886：任务进度条还是没显示；网易云播放偶现 bug；发布并确保市场可搜到
+- 进度：HarnessTask 增加 inProgress，progress 改为（completed + inProgress × 0.5）/ total；进行中的一项按半项计入，0/6 不再是一条完全空的轨；仍不做左右扫动画，没有 todo 才留空轨
+- 网易云：CDPClient.open 改为在串行队列里先关旧连接再建新连接，旧连接回调按 conn 身份丢弃；NeteaseBridge 连接期保持 connecting=true + 4s 超时，断开后保留曲目 5s，连续两帧空标题不立刻清空，播放控制断开时暂存并在重连后补发，DOM 未就绪时半秒重试一次
+- 验证：构建通过并安装；当前 6 个 todo、1 个 in_progress，按新权重计算约 8%；屏幕处于锁定状态，尚未完成视觉确认
+- 版本 0.5.23 / build 38
