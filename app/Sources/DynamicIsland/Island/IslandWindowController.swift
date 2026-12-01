@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import QuartzCore
 
@@ -10,6 +11,7 @@ final class IslandWindowController {
     private let lyrics = LyricsEngine.shared
 
     private let container = DropContainerView(frame: .zero)
+    private let taskBar = CollapsedTaskBarView(frame: .zero)
     private let calendar = CalendarService.shared
     private var hoverTimer: Timer?
     private var pinned = Demo.enabled
@@ -21,6 +23,7 @@ final class IslandWindowController {
     /// 任务完成提示：直接在岛里显示，窗口临时变高一点，不再另开系统窗口。
     private var noticeWork: DispatchWorkItem?
     private var noticeActive = false
+    private var harnessSub: AnyCancellable?
     /// 提示条高度（不含刘海那一段）。
     static let noticeHeight: CGFloat = 56
 
@@ -34,7 +37,7 @@ final class IslandWindowController {
         model.topInset = ScreenGeometry.barHeight(screen)
         model.notchWidth = ScreenGeometry.notchWidth(screen) ?? 0
 
-        let root = IslandRootView(media: media, lyrics: lyrics, model: model, onAirdrop: {
+        let root = IslandRootView(media: media, lyrics: lyrics, model: model, harness: HarnessService.shared, onAirdrop: {
             Task { @MainActor in self.pickFilesAndAirDrop() }
         })
         let host = NSHostingView(rootView: root)
@@ -52,6 +55,11 @@ final class IslandWindowController {
         container.layer?.masksToBounds = true
         host.frame = container.bounds
         container.addSubview(host)
+
+        // 进度条用 AppKit 子视图叠在 SwiftUI 宿主之上：收起态底部区域由它自己画，不参与 SwiftUI 布局
+        taskBar.frame = NSRect(x: 0, y: 0, width: container.bounds.width, height: 8)
+        taskBar.autoresizingMask = [.width]
+        container.addSubview(taskBar, positioned: .above, relativeTo: host)
 
         container.onEnter = { [weak self] count in
             guard let self else { return }
@@ -90,6 +98,14 @@ final class IslandWindowController {
         HarnessService.shared.onTaskFinished = { task in
             IslandWindowController.shared?.showNotice(title: task.title)
         }
+        // 有任务在跑时收起态向下长出任务条，任务结束后自动收回
+        harnessSub = HarnessService.shared.$tasks
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] tasks in
+                MainActor.assumeIsolated {
+                    self?.applyTaskActivity(tasks.contains { $0.running })
+                }
+            }
         HarnessService.shared.start()
 
         panel.orderFrontRegardless()
@@ -207,10 +223,31 @@ final class IslandWindowController {
         }
     }
 
+    private func applyTaskActivity(_ active: Bool) {
+        let changed = model.taskActive != active
+        model.taskActive = active
+        syncTaskBar()
+        guard changed else { return }
+        DebugLog.line("task bar active=\(active)")
+        // 展开态和提示条态有自己的尺寸，等回到收起态再按新状态重算
+        guard !model.expanded, !noticeActive else { return }
+        animateFrame(expanded: false, notice: false)
+    }
+
+    /// 任务条只在「收起态 + 有任务 + 没有完成提示」时露出来。
+    private func syncTaskBar() {
+        let show = model.taskActive && !model.expanded && !noticeActive
+        taskBar.isHidden = !show
+        if show, let task = HarnessService.shared.primaryRunning {
+            taskBar.update(progress: task.progress, running: true)
+        }
+    }
+
     private func setExpanded(_ expanded: Bool) {
         guard model.expanded != expanded else { return }
         DebugLog.line("setExpanded \(expanded) section=\(model.section.rawValue)")
         model.expanded = expanded
+        syncTaskBar()
         media.setActive(expanded)
         // 收起时把播放源选择器也收掉，下次展开还是干净的单曲视图
         if !expanded { model.sourcePickerOpen = false }
@@ -230,7 +267,9 @@ final class IslandWindowController {
         collapseWork = nil
         if !noticeActive {
             noticeActive = true
-            animateFrame(expanded: false, notice: true)
+            syncTaskBar()
+            // 已经展开时保持展开尺寸，只把提示压在内容上方；收起时才临时借用展开宽度
+            animateFrame(expanded: model.expanded, notice: !model.expanded)
         }
         noticeWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -244,6 +283,7 @@ final class IslandWindowController {
         guard noticeActive else { return }
         noticeActive = false
         model.notice = nil
+        syncTaskBar()
         animateFrame(expanded: model.expanded, notice: false)
     }
 
@@ -265,7 +305,8 @@ final class IslandWindowController {
             )
             : ScreenGeometry.collapsedFrame(
                 screen: screen,
-                extraWidth: IslandMetrics.collapsedExtraWidth
+                extraWidth: IslandMetrics.collapsedExtraWidth,
+                height: model.taskActive ? IslandMetrics.collapsedTaskHeight : nil
             )
     }
 
@@ -328,7 +369,8 @@ final class IslandWindowController {
             )
             : ScreenGeometry.collapsedFrame(
                 screen: screen,
-                extraWidth: IslandMetrics.collapsedExtraWidth
+                extraWidth: IslandMetrics.collapsedExtraWidth,
+                height: model.taskActive ? IslandMetrics.collapsedTaskHeight : nil
             )
         panel.setFrame(target, display: true)
     }

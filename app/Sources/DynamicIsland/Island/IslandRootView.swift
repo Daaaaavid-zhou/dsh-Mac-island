@@ -4,6 +4,7 @@ struct IslandRootView: View {
     @ObservedObject var media: MediaController
     @ObservedObject var lyrics: LyricsEngine
     @ObservedObject var model: IslandViewModel
+    @ObservedObject var harness: HarnessService
     /// 导航里点隔空投送时执行（由窗口控制器接管，避免视图里塞 AppKit 逻辑）。
     var onAirdrop: () -> Void = {}
 
@@ -17,6 +18,12 @@ struct IslandRootView: View {
     private var heroOpacity: Double {
         if model.notice != nil { return 0 }
         return model.expanded && model.section != .media ? 0 : 1
+    }
+
+    /// 收起态且 DSH 有任务在跑时，底部多出来的一行任务名与进度条。
+    private var collapsedTask: HarnessTask? {
+        guard !model.expanded, model.notice == nil, model.taskActive else { return nil }
+        return harness.primaryRunning
     }
 
     var body: some View {
@@ -55,6 +62,12 @@ struct IslandRootView: View {
                     .animation(.easeOut(duration: 0.2), value: media.nowPlaying.hasTrack)
                 }
 
+                if let task = collapsedTask {
+                    CollapsedTaskView(task: task, topInset: model.topInset)
+                        .transition(.opacity)
+                        .zIndex(5)
+                }
+
                 // 任务完成提示：直接画在岛里，展开时压在内容上方，收起时把岛往下撑高一点
                 if let notice = model.notice {
                     TaskNoticeView(title: notice.title)
@@ -82,6 +95,7 @@ struct IslandRootView: View {
         .animation(.easeOut(duration: 0.2), value: model.expanded)
         .animation(.easeOut(duration: 0.16), value: model.dropActive)
         .animation(.easeOut(duration: 0.18), value: model.notice)
+        .animation(.easeOut(duration: 0.2), value: model.taskActive)
         .contextMenu {
             Button("退出灵动岛") { NSApp.terminate(nil) }
         }

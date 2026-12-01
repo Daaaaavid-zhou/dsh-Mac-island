@@ -69,15 +69,17 @@ final class LyricsEngine: ObservableObject {
         loading = true
         inFlight = true
 
-        NetEaseClient.search("\(title) \(artist)") { [weak self] songs in
+        searchMatch(title: title, artist: artist) { [weak self] match in
             guard let self else { return }
-            guard let match = NetEaseClient.bestMatch(title: title, artist: artist, in: songs) else {
+            guard let match else {
+                DebugLog.line("lyrics no match title=\(title) artist=\(artist)")
                 Task { @MainActor in self.finish(key: key, lines: []) }
                 return
             }
             NetEaseClient.fetchLyric(id: match.id) { raw in
                 let parsed = raw.map { LRCParser.parse($0) } ?? []
                 let usable = LRCParser.isPlaceholder(parsed) ? [] : parsed
+                DebugLog.line("lyrics lyric id=\(match.id) raw=\(raw?.count ?? 0) usable=\(usable.count)")
                 Task { @MainActor in
                     self.matchedTitle = match.name
                     self.finish(key: key, lines: usable)
@@ -86,8 +88,48 @@ final class LyricsEngine: ObservableObject {
         }
     }
 
+    private func searchMatch(title: String, artist: String, completion: @escaping (NetEaseSong?) -> Void) {
+        var queries: [String] = []
+        queries.append(artist.isEmpty ? title : "\(title) \(artist)")
+
+        let primary = artist.components(separatedBy: CharacterSet(charactersIn: "/、,&;；，"))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty }
+        if let primary, primary != artist {
+            queries.append("\(title) \(primary)")
+        }
+        if !artist.isEmpty {
+            queries.append(title)
+        }
+
+        var seen = Set<String>()
+        let unique = queries.filter { !$0.isEmpty && seen.insert($0).inserted }
+        func attempt(_ index: Int) {
+            guard index < unique.count else {
+                completion(nil)
+                return
+            }
+            let query = unique[index]
+            DebugLog.line("lyrics search q=\(query)")
+            NetEaseClient.search(query) { songs in
+                DebugLog.line("lyrics search q=\(query) songs=\(songs.count)")
+                if let match = NetEaseClient.bestMatch(title: title, artist: artist, in: songs) {
+                    DebugLog.line("lyrics match id=\(match.id) name=\(match.name) artist=\(match.artist)")
+                    completion(match)
+                    return
+                }
+                attempt(index + 1)
+            }
+        }
+        attempt(0)
+    }
+
     private func finish(key: String, lines newLines: [LyricLine]) {
-        cache[key] = newLines
+        if newLines.isEmpty {
+            cache.removeValue(forKey: key)
+        } else {
+            cache[key] = newLines
+        }
         guard key == currentKey else { return }
         lines = newLines
         unavailable = newLines.isEmpty

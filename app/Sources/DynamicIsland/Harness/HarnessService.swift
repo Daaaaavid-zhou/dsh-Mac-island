@@ -38,6 +38,10 @@ final class HarnessService: ObservableObject {
 
     @Published private(set) var tasks: [HarnessTask] = []
 
+    var hasRunningTask: Bool { tasks.contains { $0.running } }
+    /// 运行中的任务已经按最近活跃排好序，第一条就是当前主任务。
+    var primaryRunning: HarnessTask? { tasks.first { $0.running } }
+
     /// 某个任务从「运行中」变成「空闲」时回调（每条任务 30 秒内最多报一次）。
     var onTaskFinished: ((HarnessTask) -> Void)?
 

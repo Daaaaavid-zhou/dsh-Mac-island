@@ -7,6 +7,8 @@ enum IslandMetrics {
     static let expandedHeight: CGFloat = 156
     /// 收起态在刘海两侧多出来的总宽度（左边封面，右边音波）。
     static let collapsedExtraWidth: CGFloat = 92
+    /// 收起态底部有任务进度条时的高度（刘海 38 + 任务名一行 + 进度条）。
+    static let collapsedTaskHeight: CGFloat = 64
     /// 圆角：上沿贴屏幕顶不圆，只圆下面两个角。
     static let collapsedCorner: CGFloat = 19
     static let expandedCorner: CGFloat = 24
@@ -39,4 +41,6 @@ final class IslandViewModel: ObservableObject {
     @Published var sourcePickerOpen = false
     /// 有值的时候岛里显示一条任务完成提示，窗口会临时变高一点。
     @Published var notice: IslandNotice?
+    /// DSH 有任务在跑时，收起态的岛向下多长一截，显示任务名与进度。
+    @Published var taskActive = false
 }

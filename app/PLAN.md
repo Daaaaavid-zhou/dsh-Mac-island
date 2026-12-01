@@ -301,3 +301,18 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 用户：审查里提到的 sparkles 永久禁用按钮「这个删掉」
 - IslandNavBar.swift 删除 `NavIconButton(icon: "sparkles", help: "AI 查看（即将上线）", enabled: false)`，右耳只剩隔空投送 + DSH 任务两个按钮，居中排布；顶部注释与 README 导航说明同步
 - 影响面：导航右组少一个图标，耳宽 116pt 内 2×28+5=61pt，两侧留白更宽，不再有「点了没反应」的死按钮
+
+## 0.5.6 网易云「有歌无歌词」（2026-12-01 下午）
+- 现象：网易云在播、岛上有歌，右栏偶尔没有歌词；点名歌曲「酒歌」RANZER叶润泽 / GAI周延
+- 根因：`/api/search/get` 用「标题 + 完整歌手」搜不到这首歌（limit 6/20/30/50 都没有），`bestMatch` 又是标题一致即 10 分、歌手只加分，无正确条目时就拿同名其他歌或直接无歌词；此外空结果写进了 cache，一次失败会一直无歌词
+- 修法：`NetEaseClient.search` 改用 `/api/cloudsearch/pc`（limit 50，解析 `result.songs` 的 `id`/`name`/`ar`/`dt`），失败或空结果回退旧 `search/get`；`bestMatch` 在歌手非空时要求艺人匹配（拆分 `/、,&;；，`，normalize 后双向 contains），标题完全一致优先、包含次之；`LyricsEngine` 依次尝试「标题 + 完整歌手」→「标题 + 第一位歌手」→「标题」，命中即停；空结果不再写 cache；`ISLAND_DEBUG=1` 时输出搜索查询、命中 id、歌词长度
+- 实测：`酒歌` 完整查询返回 50 条仍无正确条目，自动回退「酒歌 RANZER叶润泽」命中 id=2726937067（86 行可用歌词）；`天地` 直接命中 id=3399428902（73 行）；截图 /tmp/lyrics_fix_jiuge2.png、/tmp/lyrics_fix_1.png
+
+### 收起态任务条
+- 用户要求「如果 AI 现在有任务在跑，就向下拓展收起态，左侧写任务名，把光线进度条设置在最下方」
+- 收起态高度 64pt：ScreenGeometry.collapsedFrame 增加可选 height；IslandViewModel.collapsedTaskHeight=64、taskActive；HarnessService 暴露 hasRunningTask / primaryRunning；IslandWindowController 订阅 $tasks，applyTaskActivity 决定窗口高度；IslandRootView 在 hero 之后插入 CollapsedTaskView（蓝点 + 任务名 + 右侧「运行中」）
+- 底部进度条用 AppKit 的 CollapsedTaskBarView（CALayer track/fill + 白色渐变 + 3×3 方块亮点）叠在 host 之上。踩坑：SwiftUI 内容在收起态窗口底部 8pt 完全不渲染 —— NSViewRepresentable、纯 SwiftUI GeometryReader、红色 Rectangle、底部 overlay 三色带全部无效，但给整个 CollapsedTaskView 加红底却能铺满；最后改用 AppKit 子视图立即显示
+- 展开态、完成提示期间隐藏任务条；任务结束窗口缩回收起高度
+- 验证：窗口从 300×38 变 300×64（/tmp/wininfo），标题行与底部蓝条 + 末端白光可见（/tmp/taskbar_real1.png）；展开态截图 /tmp/lyrics_fix_jiuge2.png 底部无任务条
+
+
