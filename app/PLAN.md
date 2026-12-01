@@ -455,5 +455,5 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 用户 m10886：任务进度条还是没显示；网易云播放偶现 bug；发布并确保市场可搜到
 - 进度：HarnessTask 增加 inProgress，progress 改为（completed + inProgress × 0.5）/ total；进行中的一项按半项计入，0/6 不再是一条完全空的轨；仍不做左右扫动画，没有 todo 才留空轨
 - 网易云：CDPClient.open 改为在串行队列里先关旧连接再建新连接，旧连接回调按 conn 身份丢弃；NeteaseBridge 连接期保持 connecting=true + 4s 超时，断开后保留曲目 5s，连续两帧空标题不立刻清空，播放控制断开时暂存并在重连后补发，DOM 未就绪时半秒重试一次
-- 验证：构建通过并安装；当前 6 个 todo、1 个 in_progress，按新权重计算约 8%；屏幕处于锁定状态，尚未完成视觉确认
+- 验证：构建通过并安装；用 HarnessService 独立探针读取真实缓存，输出 running=true 0/6 inProgress=1 progress=0.0833，确认扫描与权重计算正确；屏幕锁定，未做视觉确认
 - 版本 0.5.23 / build 38
