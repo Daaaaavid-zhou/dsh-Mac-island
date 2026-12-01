@@ -278,18 +278,21 @@ final class NeteaseBridge: ObservableObject {
             tryConnect()
             return
         }
+        let generation = connectionID
         let js = "(()=>{const e=document.querySelector('\(selector)');if(e){e.click();return 'ok';}return 'missing';})()"
         client.evaluate(js) { [weak self] value in
-            guard let self else { return }
+            guard let self, self.connectionID == generation else { return }
             if (value as? String) == "ok" {
                 self.pendingClick = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                    guard let self, self.connectionID == generation else { return }
                     self.fetchState()
                 }
             } else if allowRetry {
                 // DOM 刚切页时按钮可能还没挂上，半秒后补一次。
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    self?.evaluateClick(selector, allowRetry: false)
+                    guard let self, self.connectionID == generation else { return }
+                    self.evaluateClick(selector, allowRetry: false)
                 }
             } else {
                 self.failures += 1
