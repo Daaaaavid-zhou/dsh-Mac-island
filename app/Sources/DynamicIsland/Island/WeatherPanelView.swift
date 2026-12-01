@@ -191,7 +191,7 @@ struct WeatherDetailView: View {
                 Image(systemName: "tshirt.fill")
                     .font(.system(size: 9.5))
                     .foregroundStyle(.white.opacity(0.4))
-                Text("今天穿 " + WeatherAdvisor.clothing(
+                Text("今天宜穿 " + WeatherAdvisor.clothing(
                     high: today.high,
                     low: today.low,
                     condition: today.condition,
