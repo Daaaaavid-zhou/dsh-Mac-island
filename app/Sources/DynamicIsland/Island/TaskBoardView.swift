@@ -40,6 +40,17 @@ struct TaskBoardView: View {
                 }
             }
 
+            if harness.tasks.contains(where: { $0.running }) {
+                HStack(spacing: 5) {
+                    Image(systemName: "lock.shield")
+                        .font(.system(size: 8.5, weight: .regular))
+                    Text("需要批准时请到 DSH 窗口操作")
+                        .font(.system(size: 9))
+                }
+                .foregroundStyle(.white.opacity(0.28))
+                .padding(.top, 1)
+            }
+
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -110,6 +121,8 @@ final class TaskBarLayerView: NSView {
         ]
         spill.startPoint = CGPoint(x: 0, y: 0.5)
         spill.endPoint = CGPoint(x: 1, y: 0.5)
+        spill.cornerRadius = 1.5
+        spill.masksToBounds = true
         spill.isHidden = true
 
         glow.bounds = CGRect(x: 0, y: 0, width: barHeight, height: barHeight)

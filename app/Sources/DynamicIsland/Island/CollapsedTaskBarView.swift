@@ -23,6 +23,9 @@ final class CollapsedTaskBarView: NSView {
         spill.colors = [NSColor.white.withAlphaComponent(0).cgColor, NSColor.white.withAlphaComponent(0.9).cgColor]
         spill.startPoint = CGPoint(x: 0, y: 0.5)
         spill.endPoint = CGPoint(x: 1, y: 0.5)
+        // 渐变本身是矩形，裁成小胶囊，避免条尾露出直角。
+        spill.cornerRadius = 1.5
+        spill.masksToBounds = true
         glow.backgroundColor = NSColor.white.withAlphaComponent(0.96).cgColor
         glow.shadowColor = NSColor.white.cgColor
         glow.shadowOpacity = 0.6

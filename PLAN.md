@@ -315,4 +315,12 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 展开态、完成提示期间隐藏任务条；任务结束窗口缩回收起高度
 - 验证：窗口从 300×38 变 300×64（/tmp/wininfo），标题行与底部蓝条 + 末端白光可见（/tmp/taskbar_real1.png）；展开态截图 /tmp/lyrics_fix_jiuge2.png 底部无任务条
 
+## 0.5.7 收起态多任务、圆角端点、批准限制（2026-12-01 傍晚）
+- A 圆角端点：CollapsedTaskBarView 的 spill 渐变加 cornerRadius 1.5 + masksToBounds；TaskBarLayerView（展开面板）的 spill 同样处理。track/fill 原本就是胶囊；末尾 3×3 白色方块按 0.4.7 的决定保持方形
+- B 多任务折叠虚影：IslandMetrics.collapsedTaskStackHeight=72，IslandViewModel.taskExtraCount；CollapsedTaskView 增加 extraCount，ZStack 里在主任务卡后面叠最多两层 RoundedRectangle（白 0.022/0.034 填充 + 白 0.045 描边，offset y 3/6，trailing 25/32），右侧显示「还有 N 个」；窗口高度按 extraCount 在 64/72 间切换
+- 展开态提示：IslandRootView 在 notice 非空时把 ExpandedIslandView 的 opacity 设 0、allowsHitTesting false，只留提示，避免完成提示压住任务行；窗口不再被压成 94 高（showNotice 用 model.expanded）
+- C 批准入口调研：DSH approval 是浏览器端 plugin 的 PendingApproval（answer('allowed-once'|'rejected')），待批准请求由运行中的 Remote Event 投影，不写 journal，也不在 session_projcache 的 approvalState 里（那里只有 policy/turnOpen，本机所有会话 policy=never）；DSH 本地 GUI 60092 需要 dsh web 启动 URL 里的 token，外部进程拿不到，没有安全可调接口
+- 因此岛上只在任务面板底部写「需要批准时请到 DSH 窗口操作」，不伪造允许/拒绝按钮；等 DSH 提供 host 级本地 RPC 再接
+- 验证：/tmp/taskbar_057_single.png（300×72，主任务 +「还有 1 个」+ 两层虚影 + 圆角进度条）、/tmp/tasks_panel_057c.png（两行运行中 + 审批提示）、/tmp/tasks_notice_057b.png（展开态提示干净浮在黑底上，窗口保持 440×194）；展开态无底部任务条
+
 

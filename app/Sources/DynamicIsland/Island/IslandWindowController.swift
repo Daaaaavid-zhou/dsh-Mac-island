@@ -103,7 +103,7 @@ final class IslandWindowController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] tasks in
                 MainActor.assumeIsolated {
-                    self?.applyTaskActivity(tasks.contains { $0.running })
+                    self?.applyTaskActivity(tasks)
                 }
             }
         HarnessService.shared.start()
@@ -223,15 +223,27 @@ final class IslandWindowController {
         }
     }
 
-    private func applyTaskActivity(_ active: Bool) {
-        let changed = model.taskActive != active
+    private func applyTaskActivity(_ tasks: [HarnessTask]) {
+        let running = tasks.filter { $0.running }
+        let active = !running.isEmpty
+        let extra = max(0, running.count - 1)
+        let changed = model.taskActive != active || model.taskExtraCount != extra
         model.taskActive = active
+        model.taskExtraCount = extra
         syncTaskBar()
         guard changed else { return }
-        DebugLog.line("task bar active=\(active)")
+        DebugLog.line("task bar active=\(active) extra=\(extra)")
         // 展开态和提示条态有自己的尺寸，等回到收起态再按新状态重算
         guard !model.expanded, !noticeActive else { return }
         animateFrame(expanded: false, notice: false)
+    }
+
+    /// 收起态高度：单任务 64，多任务 72（给标题行后面的折叠虚影留空间）。
+    private var collapsedTaskHeight: CGFloat? {
+        guard model.taskActive else { return nil }
+        return model.taskExtraCount > 0
+            ? IslandMetrics.collapsedTaskStackHeight
+            : IslandMetrics.collapsedTaskHeight
     }
 
     /// 任务条只在「收起态 + 有任务 + 没有完成提示」时露出来。
@@ -306,7 +318,7 @@ final class IslandWindowController {
             : ScreenGeometry.collapsedFrame(
                 screen: screen,
                 extraWidth: IslandMetrics.collapsedExtraWidth,
-                height: model.taskActive ? IslandMetrics.collapsedTaskHeight : nil
+                height: collapsedTaskHeight
             )
     }
 
@@ -370,7 +382,7 @@ final class IslandWindowController {
             : ScreenGeometry.collapsedFrame(
                 screen: screen,
                 extraWidth: IslandMetrics.collapsedExtraWidth,
-                height: model.taskActive ? IslandMetrics.collapsedTaskHeight : nil
+                height: collapsedTaskHeight
             )
         panel.setFrame(target, display: true)
     }

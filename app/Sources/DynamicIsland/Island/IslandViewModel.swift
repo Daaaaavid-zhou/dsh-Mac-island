@@ -9,6 +9,8 @@ enum IslandMetrics {
     static let collapsedExtraWidth: CGFloat = 92
     /// 收起态底部有任务进度条时的高度（刘海 38 + 任务名一行 + 进度条）。
     static let collapsedTaskHeight: CGFloat = 64
+    /// 多个任务时再多留一点，给标题行后面的折叠虚影露出层叠边缘。
+    static let collapsedTaskStackHeight: CGFloat = 72
     /// 圆角：上沿贴屏幕顶不圆，只圆下面两个角。
     static let collapsedCorner: CGFloat = 19
     static let expandedCorner: CGFloat = 24
@@ -43,4 +45,6 @@ final class IslandViewModel: ObservableObject {
     @Published var notice: IslandNotice?
     /// DSH 有任务在跑时，收起态的岛向下多长一截，显示任务名与进度。
     @Published var taskActive = false
+    /// 除主任务外还有几个任务在跑，用来画折叠虚影与「还有 N 个」。
+    @Published var taskExtraCount = 0
 }

@@ -26,6 +26,12 @@ struct IslandRootView: View {
         return harness.primaryRunning
     }
 
+    /// 收起态任务条里的折叠虚影数量：主任务之外还在跑的任务。
+    private var collapsedExtraCount: Int {
+        guard !model.expanded, model.notice == nil, model.taskActive else { return 0 }
+        return max(0, harness.tasks.filter { $0.running }.count - 1)
+    }
+
     var body: some View {
         let fullHeight = IslandMetrics.expandedHeight + model.topInset
         GeometryReader { geo in
@@ -40,6 +46,8 @@ struct IslandRootView: View {
                         onAirdrop: onAirdrop
                     )
                     .frame(width: IslandMetrics.expandedWidth, height: fullHeight, alignment: .top)
+                    .opacity(model.notice == nil ? 1 : 0)
+                    .allowsHitTesting(model.notice == nil)
                     .transition(.opacity)
                 }
 
@@ -63,12 +71,12 @@ struct IslandRootView: View {
                 }
 
                 if let task = collapsedTask {
-                    CollapsedTaskView(task: task, topInset: model.topInset)
+                    CollapsedTaskView(task: task, extraCount: collapsedExtraCount, topInset: model.topInset)
                         .transition(.opacity)
                         .zIndex(5)
                 }
 
-                // 任务完成提示：直接画在岛里，展开时压在内容上方，收起时把岛往下撑高一点
+                // 任务完成提示：直接画在岛里；展开时先淡出内容，收起时把岛往下撑高一点
                 if let notice = model.notice {
                     TaskNoticeView(title: notice.title)
                         .position(x: geo.size.width / 2, y: noticeCenterY)
@@ -96,6 +104,7 @@ struct IslandRootView: View {
         .animation(.easeOut(duration: 0.16), value: model.dropActive)
         .animation(.easeOut(duration: 0.18), value: model.notice)
         .animation(.easeOut(duration: 0.2), value: model.taskActive)
+        .animation(.easeOut(duration: 0.2), value: model.taskExtraCount)
         .contextMenu {
             Button("退出灵动岛") { NSApp.terminate(nil) }
         }
