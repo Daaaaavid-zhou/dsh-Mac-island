@@ -138,13 +138,15 @@ struct WeatherDetailView: View {
                             .padding(.top, 2)
                     }
 
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 4)
+
+                    bottomHint
 
                     HStack(spacing: 0) {
-                        metric("体感", "\(Int(now.feelsLike.rounded()))°")
-                        metric("湿度", "\(now.humidity)%")
-                        metric("风速", "\(Int(now.wind.rounded())) km/h")
-                        metric("降水", today.map { "\($0.precip)%" } ?? "—")
+                        metric("体感", "\(Int(now.feelsLike.rounded()))°", width: 38)
+                        metric("湿度", "\(now.humidity)%", width: 38)
+                        metric("风速", "\(Int(now.wind.rounded())) km/h", width: 64)
+                        metric("降水", today.map { "\($0.precip)%" } ?? "—", width: 34)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -162,7 +164,58 @@ struct WeatherDetailView: View {
         }
     }
 
-    private func metric(_ title: String, _ value: String) -> some View {
+    /// 有气象预警时显示预警，否则显示今天的穿衣建议。
+    @ViewBuilder
+    private var bottomHint: some View {
+        if let alert = weather.alert {
+            HStack(spacing: 4) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(alertColor)
+                Text(alert.shortText)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(1)
+                Text("\(alert.issued) 发布")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.white.opacity(0.3))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.bottom, 5)
+            .help(alert.title)
+        } else if let today = weather.days.first {
+            HStack(spacing: 4) {
+                Image(systemName: "tshirt.fill")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.white.opacity(0.4))
+                Text("今天穿 " + WeatherAdvisor.clothing(
+                    high: today.high,
+                    low: today.low,
+                    code: today.code,
+                    precip: today.precip,
+                    wind: weather.now?.wind ?? 0
+                ))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.62))
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                Spacer(minLength: 0)
+            }
+            .padding(.bottom, 5)
+        }
+    }
+
+    private var alertColor: Color {
+        switch weather.alert?.level {
+        case "红色": return Color(red: 1.0, green: 0.36, blue: 0.36)
+        case "橙色": return Color(red: 1.0, green: 0.62, blue: 0.28)
+        case "黄色": return Color(red: 1.0, green: 0.85, blue: 0.35)
+        default: return Color(red: 0.44, green: 0.68, blue: 0.97)
+        }
+    }
+
+    private func metric(_ title: String, _ value: String, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.system(size: 9.5))
@@ -170,8 +223,10 @@ struct WeatherDetailView: View {
             Text(value)
                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.9))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(width: width, alignment: .leading)
     }
 }
 

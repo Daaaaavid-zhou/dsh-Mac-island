@@ -249,3 +249,13 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 光晕 shadow 关掉，只留最后 28pt 的 white 0→0.9 渐变负责"发光"
 - 放大截图确认：白方块与蓝条同高、紧贴条尾，没有任何动画或外溢
 
+
+## 天气穿衣建议 + 气象预警（0.4.8）
+- 穿衣建议（Weather/WeatherModel.swift 的 WeatherAdvisor.clothing）：按今天最低温分档（<0 羽绒/厚裤、<6 厚外套、<12 大衣或薄羽绒、<17 外套+长袖、<22 薄外套、<26 长袖或短袖、其余短袖短裤），再补「早晚温差大」（高温-低温 ≥10）、「带伞」（降水 ≥60% 或 WMO 雨类码）、「注意防风」（风速 ≥25 km/h）、「注意防晒」（高温 ≥30 且风小）
+- 预警：新建 WeatherAlert（title/kind/level/issued + parse），从「XX气象台发布大风蓝色预警信号」里用「发布」后缀和「红/橙/黄/蓝色」拆出类型与等级
+- 数据源：中央气象台 `https://www.nmc.cn/rest/findAlarm?pageNo=N&pageSize=200`，免 key、https 可用；接口不支持 province/city 过滤（带参数会返回 HTML 页面），所以顺序取 3 页（约 600 条）在本地按城市名 contains 匹配；90 秒节流防重复抓
+- 定位地名：CLGeocoder 改用 `reverseGeocodeLocation(_:preferredLocale: Locale(identifier: "zh_CN"))` —— 不加时同一台机器会随机返回「武汉」或「Wuhan」；已有中文地名时不允许英文结果覆盖；IP 兜底 URL 加 `?lang=zh-CN`
+- 右列指标行改成固定列宽 38/38/64/34：之前「10 km/h」在等宽四列里挤压右边的「降水 0%」，截图里两列叠在一起
+- 调试钩子：`ISLAND_ALERT_CITY=洛阳` 可以指定任意城市验证预警展示（正常不设置时按定位城市）
+- 验证截图：/tmp/w_norm.png（武汉无预警 → 今天穿 大衣或薄羽绒 · 早晚温差大）、/tmp/w_alert.png（洛阳 → 大风蓝色预警 08:46 发布）
+

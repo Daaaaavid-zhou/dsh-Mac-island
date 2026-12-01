@@ -20,8 +20,11 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     @Published private(set) var days: [WeatherDay] = []
     @Published private(set) var now: WeatherNow?
     @Published private(set) var updatedAt: Date?
+    @Published private(set) var alert: WeatherAlert?
 
     private let manager = CLLocationManager()
+    private var alertCity = ""
+    private var alertFetchedAt: Date?
     private var started = false
     private var fallbackWork: DispatchWorkItem?
     private var refreshTimer: Timer?
@@ -41,6 +44,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in
             guard let self, let coordinate = self.lastCoordinate else { return }
             self.fetchWeather(lat: coordinate.lat, lon: coordinate.lon)
+            if !self.placeName.isEmpty { self.fetchAlert(city: self.placeName) }
         }
         if let refreshTimer { RunLoop.main.add(refreshTimer, forMode: .common) }
 
@@ -61,6 +65,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         guard !started else {
             if let coordinate = lastCoordinate {
                 fetchWeather(lat: coordinate.lat, lon: coordinate.lon)
+                if !placeName.isEmpty { fetchAlert(city: placeName) }
             } else if manager.authorizationStatus == .authorizedAlways {
                 locate()
             } else {
@@ -124,7 +129,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     /// IP 粗略定位：只拿城市级坐标，够天气用。
     private func locateByIP() {
         DebugLog.line("weather fallback to IP")
-        guard let url = URL(string: "https://ipwho.is/") else { return }
+        guard let url = URL(string: "https://ipwho.is/?lang=zh-CN") else { return }
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
             guard let self else { return }
             var coordinate: (lat: Double, lon: Double)?
@@ -145,20 +150,24 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
                 self.lastCoordinate = coordinate
                 if self.placeName.isEmpty { self.placeName = city }
                 self.fetchWeather(lat: coordinate.lat, lon: coordinate.lon)
+                if !city.isEmpty { self.fetchAlert(city: city) }
             }
         }.resume()
     }
 
     private func reverseGeocode(_ location: CLLocation) {
-        CLGeocoder().reverseGeocodeLocation(location) { [weak self] marks, _ in
+        // 指定中文返回，避免 CLGeocoder 有时给 "Wuhan" 有时给 "武汉"
+        CLGeocoder().reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "zh_CN")) { [weak self] marks, _ in
             guard let self, let mark = marks?.first else { return }
             var name = mark.locality ?? mark.subAdministrativeArea ?? mark.administrativeArea ?? ""
             if name.hasSuffix("市") { name.removeLast() }
             guard !name.isEmpty else { return }
             DispatchQueue.main.async {
-                if self.placeName.isEmpty || self.placeName != name {
+                // 已经拿到中文地名时，不用英文本地化结果覆盖它
+                if self.placeName.isEmpty || name.containsChinese || !self.placeName.containsChinese {
                     self.placeName = name
                 }
+                self.fetchAlert(city: self.placeName.containsChinese ? self.placeName : name)
             }
         }
     }
@@ -197,6 +206,68 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
                 self.phase = built.isEmpty ? .failed("没有拿到预报") : .ready
             }
         }.resume()
+    }
+
+    // MARK: - 气象预警
+
+    /// 中央气象台的全国预警列表不支持按城市过滤，按发布时间取前 3 页（每页 200 条）
+    /// 再在本地用城市名匹配；90 秒内不重复抓，避免定位/天气回调连着触发。
+    private func fetchAlert(city: String) {
+        // 调试钩子：ISLAND_ALERT_CITY 可以指定任意城市，方便验证预警展示
+        let override = ProcessInfo.processInfo.environment["ISLAND_ALERT_CITY"] ?? ""
+        let source = override.isEmpty ? city : override
+        let name = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if alertCity != name {
+            alertCity = name
+            alert = nil
+            alertFetchedAt = nil
+        }
+        if let fetched = alertFetchedAt, Date().timeIntervalSince(fetched) < 90 { return }
+        alertFetchedAt = Date()
+        loadAlertPage(1, city: name, collected: [])
+    }
+
+    private func loadAlertPage(_ page: Int, city: String, collected: [[String: Any]]) {
+        guard page <= 3 else {
+            finishAlerts(collected, city: city)
+            return
+        }
+        guard let url = URL(string: "https://www.nmc.cn/rest/findAlarm?pageNo=\(page)&pageSize=200") else {
+            finishAlerts(collected, city: city)
+            return
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+            var rows = collected
+            if let data,
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let pageObject = (object["data"] as? [String: Any])?["page"] as? [String: Any],
+               let list = pageObject["list"] as? [[String: Any]] {
+                rows.append(contentsOf: list)
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.loadAlertPage(page + 1, city: city, collected: rows)
+            }
+        }.resume()
+    }
+
+    private func finishAlerts(_ rows: [[String: Any]], city: String) {
+        guard alertCity == city else { return }
+        let matched = rows.first { row in
+            guard let title = row["title"] as? String else { return false }
+            return title.contains(city) && title.contains("预警信号")
+        }.flatMap { row -> WeatherAlert? in
+            guard let title = row["title"] as? String else { return nil }
+            let issued = (row["issuetime"] as? String)
+                .flatMap { $0.split(separator: " ").last.map(String.init) } ?? ""
+            return WeatherAlert.parse(title: title, issued: issued)
+        }
+        alert = matched
+        DebugLog.line("weather alert city=\(city) rows=\(rows.count) found=\(matched?.shortText ?? "none")")
     }
 
     // MARK: - 响应模型
@@ -270,5 +341,12 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
             formatter.dateFormat = "yyyy-MM-dd"
             return formatter
         }()
+    }
+}
+
+private extension String {
+    /// 是否包含中文字符（用来区分「武汉」和「Wuhan」）。
+    var containsChinese: Bool {
+        unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
     }
 }
