@@ -552,3 +552,15 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - ScriptedMusicRemote 删除未使用的 displayName
 - 静态 diff 确认只删死代码；debug 构建通过，B站 岛上仍显示「哔哩哔哩 / 进度仅供查看」，Apple Music 控制路径未改
 - 版本 0.5.37 / build 52
+
+## 0.5.38 节假日、日历内新建日程与进度条起点（2026-12-02 晚）
+- 用户 m17601：「日历把节假日也加进去，点击右边空白区域可以在当日增添日程（在日历上用其他的颜色表示）把节气的时间的日历颜色删掉统一。进度条在刚开始的时候看不到，因为圆角和他有遮挡关系，你解决一下」
+- ChineseCalendarMarks 重写：内置 2026 / 2027 国务院放假区间（元旦、春节、清明、劳动、端午、中秋、国庆），整段假期在月历上标橙，右栏摘要显示「元旦 1/1–3」；保留农历节日与 24 节气；节气不再着色，清明只在假期里显示一次
+- MonthCalendarView：删除蓝色节气 tint，只保留节假日橙色；有非全天日程的日期在数字下加 3.5pt 绿色圆点
+- AgendaView：月摘要改为整段假期；标题栏加 +；非编辑态点右栏空白处进入「新建日程」；编辑态内联标题、开始/结束时间、取消/添加，保存到系统默认日历
+- CalendarService：新增 eventDays、isComposing/draftTitle/draftStart/draftError、beginCompose/cancelCompose/addDraft、reloadMonthAgenda；切日期/月份自动取消编辑
+- IslandPanel.canBecomeKey 改为仅新建日程时为 true；IslandWindowController 新增 focusComposer/endComposerFocus，新建时临时把激活策略切到 regular 并激活 app，结束后恢复前台应用和策略，保证输入框能接收键盘
+- ProgressBarView：填充宽度最小 2pt，圆角改为 min(1.5, 宽度/2)，刚开始播放时不会再被圆角吃掉
+- 实测：日历授权后点右栏空白处打开「新建日程 · 1月1日」；输入标题、09:00–10:00，添加成功，事件出现在右栏；删除后岛刷新消失；1/2、1/3 橙色，1/15 腊八橙色，节气无色；选中 1/2 后 1/1 下出现绿点；Apple Music 从 0.56s 播放时进度条起点可见
+- 新建日程时切换日期/月份会先结束输入并交还焦点，再刷新右栏
+- 版本 0.5.38 / build 53

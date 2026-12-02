@@ -22,8 +22,22 @@ struct CalendarDayMark: Equatable {
     }
 }
 
+/// 右栏顶部「本月节日 / 节气」的一行：节日用起止日期表示整段假期。
+struct CalendarMonthMark: Equatable {
+    let start: Date
+    let end: Date
+    let name: String
+    let isHoliday: Bool
+}
+
 /// 离线计算中国节日和二十四节气，不依赖网络或系统日历内容。
 enum ChineseCalendarMarks {
+    private struct HolidayPeriod {
+        let name: String
+        let start: DateComponents
+        let end: DateComponents
+    }
+
     private static let solarTermNames = [
         "小寒", "大寒", "立春", "雨水", "惊蛰", "春分",
         "清明", "谷雨", "立夏", "小满", "芒种", "夏至",
@@ -37,19 +51,44 @@ enum ChineseCalendarMarks {
         105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270
     ]
 
+    /// 国务院办公厅公布的放假日期，只收录 2026、2027 两年。
+    /// 调休上班日不标成节假日色块，避免和真正的休息日混淆。
+    private static let officialHolidays: [HolidayPeriod] = [
+        // 2026
+        HolidayPeriod(name: "元旦", start: components(2026, 1, 1), end: components(2026, 1, 3)),
+        HolidayPeriod(name: "春节", start: components(2026, 2, 15), end: components(2026, 2, 23)),
+        HolidayPeriod(name: "清明节", start: components(2026, 4, 4), end: components(2026, 4, 6)),
+        HolidayPeriod(name: "劳动节", start: components(2026, 5, 1), end: components(2026, 5, 5)),
+        HolidayPeriod(name: "端午节", start: components(2026, 6, 19), end: components(2026, 6, 21)),
+        HolidayPeriod(name: "中秋节", start: components(2026, 9, 25), end: components(2026, 9, 27)),
+        HolidayPeriod(name: "国庆节", start: components(2026, 10, 1), end: components(2026, 10, 7)),
+        // 2027
+        HolidayPeriod(name: "元旦", start: components(2027, 1, 1), end: components(2027, 1, 3)),
+        HolidayPeriod(name: "春节", start: components(2027, 2, 5), end: components(2027, 2, 13)),
+        HolidayPeriod(name: "清明节", start: components(2027, 4, 3), end: components(2027, 4, 5)),
+        HolidayPeriod(name: "劳动节", start: components(2027, 5, 1), end: components(2027, 5, 5)),
+        HolidayPeriod(name: "端午节", start: components(2027, 6, 9), end: components(2027, 6, 9)),
+        HolidayPeriod(name: "中秋节", start: components(2027, 9, 15), end: components(2027, 9, 15)),
+        HolidayPeriod(name: "国庆节", start: components(2027, 10, 1), end: components(2027, 10, 7))
+    ]
+
     private static var termCache: [Int: [Date]] = [:]
 
     static func mark(for date: Date, calendar: Calendar = .current) -> CalendarDayMark {
-        var holiday = holiday(for: date, calendar: calendar)
-        let solar = solarTerm(for: date, calendar: calendar)
-        // 清明既是节气也是法定节日，用节日色标记一次。
-        if solar == "清明" { holiday = holiday ?? "清明" }
+        let holiday = holiday(for: date, calendar: calendar)
+        var solar = solarTerm(for: date, calendar: calendar)
+        // 清明既是节气也是法定节日，用节日名标记一次。
+        if solar == "清明" { solar = nil }
         return CalendarDayMark(holiday: holiday, solarTerm: solar)
     }
 
     // MARK: - 节日
 
     static func holiday(for date: Date, calendar: Calendar = .current) -> String? {
+        if let official = officialHoliday(for: date, calendar: calendar) {
+            return official.name
+        }
+
         let day = calendar.dateComponents([.month, .day], from: date)
         switch (day.month, day.day) {
         case (1, 1): return "元旦"
@@ -80,15 +119,54 @@ enum ChineseCalendarMarks {
         return nil
     }
 
+    private static func officialHoliday(for date: Date, calendar: Calendar) -> HolidayPeriod? {
+        let day = calendar.startOfDay(for: date)
+        for period in officialHolidays {
+            guard
+                let start = calendar.date(from: period.start),
+                let end = calendar.date(from: period.end),
+                let dayAfterEnd = calendar.date(byAdding: .day, value: 1, to: end)
+            else { continue }
+            if day >= calendar.startOfDay(for: start), day < dayAfterEnd {
+                return period
+            }
+        }
+        return nil
+    }
 
-    /// 某个月里所有有节日或节气的日期，按日期排序。
-    static func marks(in month: Date, calendar: Calendar = .current) -> [(date: Date, mark: CalendarDayMark)] {
-        guard let range = calendar.range(of: .day, in: .month, for: month) else { return [] }
-        let first = calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month
-        return range.compactMap { offset in
-            guard let date = calendar.date(byAdding: .day, value: offset - 1, to: first) else { return nil }
-            let mark = mark(for: date, calendar: calendar)
-            return mark.isEmpty ? nil : (date, mark)
+    /// 某个月里需要列出的节日整段假期与节气；节日只出现一次，并带起止日期。
+    static func monthMarks(in month: Date, calendar: Calendar = .current) -> [CalendarMonthMark] {
+        guard
+            let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: month)),
+            let nextMonth = calendar.date(byAdding: .month, value: 1, to: monthStart),
+            let monthEnd = calendar.date(byAdding: .day, value: -1, to: nextMonth)
+        else { return [] }
+
+        var result: [CalendarMonthMark] = []
+        for period in officialHolidays {
+            guard
+                let rawStart = calendar.date(from: period.start),
+                let rawEnd = calendar.date(from: period.end)
+            else { continue }
+            let start = max(calendar.startOfDay(for: rawStart), calendar.startOfDay(for: monthStart))
+            let end = min(calendar.startOfDay(for: rawEnd), calendar.startOfDay(for: monthEnd))
+            guard start <= end else { continue }
+            result.append(CalendarMonthMark(start: start, end: end, name: period.name, isHoliday: true))
+        }
+
+        let year = calendar.component(.year, from: monthStart)
+        for (index, termDate) in termDates(for: year).enumerated() {
+            guard
+                calendar.isDate(termDate, equalTo: monthStart, toGranularity: .month),
+                holiday(for: termDate, calendar: calendar) == nil
+            else { continue }
+            let day = calendar.startOfDay(for: termDate)
+            result.append(CalendarMonthMark(start: day, end: day, name: solarTermNames[index], isHoliday: false))
+        }
+
+        return result.sorted { lhs, rhs in
+            if lhs.start == rhs.start { return lhs.isHoliday && !rhs.isHoliday }
+            return lhs.start < rhs.start
         }
     }
 
@@ -173,5 +251,13 @@ enum ChineseCalendarMarks {
         if delta > 180 { delta -= 360 }
         if delta < -180 { delta += 360 }
         return delta
+    }
+
+    private static func components(_ year: Int, _ month: Int, _ day: Int) -> DateComponents {
+        var value = DateComponents()
+        value.year = year
+        value.month = month
+        value.day = day
+        return value
     }
 }

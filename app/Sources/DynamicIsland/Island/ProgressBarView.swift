@@ -73,10 +73,14 @@ final class ProgressBarNSView: NSView {
         let height: CGFloat = 3
         let y = (bounds.height - height) / 2
         let ratio = preview ?? min(max(progress, 0), 1)
+        // 进度很小时，圆角会把填充整个吃掉；至少留 2pt 可见，并按实际宽度收圆角。
+        let rawWidth = bounds.width * ratio
+        let fillWidth = min(bounds.width, max(min(2, bounds.width), rawWidth))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         track.frame = CGRect(x: 0, y: y, width: bounds.width, height: height)
-        fill.frame = CGRect(x: 0, y: y, width: max(0, bounds.width * ratio), height: height)
+        fill.frame = CGRect(x: 0, y: y, width: fillWidth, height: height)
+        fill.cornerRadius = min(1.5, fillWidth / 2)
         CATransaction.commit()
     }
 

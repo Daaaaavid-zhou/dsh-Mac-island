@@ -129,6 +129,34 @@ final class IslandWindowController {
         taskCycleTimer?.invalidate()
     }
 
+    /// 新建日程时把面板变成 key window 并短暂激活应用，确保输入框能接收键盘。
+    func focusComposer() {
+        if !NSApp.isActive {
+            composerPreviousApp = NSWorkspace.shared.frontmostApplication
+            composerPreviousPolicy = NSApp.activationPolicy()
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    /// 结束新建后交还键盘焦点，岛仍保持置顶。
+    func endComposerFocus() {
+        panel.resignKey()
+        panel.orderFrontRegardless()
+        if NSApp.isActive, let previous = composerPreviousApp, previous != NSRunningApplication.current {
+            previous.activate(options: [])
+        }
+        if let policy = composerPreviousPolicy {
+            NSApp.setActivationPolicy(policy)
+            composerPreviousPolicy = nil
+        }
+        composerPreviousApp = nil
+    }
+
+    private var composerPreviousApp: NSRunningApplication?
+    private var composerPreviousPolicy: NSApplication.ActivationPolicy?
+
     func show() {
         media.start()
         lyrics.bind(to: media)

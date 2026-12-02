@@ -11,7 +11,8 @@ struct MonthCalendarView: View {
         return f
     }()
     private static let holidayTint = Color(red: 0.96, green: 0.62, blue: 0.45)
-    private static let termTint = Color(red: 0.56, green: 0.78, blue: 1)
+    /// 月历里「有日程」的绿色小点，和节假日的橙色分开。
+    private static let agendaTint = Color(red: 0.54, green: 0.86, blue: 0.66)
     private static let monthYearFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy年M月"
@@ -97,16 +98,17 @@ struct MonthCalendarView: View {
         let isToday = cal.isDateInToday(day)
         let isSelected = cal.isDate(day, inSameDayAs: calendar.selectedDate)
         let mark = ChineseCalendarMarks.mark(for: day)
-        let markTint: Color? = mark.holiday != nil
-            ? Self.holidayTint
-            : (mark.solarTerm != nil ? Self.termTint : nil)
+        let hasAgenda = calendar.hasAgenda(day)
+        // 节气不再单独上色，只保留法定节假日的橙色；有日程的日子在底部加绿点。
+        let markTint: Color? = mark.holiday != nil ? Self.holidayTint : nil
+        let help = [mark.label, hasAgenda ? "有日程" : nil].compactMap { $0 }.joined(separator: " · ")
         return Button {
             calendar.select(day)
         } label: {
             Text("\(cal.component(.day, from: day))")
                 .font(.system(size: 9, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(isSelected ? Color.black : (isToday ? Color.white : (markTint ?? Color.white.opacity(0.62))))
-                .help(mark.label ?? "")
+                .help(help)
                 .frame(maxWidth: .infinity)
                 .frame(height: 14)
                 .background(
@@ -119,6 +121,14 @@ struct MonthCalendarView: View {
                         .stroke(Color.white.opacity(isToday && !isSelected ? 0.45 : 0), lineWidth: 1)
                         .frame(width: 14, height: 14)
                 )
+                .overlay(alignment: .bottom) {
+                    if hasAgenda {
+                        Circle()
+                            .fill(Self.agendaTint)
+                            .frame(width: 3.5, height: 3.5)
+                            .padding(.bottom, 0.5)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -23,6 +23,13 @@ final class CalendarService: ObservableObject {
         let cal = Calendar.current
         return cal.date(from: cal.dateComponents([.year, .month], from: Date())) ?? Date()
     }()
+    /// 当前显示月份里有日程的日期（零点），月历用来画绿色小圆点。
+    @Published private(set) var eventDays: Set<Date> = []
+    /// 右栏的快速新建日程状态。这台机器只有 CLT，不能用 @State，统一放在这里。
+    @Published var isComposing = false
+    @Published var draftTitle = ""
+    @Published var draftStart = Date()
+    @Published private(set) var draftError: String?
 
     private lazy var store = EKEventStore()
     private var timer: Timer?
@@ -43,11 +50,25 @@ final class CalendarService: ObservableObject {
         return cal.isDate(displayMonth, equalTo: Date(), toGranularity: .month)
     }
 
+    var canAddDraft: Bool {
+        !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 快速新建默认一小时；右栏只露出开始时间。
+    var draftEnd: Date { draftStart.addingTimeInterval(3600) }
+
+    func hasAgenda(_ date: Date) -> Bool {
+        eventDays.contains(Calendar.current.startOfDay(for: date))
+    }
+
     /// 点月历里的某一天。
     func select(_ date: Date) {
         let cal = Calendar.current
         let day = cal.startOfDay(for: date)
         DebugLog.line("calendar.select \(day)")
+        if isComposing { IslandWindowController.shared?.endComposerFocus() }
+        isComposing = false
+        draftError = nil
         if let month = cal.date(from: cal.dateComponents([.year, .month], from: day)), month != displayMonth {
             displayMonth = month
         }
@@ -62,6 +83,9 @@ final class CalendarService: ObservableObject {
         let cal = Calendar.current
         guard let target = cal.date(byAdding: .month, value: delta, to: displayMonth) else { return }
         DebugLog.line("calendar.shiftMonth \(delta) -> \(target)")
+        if isComposing { IslandWindowController.shared?.endComposerFocus() }
+        isComposing = false
+        draftError = nil
         let day = cal.startOfDay(for: target)
         displayMonth = cal.date(from: cal.dateComponents([.year, .month], from: day)) ?? day
         selectedDate = day
@@ -132,9 +156,97 @@ final class CalendarService: ObservableObject {
             }
             .filter { !$0.title.isEmpty }
         items = upcoming
+        reloadMonthAgenda()
         if ForceAgenda.on {
             FileHandle.standardError.write(Data("calendar items=\(items.count) status=\(status.rawValue)\n".utf8))
         }
+    }
+
+    // MARK: - 快速新建日程
+
+    func beginCompose() {
+        guard authorized else {
+            if status == .notDetermined { request() } else { openSettings() }
+            return
+        }
+        draftTitle = ""
+        draftError = nil
+        draftStart = defaultDraftStart()
+        isComposing = true
+        IslandWindowController.shared?.focusComposer()
+        DebugLog.line("calendar.compose date=\(selectedDate)")
+    }
+
+    func cancelCompose() {
+        isComposing = false
+        draftTitle = ""
+        draftError = nil
+        IslandWindowController.shared?.endComposerFocus()
+    }
+
+    func addDraft() {
+        guard authorized else { return }
+        let title = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else {
+            draftError = "请输入日程标题"
+            return
+        }
+        guard let target = store.defaultCalendarForNewEvents
+            ?? store.calendars(for: .event).first(where: { $0.allowsContentModifications }) else {
+            draftError = "没有可写入的日历"
+            return
+        }
+
+        let event = EKEvent(eventStore: store)
+        event.title = title
+        event.startDate = draftStart
+        event.endDate = draftEnd
+        event.calendar = target
+        do {
+            try store.save(event, span: .thisEvent)
+            DebugLog.line("calendar.add \(title) \(draftStart)")
+            isComposing = false
+            draftTitle = ""
+            draftError = nil
+            IslandWindowController.shared?.endComposerFocus()
+            reload()
+        } catch {
+            draftError = error.localizedDescription
+            DebugLog.line("calendar.add failed \(error.localizedDescription)")
+        }
+    }
+
+    private func defaultDraftStart() -> Date {
+        let cal = Calendar.current
+        if cal.isDateInToday(selectedDate) {
+            let now = Date()
+            var hour = cal.component(.hour, from: now)
+            if cal.component(.minute, from: now) > 0 { hour += 1 }
+            hour = min(hour, 23)
+            return cal.date(bySettingHour: hour, minute: 0, second: 0, of: selectedDate) ?? selectedDate
+        }
+        return cal.date(bySettingHour: 9, minute: 0, second: 0, of: selectedDate) ?? selectedDate
+    }
+
+    /// 月历上的小绿点：只看当前显示月份里的定时日程，全天节假日事件不参与。
+    private func reloadMonthAgenda() {
+        guard authorized else {
+            if !eventDays.isEmpty { eventDays = [] }
+            return
+        }
+        let cal = Calendar.current
+        guard
+            let start = cal.date(from: cal.dateComponents([.year, .month], from: displayMonth)),
+            let end = cal.date(byAdding: .month, value: 1, to: start)
+        else { return }
+        let events = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil))
+        var days = Set<Date>()
+        for event in events where !event.isAllDay {
+            let title = (event.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { continue }
+            days.insert(cal.startOfDay(for: event.startDate))
+        }
+        eventDays = days
     }
 
     /// 被拒绝时跳系统设置里的日历隐私页。
