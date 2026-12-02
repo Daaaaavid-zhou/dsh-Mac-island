@@ -535,3 +535,12 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 修复：加载 recent 时归一成宿主并去重，回写清理旧数据；recordRecent 写入前归一；MediaController.rebuildSources 再按宿主 id 去一次重，播放源最多四个的限制不变
 - 实测：清理前列表为「B站、网易云、Music、B站（Helper）」四项；启动 0.5.35 后 `island.recentSources` 只剩「B站、Music」两项，播放源展开只有一个 B站 图标
 - 版本 0.5.35 / build 50
+
+## 0.5.36 B站 进度条改为只读（2026-12-02 下午）
+- 用户要求「B站的进度条不要拖动算了」
+- ProgressBarNSView 增加 interactive 开关：关闭时不画 pointingHand 光标、mouseDown 直接返回，不会预览或 onCommit
+- ExpandedIslandView 对 B站（currentSourceID == BiliRemote.bundleID）传 interactive: false；右侧提示从「拖动进度条跳转」改成「进度仅供查看」
+- 保留暂停/播放和当前/总时长；B站 内跳转仍由用户自己在 B站 里拖
+- README、市场简介、B站 截图同步改为只读进度
+- 实测：B站 13:20 视频，岛上点进度条后时间从 0:24 正常走到 0:27，没有跳到 6:40，B站 也没有被切到前台
+- 版本 0.5.36 / build 51

@@ -13,6 +13,8 @@ struct ExpandedIslandView: View {
     var onAirdrop: () -> Void = {}
 
     private var track: NowPlaying { media.nowPlaying }
+    /// B站 只展示进度：没有可靠的 seek 通道，拖动还会把 B站 短暂切到前台。
+    private var isBilibili: Bool { media.currentSourceID == BiliRemote.bundleID }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -120,7 +122,7 @@ struct ExpandedIslandView: View {
 
     /// 外部音源（视频 / 播客 / 别的播放器）拿不到歌词，右栏只留一句说明。
     private var externalColumn: some View {
-        Text(track.duration > 0 ? "拖动进度条跳转" : "暂未找到歌词")
+        Text(isBilibili ? "进度仅供查看" : (track.duration > 0 ? "拖动进度条跳转" : "暂未找到歌词"))
             .font(.system(size: 11.5))
             .foregroundStyle(.white.opacity(0.34))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -309,7 +311,8 @@ struct ExpandedIslandView: View {
 
     private var progressBlock: some View {
         VStack(spacing: 5) {
-            ProgressBar(progress: track.progress) { ratio in
+            ProgressBar(progress: track.progress, interactive: !isBilibili) { ratio in
+                guard !isBilibili else { return }
                 media.seek(to: ratio * track.duration)
             }
             HStack {

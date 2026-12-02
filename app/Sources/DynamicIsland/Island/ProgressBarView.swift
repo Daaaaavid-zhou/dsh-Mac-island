@@ -6,16 +6,20 @@ import SwiftUI
 /// 顺便还能把 3pt 的条撑成 14pt 的点击区域，并自己画 CALayer 预览。
 struct ProgressBar: NSViewRepresentable {
     let progress: Double
+    /// B站 等外部视频只展示进度，不让拖：没有可靠的原生 seek 通道，点击还会把 B站 切到前台。
+    var interactive = true
     var onSeek: (Double) -> Void
 
     func makeNSView(context: Context) -> ProgressBarNSView {
         let view = ProgressBarNSView()
         view.onCommit = onSeek
+        view.interactive = interactive
         return view
     }
 
     func updateNSView(_ view: ProgressBarNSView, context: Context) {
         view.onCommit = onSeek
+        view.interactive = interactive
         view.progress = progress
     }
 }
@@ -28,6 +32,9 @@ final class ProgressBarNSView: NSView {
         }
     }
     var onCommit: ((Double) -> Void)?
+    var interactive = true {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
 
     private let track = CALayer()
     private let fill = CALayer()
@@ -58,6 +65,7 @@ final class ProgressBarNSView: NSView {
     }
 
     override func resetCursorRects() {
+        guard interactive else { return }
         addCursorRect(bounds, cursor: .pointingHand)
     }
 
@@ -78,6 +86,7 @@ final class ProgressBarNSView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard interactive else { return }
         preview = ratio(at: convert(event.locationInWindow, from: nil))
         layoutBar()
     }
