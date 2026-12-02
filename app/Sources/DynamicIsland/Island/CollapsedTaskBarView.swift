@@ -103,16 +103,40 @@ final class CollapsedTaskBarView: NSView {
         }
         let width = bounds.width - inset * 2
         let y: CGFloat = 0
-        // 只按真实 todo 比例画；没有可靠总数就留空轨，不伪造进度。
+        // 没有 todo 时留空轨，但用一条低饱和蓝线表示任务仍在运行，不伪造百分比。
+        if running, progress == nil {
+            track.backgroundColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 0.34).cgColor
+            track.shadowColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1).cgColor
+            track.shadowOpacity = 0.35
+            track.shadowRadius = 2
+        } else {
+            track.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+            track.shadowOpacity = 0
+        }
+        // 只按真实 todo 比例画；没有可靠总数时留空轨，但在起点加一颗渐变光点表示运行中。
         let segmentWidth = progress.map { max(0, min(width, width * $0)) } ?? 0
-        let spillWidth = min(segmentWidth, 28)
+        let showLiveDot = running && segmentWidth < 1
+        let glowSpan = showLiveDot ? min(18, width) : segmentWidth
+        let spillWidth = min(glowSpan, 28)
+        if showLiveDot {
+            spill.colors = [
+                NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 0).cgColor,
+                NSColor(calibratedWhite: 1, alpha: 0.9).cgColor
+            ]
+        } else {
+            spill.colors = [
+                NSColor(calibratedWhite: 1, alpha: 0).cgColor,
+                NSColor(calibratedWhite: 1, alpha: 0.9).cgColor
+            ]
+        }
 
         track.frame = CGRect(x: inset, y: y, width: width, height: barHeight)
-        segment.frame = CGRect(x: inset, y: y, width: segmentWidth, height: barHeight)
+        segment.frame = CGRect(x: inset, y: y, width: glowSpan, height: barHeight)
         fill.frame = CGRect(x: 0, y: 0, width: segmentWidth, height: barHeight)
+        fill.isHidden = showLiveDot
         fill.opacity = running ? 1 : 0.6
-        spill.frame = CGRect(x: max(0, segmentWidth - spillWidth), y: 0, width: spillWidth, height: barHeight)
-        glow.frame = CGRect(x: max(0, segmentWidth - barHeight), y: 0, width: barHeight, height: barHeight)
+        spill.frame = CGRect(x: max(0, glowSpan - spillWidth), y: 0, width: spillWidth, height: barHeight)
+        glow.frame = CGRect(x: max(0, glowSpan - barHeight), y: 0, width: barHeight, height: barHeight)
         CATransaction.commit()
     }
 }

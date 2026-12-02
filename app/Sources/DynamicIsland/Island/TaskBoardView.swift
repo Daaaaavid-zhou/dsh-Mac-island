@@ -160,21 +160,45 @@ final class TaskBarLayerView: NSView {
         guard width > 0 else { return }
         let height = barHeight
         let y = (bounds.height - height) / 2
-        // 只按真实 todo 比例画；没有可靠总数就留空轨，不伪造进度。
+        // 没有 todo 时留空轨，但用一条低饱和蓝线表示任务仍在运行，不伪造百分比。
+        if running, progress == nil {
+            track.backgroundColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 0.34).cgColor
+            track.shadowColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1).cgColor
+            track.shadowOpacity = 0.35
+            track.shadowRadius = 2
+        } else {
+            track.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+            track.shadowOpacity = 0
+        }
+        // 只按真实 todo 比例画；没有可靠总数时留空轨，但在起点加一颗渐变光点表示运行中。
         let segmentWidth = progress.map { max(0, min(width, width * $0)) } ?? 0
+        let showLiveDot = running && segmentWidth < 1
+        let glowSpan = showLiveDot ? min(18, width) : segmentWidth
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         track.frame = CGRect(x: 0, y: y, width: width, height: height)
-        segment.frame = CGRect(x: 0, y: y, width: segmentWidth, height: height)
+        segment.frame = CGRect(x: 0, y: y, width: glowSpan, height: height)
         fill.frame = CGRect(x: 0, y: 0, width: segmentWidth, height: height)
-        let spillWidth = min(segmentWidth, 28)
+        fill.isHidden = showLiveDot
+        if showLiveDot {
+            spill.colors = [
+                NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 0).cgColor,
+                NSColor(calibratedWhite: 1, alpha: 0.9).cgColor
+            ]
+        } else {
+            spill.colors = [
+                NSColor(calibratedWhite: 1, alpha: 0).cgColor,
+                NSColor(calibratedWhite: 1, alpha: 0.9).cgColor
+            ]
+        }
+        let spillWidth = min(glowSpan, 28)
         spill.frame = CGRect(x: max(0, segmentWidth - spillWidth), y: 0, width: spillWidth, height: height)
 
-        let showEnd = running && segmentWidth > 0
+        let showEnd = running && glowSpan > 0
         glow.isHidden = !showEnd
         spill.isHidden = !showEnd
-        glow.position = CGPoint(x: max(0, segmentWidth - barHeight / 2), y: height / 2)
+        glow.position = CGPoint(x: max(0, glowSpan - barHeight / 2), y: height / 2)
         fill.opacity = 1
         CATransaction.commit()
     }
