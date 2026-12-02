@@ -1,8 +1,7 @@
 import Foundation
 
-/// 优先用 CoreLocation 定位后请求 Open-Meteo；定位被拒绝或接口失败时，
-/// 回退到系统「天气」App（通过辅助功能读取它渲染出来的内容）。
-/// 正常情况下不再启动系统天气 App。
+/// 只用 CoreLocation 定位后请求 Open-Meteo，按当前位置取天气。
+/// 定位被拒绝或接口失败时显示错误，不再读取系统「天气」App。
 final class WeatherService: ObservableObject {
     static let shared = WeatherService()
 
@@ -23,7 +22,6 @@ final class WeatherService: ObservableObject {
     private var refreshTimer: Timer?
     private var started = false
     private var refreshing = false
-    private let queue = DispatchQueue(label: "local.dsh.island.weather", qos: .utility)
 
     private init() {}
 
@@ -59,27 +57,10 @@ final class WeatherService: ObservableObject {
                 self.refreshing = false
                 self.apply(weather, source: "open-meteo")
             case .failure(let error):
-                DebugLog.line("weather open-meteo failed: \(error.message); falling back to Weather.app")
-                self.refreshFromWeatherApp()
-            }
-        }
-    }
-
-    /// Open-Meteo 失败时的兜底路径。会按需拉起系统「天气」App，所以放在后台队列。
-    private func refreshFromWeatherApp() {
-        queue.async { [weak self] in
-            guard let self else { return }
-            let result = WeatherAppReader.read()
-            DispatchQueue.main.async {
+                // 只按当前位置取天气，不再回退到系统「天气」里用户手动设置的城市。
+                DebugLog.line("weather open-meteo failed: \(error.message)")
                 self.refreshing = false
-                switch result {
-                case .success(let weather):
-                    self.apply(weather, source: "weather-app")
-                case .failure(let error):
-                    DebugLog.line("weather refresh failed: \(error.message)")
-                    // 已经显示过数据时保留旧内容，避免面板闪回错误态
-                    if self.days.isEmpty { self.phase = .failed(error.message) }
-                }
+                if self.days.isEmpty { self.phase = .failed(error.message) }
             }
         }
     }

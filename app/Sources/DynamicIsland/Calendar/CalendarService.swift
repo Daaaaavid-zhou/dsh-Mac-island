@@ -29,7 +29,15 @@ final class CalendarService: ObservableObject {
     @Published var isComposing = false
     @Published var draftTitle = ""
     @Published var draftStart = Date()
+    @Published var draftEnd = Date()
     @Published private(set) var draftError: String?
+    /// 正在编辑的是开始时间还是结束时间；nil 表示没有弹层。
+    @Published var draftTimeField: DraftTimeField?
+
+    enum DraftTimeField: Equatable {
+        case start
+        case end
+    }
 
     private lazy var store = EKEventStore()
     private var timer: Timer?
@@ -51,11 +59,8 @@ final class CalendarService: ObservableObject {
     }
 
     var canAddDraft: Bool {
-        !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftEnd > draftStart
     }
-
-    /// 快速新建默认一小时；右栏只露出开始时间。
-    var draftEnd: Date { draftStart.addingTimeInterval(3600) }
 
     func hasAgenda(_ date: Date) -> Bool {
         eventDays.contains(Calendar.current.startOfDay(for: date))
@@ -172,6 +177,8 @@ final class CalendarService: ObservableObject {
         draftTitle = ""
         draftError = nil
         draftStart = defaultDraftStart()
+        draftEnd = draftStart.addingTimeInterval(3600)
+        draftTimeField = nil
         isComposing = true
         IslandWindowController.shared?.focusComposer()
         DebugLog.line("calendar.compose date=\(selectedDate)")
@@ -181,6 +188,7 @@ final class CalendarService: ObservableObject {
         isComposing = false
         draftTitle = ""
         draftError = nil
+        draftTimeField = nil
         IslandWindowController.shared?.endComposerFocus()
     }
 
@@ -189,6 +197,10 @@ final class CalendarService: ObservableObject {
         let title = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else {
             draftError = "请输入日程标题"
+            return
+        }
+        guard draftEnd > draftStart else {
+            draftError = "结束时间需要晚于开始时间"
             return
         }
         guard let target = store.defaultCalendarForNewEvents
@@ -208,6 +220,7 @@ final class CalendarService: ObservableObject {
             isComposing = false
             draftTitle = ""
             draftError = nil
+            draftTimeField = nil
             IslandWindowController.shared?.endComposerFocus()
             reload()
         } catch {

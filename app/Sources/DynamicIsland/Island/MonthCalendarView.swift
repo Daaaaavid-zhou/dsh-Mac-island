@@ -59,7 +59,7 @@ struct MonthCalendarView: View {
                             if let day {
                                 dayCell(day)
                             } else {
-                                Color.clear.frame(height: 14)
+                                Color.clear.frame(height: 17)
                             }
                         }
                     }
@@ -105,31 +105,32 @@ struct MonthCalendarView: View {
         return Button {
             calendar.select(day)
         } label: {
-            Text("\(cal.component(.day, from: day))")
-                .font(.system(size: 9, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? Color.black : (isToday ? Color.white : (markTint ?? Color.white.opacity(0.62))))
-                .help(help)
-                .frame(maxWidth: .infinity)
-                .frame(height: 14)
-                .background(
-                    Circle()
-                        .fill(Color.white.opacity(isSelected ? 0.92 : 0))
-                        .frame(width: 14, height: 14)
-                )
-                .overlay(
-                    Circle()
-                        .stroke(Color.white.opacity(isToday && !isSelected ? 0.45 : 0), lineWidth: 1)
-                        .frame(width: 14, height: 14)
-                )
-                .overlay(alignment: .bottom) {
-                    if hasAgenda {
+            VStack(spacing: 0) {
+                Text("\(cal.component(.day, from: day))")
+                    .font(.system(size: 9, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? Color.black : (isToday ? Color.white : (markTint ?? Color.white.opacity(0.62))))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 14)
+                    .background(
                         Circle()
-                            .fill(Self.agendaTint)
-                            .frame(width: 3.5, height: 3.5)
-                            .padding(.bottom, 0.5)
-                    }
-                }
-                .contentShape(Rectangle())
+                            .fill(Color.white.opacity(isSelected ? 0.92 : 0))
+                            .frame(width: 14, height: 14)
+                    )
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(isToday && !isSelected ? 0.45 : 0), lineWidth: 1)
+                            .frame(width: 14, height: 14)
+                    )
+                // 日程点单独占一行，往下挪开数字的基线。
+                Circle()
+                    .fill(Self.agendaTint)
+                    .frame(width: 3, height: 3)
+                    .frame(height: 3)
+                    .opacity(hasAgenda ? 1 : 0)
+            }
+            .frame(height: 17)
+            .contentShape(Rectangle())
+            .help(help)
         }
         .buttonStyle(.plain)
     }

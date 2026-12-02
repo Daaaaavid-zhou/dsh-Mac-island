@@ -17,7 +17,7 @@ enum WeatherKind {
     }
 }
 
-/// 一天的预报（来自系统天气 App 的「10 天预报」列表）。
+/// 一天的预报。
 struct WeatherDay: Identifiable {
     let id: String
     let date: Date
@@ -45,7 +45,7 @@ struct WeatherDay: Identifiable {
     }()
 }
 
-/// 当前实况（来自系统天气 App 的顶部摘要与详情卡片）。
+/// 当前实况。
 struct WeatherNow {
     let temperature: Double
     let feelsLike: Double
@@ -65,7 +65,7 @@ struct WeatherNow {
     }
 }
 
-/// 气象预警（来自系统天气 App 顶部的预警横幅）。
+/// 气象预警。
 struct WeatherAlert: Equatable {
     let title: String
     let kind: String

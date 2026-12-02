@@ -138,6 +138,28 @@ final class IslandWindowController {
             NSApp.activate(ignoringOtherApps: true)
         }
         panel.makeKeyAndOrderFront(nil)
+        // SwiftUI 的 TextField 要等这一轮 body 更新完才进视图树，下一拍再抢第一响应者。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            self?.focusFirstTextField()
+        }
+    }
+
+    /// 把键盘焦点落到新建日程的标题输入框，点一下空白就能直接打字。
+    private func focusFirstTextField() {
+        guard let content = panel.contentView else { return }
+        if let field = Self.firstEditableTextField(in: content) {
+            panel.makeFirstResponder(field)
+        }
+    }
+
+    private static func firstEditableTextField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable, !field.isHidden, field.alphaValue > 0.01 {
+            return field
+        }
+        for child in view.subviews {
+            if let field = firstEditableTextField(in: child) { return field }
+        }
+        return nil
     }
 
     /// 结束新建后交还键盘焦点，岛仍保持置顶。

@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 /// 优先使用 Open-Meteo：CoreLocation 取一次当前位置，再把经纬度发给预报接口。
-/// 不依赖系统「天气」App；定位被拒绝或请求失败时由 WeatherService 回退到旧的 AX 读取。
+/// 只依赖 CoreLocation + Open-Meteo；请求失败时由 WeatherService 显示错误。
 final class OpenMeteoWeatherProvider: NSObject, CLLocationManagerDelegate {
     static let shared = OpenMeteoWeatherProvider()
 

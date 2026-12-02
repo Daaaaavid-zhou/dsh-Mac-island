@@ -91,7 +91,7 @@ struct WeatherPanelView: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
-            Text("请检查定位权限，或确认系统「天气」已添加当前位置")
+            Text("请检查定位权限，或确认系统定位服务已开启")
                 .font(.system(size: 9.5))
                 .foregroundStyle(.white.opacity(0.26))
             EmptyChip(title: "重试") { weather.retry() }
@@ -134,7 +134,8 @@ struct WeatherDetailView: View {
                         }
                     }
 
-                    Spacer(minLength: 2)
+                    // 把下面两行从板块底部提上来，贴近当前温度。
+                    Spacer().frame(height: 20)
 
                     bottomHint
 
