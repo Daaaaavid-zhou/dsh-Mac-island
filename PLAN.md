@@ -520,3 +520,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 首次使用需给灵动岛「辅助功能」权限；拒绝后不重试
 - 实测：B站 播放 20:18 视频，岛上显示 6:55/20:18；点暂停后 B站 时间停住，再点恢复；拖进度条到 75% 后 B站 跳到 15:28 并继续播放；收起态图标/波形正常
 - 版本 0.5.33 / build 48
+
+## 0.5.34 Apple Music / Spotify 完整曲目与控制（2026-12-02 下午）
+- 用户 m15518：「做一下applemusic和spotify」
+- 新增 Media/ScriptedMusicRemote.swift：串行队列跑 AppleScript，读取 player state、name/artist/album/duration/player position；Spotify 额外读 artwork url 并把毫秒换成秒；toggle/next/previous/seek 都走脚本
+- MediaController：1.2s 轮询两个应用，播放中的源优先；同一个源暂停时继续用脚本曲目压住 AudioActivity 的「正在播放声音」占位，别的应用真的在出声时不抢；封面走 iTunes Search API（Apple Music）或 Spotify artwork url
+- BiliRemote：查询窗口前设置 AXEnhancedUserInterface / AXManualAccessibility，Chromium 收到请求后才会构建 B站 的 web 辅助功能树；否则新启动的 B站 读不到播放按钮（这两个 setter 即使返回 -25208 / -25205 也会触发）
+- 实测：Apple Music 播放本地曲目时显示歌名/进度并暂停、恢复、拖到 50% 跳转；B站 全新启动后岛自动读到 10:07 总时长，暂停/继续和 25% 跳转正常
+- 版本 0.5.34 / build 49

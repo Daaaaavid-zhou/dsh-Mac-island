@@ -119,6 +119,10 @@ final class BiliRemote {
 
     private func playerWindow(pid: pid_t) -> AXUIElement? {
         let app = AXUIElementCreateApplication(pid)
+        // Chromium 只有在收到辅助功能请求后才会构建网页内容树。
+        // 这两个 setter 即使返回 -25208 / -25205 也能触发它，所以不要看返回值。
+        _ = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
               let windows = value as? [AXUIElement]

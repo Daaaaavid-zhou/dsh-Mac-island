@@ -40,6 +40,17 @@ final class MediaController: ObservableObject {
     private var preferredID: String?
     /// 手动切到某个正在静音的应用时的占位定时器：几秒内还没出声就撤掉。
     private var placeholderWork: DispatchWorkItem?
+    /// Apple Music / Spotify：脚本拿到完整曲目信息，按非外部源处理，这样封面、歌词和进度都能复用。
+    private let appleMusic = ScriptedMusicRemote.appleMusic
+    private let spotify = ScriptedMusicRemote.spotify
+    private var scriptedTimer: Timer?
+    private var latestAppleMusic: ScriptedTrack?
+    private var latestSpotify: ScriptedTrack?
+    private var scriptedHold: ScriptedTrack?
+    private var scriptedPolling = false
+    private var usingScripted = false
+    private var artworkKey = ""
+    private var artworkTask: URLSessionDataTask?
 
     private init() {}
 
@@ -80,6 +91,8 @@ final class MediaController: ObservableObject {
                 self.recompute()
             }
 
+        startScriptedPolling()
+
         // MediaRemote 在这台机器上拿不到数据，没必要每秒钟问一次；放大到 30 秒兜底即可
         let poll = Timer(timeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated { MediaController.shared.refresh() }
@@ -116,6 +129,180 @@ final class MediaController: ObservableObject {
             refreshBili()
             startBiliPolling()
         }
+    }
+
+    // MARK: - Apple Music / Spotify
+
+    private func startScriptedPolling() {
+        guard scriptedTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.2, repeats: true) { _ in
+            MainActor.assumeIsolated { MediaController.shared.pollScripted() }
+        }
+        timer.tolerance = 0.3
+        RunLoop.main.add(timer, forMode: .common)
+        scriptedTimer = timer
+        pollScripted()
+    }
+
+    private func pollScripted() {
+        guard !scriptedPolling else { return }
+        scriptedPolling = true
+        let group = DispatchGroup()
+
+        if appleMusic.isRunning {
+            group.enter()
+            appleMusic.snapshot { [weak self] track in
+                self?.latestAppleMusic = track
+                group.leave()
+            }
+        } else {
+            latestAppleMusic = nil
+        }
+        if spotify.isRunning {
+            group.enter()
+            spotify.snapshot { [weak self] track in
+                self?.latestSpotify = track
+                group.leave()
+            }
+        } else {
+            latestSpotify = nil
+        }
+
+        group.notify(queue: .main) { [weak self] in
+            guard let self else { return }
+            self.scriptedPolling = false
+            self.acceptScripted()
+        }
+    }
+
+    /// 两个脚本源都可能暂停，只有正在播放的才抢岛；暂停的只有已经是当前源时才留着。
+    private func acceptScripted() {
+        let candidates = [latestAppleMusic, latestSpotify].compactMap { $0 }
+        let current = candidates.first { $0.bundleID == currentSourceID }
+        let playing = candidates.first { $0.playing }
+        guard let chosen = playing ?? current else {
+            if currentSourceID == appleMusic.bundleID || currentSourceID == spotify.bundleID {
+                scriptedHold = nil
+                recompute()
+            }
+            return
+        }
+        if !chosen.playing && currentSourceID != chosen.bundleID {
+            // 暂停的脚本源只有在没有别的声音、也没有停在别的暂停源上时才能重新占岛，
+            // 否则会从 B站/网易云 的暂停画面手里把岛抢走。
+            if let activity = latestActivity, activity.bundleID != chosen.bundleID { return }
+            if latestNetease?.playing == true { return }
+            if currentSourceID == BiliRemote.bundleID || currentSourceID == "netease" { return }
+        }
+        scriptedHold = chosen
+        // 走统一优先级：暂停的 Apple Music 不能盖掉正在播放的 B站/其他应用。
+        applyPriority()
+    }
+
+    private func applyScripted(_ track: ScriptedTrack) {
+        guard track.hasTrack else { return }
+        placeholderWork?.cancel()
+        placeholderWork = nil
+        usingNetease = false
+        usingScripted = true
+        // 切到脚本源后，B站 的暂停占位不能继续压着；它真在播放时会被 activity 重新接回来。
+        biliHold = nil
+        stopBiliPolling()
+
+        if currentSourceID == track.bundleID,
+           nowPlaying.title == track.title,
+           nowPlaying.artist == track.artist {
+            var next = nowPlaying
+            next.duration = track.duration
+            next.elapsed = track.elapsed
+            next.rate = track.playing ? 1 : 0
+            if next.duration != nowPlaying.duration
+                || abs(next.elapsed - nowPlaying.elapsed) > 0.4
+                || next.rate != nowPlaying.rate {
+                nowPlaying = next
+                baseElapsed = track.elapsed
+                baseStamp = Date()
+            }
+            return
+        }
+
+        currentSourceID = track.bundleID
+        baseElapsed = track.elapsed
+        baseStamp = Date()
+
+        var next = nowPlaying
+        if next.title != track.title || next.artist != track.artist {
+            next = NowPlaying()
+        }
+        next.title = track.title
+        next.artist = track.artist
+        next.album = track.album
+        next.duration = track.duration
+        next.elapsed = track.elapsed
+        next.rate = track.playing ? 1 : 0
+        // appName 留空：脚本源有完整曲目，按普通曲目显示封面、歌词和完整控制。
+        next.appName = ""
+        if next.artwork == nil,
+           let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: track.bundleID) {
+            next.artwork = NSWorkspace.shared.icon(forFile: appURL.path)
+        }
+        nowPlaying = next
+        updateAccent(next.artwork)
+        loadArtwork(for: track)
+    }
+
+    private func loadArtwork(for track: ScriptedTrack) {
+        let key = "\(track.kind.rawValue)|\(track.title)|\(track.artist)"
+        guard key != artworkKey else { return }
+        artworkKey = key
+        artworkTask?.cancel()
+        if let url = track.artworkURL {
+            downloadArtwork(url, key: key)
+            return
+        }
+        guard track.kind == .appleMusic else { return }
+        iTunesArtworkURL(title: track.title, artist: track.artist) { [weak self] url in
+            guard let self, let url else { return }
+            self.downloadArtwork(url, key: key)
+        }
+    }
+
+    private func iTunesArtworkURL(title: String, artist: String, completion: @escaping (URL?) -> Void) {
+        var components = URLComponents(string: "https://itunes.apple.com/search")
+        components?.queryItems = [
+            URLQueryItem(name: "term", value: artist.isEmpty ? title : "\(title) \(artist)"),
+            URLQueryItem(name: "entity", value: "song"),
+            URLQueryItem(name: "limit", value: "1"),
+            // 中国区商店对不少中文歌返回空结果；美区目录通常能查到同一张封面。
+            URLQueryItem(name: "country", value: "us")
+        ]
+        guard let url = components?.url else {
+            completion(nil)
+            return
+        }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data,
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let results = object["results"] as? [[String: Any]],
+                  let raw = results.first?["artworkUrl100"] as? String,
+                  let artwork = URL(string: raw.replacingOccurrences(of: "100x100bb", with: "600x600bb")) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            DispatchQueue.main.async { completion(artwork) }
+        }.resume()
+    }
+
+    private func downloadArtwork(_ url: URL, key: String) {
+        artworkTask = URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+            guard let data, let image = NSImage(data: data) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.artworkKey == key else { return }
+                self.nowPlaying.artwork = image
+                self.updateAccent(image)
+            }
+        }
+        artworkTask?.resume()
     }
 
     // MARK: - 数据落地
@@ -157,6 +344,19 @@ final class MediaController: ObservableObject {
             applyNetease(state)
             return
         }
+        // Apple Music / Spotify 正在播放时优先于普通外部源：脚本能拿到完整曲目和封面。
+        if let track = scriptedHold, track.playing {
+            applyScripted(track)
+            return
+        }
+        // 脚本源暂停时，AudioActivity 还会把它当成「正在播放声音」保留几秒；
+        // 这时用脚本里的真实曲目压住占位，但不能压住另一个真的在出声的应用。
+        if let track = scriptedHold, !track.playing,
+           currentSourceID == track.bundleID,
+           !(activity != nil && activity!.bundleID != track.bundleID) {
+            applyScripted(track)
+            return
+        }
         if let activity {
             applyActivity(activity)
             return
@@ -181,6 +381,10 @@ final class MediaController: ObservableObject {
         placeholderWork = nil
         preferredID = nil
         biliHold = nil
+        scriptedHold = nil
+        usingScripted = false
+        artworkKey = ""
+        artworkTask?.cancel()
         stopBiliPolling()
         lastBiliElapsed = nil
         lastBiliStamp = nil
@@ -289,7 +493,13 @@ final class MediaController: ObservableObject {
         let title = contentTitle.isEmpty ? appName : contentTitle
         let artist = contentTitle.isEmpty ? "正在播放声音" : appName
         let isBili = source.bundleID == BiliRemote.bundleID
-        if isBili { biliHold = source }
+        usingScripted = false
+        if isBili {
+            biliHold = source
+        } else {
+            biliHold = nil
+            stopBiliPolling()
+        }
         let snapshot = isBili ? BiliRemote.shared.snapshot() : nil
         let hasAudio = latestActivity?.bundleID == source.bundleID
         let sameContent = !usingNetease && nowPlaying.appName == appName && nowPlaying.title == title
@@ -345,6 +555,9 @@ final class MediaController: ObservableObject {
         placeholderWork?.cancel()
         placeholderWork = nil
         usingNetease = true
+        usingScripted = false
+        biliHold = nil
+        stopBiliPolling()
         currentSourceID = "netease"
         baseElapsed = state.elapsed
         baseStamp = Date()
@@ -413,7 +626,7 @@ final class MediaController: ObservableObject {
     }
 
     func refresh() {
-        guard !usingNetease, !nowPlaying.isExternal else { return }
+        guard !usingNetease, !usingScripted, !nowPlaying.isExternal else { return }
         bridge.fetchInfo { [weak self] raw in
             Task { @MainActor in
                 guard let self else { return }
@@ -487,6 +700,14 @@ final class MediaController: ObservableObject {
     // MARK: - 控制
 
     func togglePlayPause() {
+        if let remote = activeScriptedRemote {
+            remote.toggle()
+            nowPlaying.rate = nowPlaying.rate > 0 ? 0 : 1
+            baseElapsed = nowPlaying.elapsed
+            baseStamp = Date()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.pollScripted() }
+            return
+        }
         if currentSourceID == BiliRemote.bundleID {
             guard BiliRemote.shared.toggle() else {
                 DebugLog.line("bili toggle failed")
@@ -512,15 +733,31 @@ final class MediaController: ObservableObject {
     }
 
     func next() {
+        if let remote = activeScriptedRemote {
+            remote.next()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.pollScripted() }
+            return
+        }
         if usingNetease { netease.next(); return }
         bridge.send(.nextTrack)
         scheduleRefresh(delay: 0.5)
     }
 
     func previous() {
+        if let remote = activeScriptedRemote {
+            remote.previous()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.pollScripted() }
+            return
+        }
         if usingNetease { netease.previous(); return }
         bridge.send(.previousTrack)
         scheduleRefresh(delay: 0.5)
+    }
+
+    private var activeScriptedRemote: ScriptedMusicRemote? {
+        if currentSourceID == appleMusic.bundleID { return appleMusic }
+        if currentSourceID == spotify.bundleID { return spotify }
+        return nil
     }
 
     func seek(to seconds: Double) {
@@ -533,6 +770,14 @@ final class MediaController: ObservableObject {
             lastBiliElapsed = target
             lastBiliStamp = Date()
             BiliRemote.shared.seek(to: target)
+            return
+        }
+        if let remote = activeScriptedRemote {
+            let target = nowPlaying.duration > 0 ? min(max(0, seconds), nowPlaying.duration) : max(0, seconds)
+            nowPlaying.elapsed = target
+            baseElapsed = target
+            baseStamp = Date()
+            remote.seek(to: target)
             return
         }
         if nowPlaying.isExternal { return }
