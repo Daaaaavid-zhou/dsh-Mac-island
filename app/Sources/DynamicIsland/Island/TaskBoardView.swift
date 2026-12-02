@@ -110,7 +110,7 @@ final class TaskBarLayerView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        track.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        track.backgroundColor = NSColor.clear.cgColor
         track.cornerRadius = 2
         fill.backgroundColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1).cgColor
         fill.cornerRadius = 1.5
@@ -163,16 +163,9 @@ final class TaskBarLayerView: NSView {
         guard width > 0 else { return }
         let height = barHeight
         let y = (bounds.height - height) / 2
-        // 没有 todo 时留空轨，但用一条低饱和蓝线表示任务仍在运行，不伪造百分比。
-        if running, progress == nil {
-            track.backgroundColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 0.34).cgColor
-            track.shadowColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1).cgColor
-            track.shadowOpacity = 0.35
-            track.shadowRadius = 2
-        } else {
-            track.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
-            track.shadowOpacity = 0
-        }
+        // 空轨不画颜色：没有进度的部分就是黑色岛体，只显示已经走到的进度条。
+        track.backgroundColor = NSColor.clear.cgColor
+        track.shadowOpacity = 0
         // 只按真实 todo 比例画；没有可靠总数时留空轨，但在起点加一颗渐变光点表示运行中。
         let segmentWidth = progress.map { max(0, min(width, width * $0)) } ?? 0
         let showLiveDot = running && segmentWidth < 1

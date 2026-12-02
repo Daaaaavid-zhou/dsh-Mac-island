@@ -505,3 +505,8 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - HarnessTask 增加 turnStartedAt（sessionListMetadata.lastPromptAt，即当前 turn 起点）；没有 todo 时 progress = 0.9 * (1 - exp(-elapsed/600))，2% 起步、封顶 90%，有 todo 仍用真实完成比例
 - HarnessService 扫描间隔 4s→1s，任务条和任务面板每秒平滑更新；新 turn 会重新从 2% 开始
 - 版本 0.5.31 / build 46
+
+## 0.5.32 只显示进度条（2026-12-02 中午）
+- 用户 m14126：「不要有颜色的空轨，只显示进度条」
+- TaskBoardView / CollapsedTaskBarView 去掉运行中蓝色空轨与白色空轨：track 始终透明，没有进度的部分就是黑色岛体，只保留已走进度、末端渐变光与光点
+- 版本 0.5.32 / build 47
