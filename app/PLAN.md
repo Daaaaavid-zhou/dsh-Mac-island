@@ -492,3 +492,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 用户要求「加上渐变光点」：运行中且没有可见 todo 进度时，在轨道起点画 18pt 蓝色→白色渐变光点，末端一颗白色 glow；不伪造百分比
 - TaskBarLayerView 与 CollapsedTaskBarView 都加；progress 有值时仍走原填充+末端光点
 - 版本 0.5.29 / build 44
+
+## 0.5.30 进度光点跑起来 + 外部媒体显示应用（2026-12-02 中午）
+- 用户 m13650：「任务进度条没有随进度移动啊」；0.5.29 的 18pt 光点固定在起点
+- TaskBarLayerView / CollapsedTaskBarView 在 progress 为 nil 时用 CAKeyframeAnimation 让光点沿整条轨道来回移动（1.7s ease-in-out，autoreverse）；有真实 todo 进度时仍按比例填充，只重建动画，不伪造百分比
+- 用户 m13658：「灵动岛的媒体显示直接显示正在播放媒体的应用」；ExpandedIslandView 外部源主标题改为 appName（B站/Chrome/QuickTime 等），内容标题退到第二行；网易云保持歌名+歌手
+- 实测 QuickTime 播放外部音频：展开岛显示 QuickTime Player / island_test.aiff 和 QuickTime 图标；收起态任务条光点在轨道上来回移动
+- 版本 0.5.30 / build 45；B站专属控制（暂停/进度/跳转）按 m13757 暂不做

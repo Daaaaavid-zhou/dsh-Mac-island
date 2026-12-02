@@ -221,13 +221,13 @@ struct ExpandedIslandView: View {
     private var titleBlock: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(track.title)
+                Text(primaryMediaTitle)
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .allowsTightening(true)
-                Text(track.artist.isEmpty ? "未知歌手" : track.artist)
+                Text(secondaryMediaTitle)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.white.opacity(0.45))
                     .lineLimit(1)
@@ -238,6 +238,25 @@ struct ExpandedIslandView: View {
             // 音波同样交给主视图，这里只留出它占据的宽度
             Color.clear.frame(width: 18, height: 12)
         }
+    }
+
+    /// 外部媒体（B站 / Chrome / 播客等）拿不到曲目时，主标题直接显示正在出声的应用，
+    /// 内容标题退到第二行；这样一眼能看出是哪个应用在放，而不是一条网页标题。
+    private var primaryMediaTitle: String {
+        if track.isExternal {
+            return track.appName.isEmpty ? track.title : track.appName
+        }
+        return track.title
+    }
+
+    private var secondaryMediaTitle: String {
+        if track.isExternal {
+            if track.title.isEmpty || track.title == track.appName {
+                return track.artist.isEmpty ? "正在播放媒体" : track.artist
+            }
+            return track.title
+        }
+        return track.artist.isEmpty ? "未知歌手" : track.artist
     }
 
     /// 当前唱片留在封面位；其余最近的播放源从唱片后面向右滑出，可横向滑动。

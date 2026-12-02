@@ -103,6 +103,9 @@ final class TaskBarLayerView: NSView {
     private var progress: Double?
     private var running = false
     private let barHeight: CGFloat = 4
+    private var liveDotWidth: CGFloat = 0
+    private var liveTrackWidth: CGFloat = 0
+    private let liveAnimationKey = "liveDot"
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -178,7 +181,14 @@ final class TaskBarLayerView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         track.frame = CGRect(x: 0, y: y, width: width, height: height)
-        segment.frame = CGRect(x: 0, y: y, width: glowSpan, height: height)
+        if showLiveDot {
+            updateLiveDot(dotWidth: glowSpan, trackWidth: width, y: y, height: height)
+        } else {
+            segment.removeAnimation(forKey: liveAnimationKey)
+            segment.frame = CGRect(x: 0, y: y, width: glowSpan, height: height)
+            liveDotWidth = 0
+            liveTrackWidth = 0
+        }
         fill.frame = CGRect(x: 0, y: 0, width: segmentWidth, height: height)
         fill.isHidden = showLiveDot
         if showLiveDot {
@@ -201,5 +211,32 @@ final class TaskBarLayerView: NSView {
         glow.position = CGPoint(x: max(0, glowSpan - barHeight / 2), y: height / 2)
         fill.opacity = 1
         CATransaction.commit()
+    }
+
+    /// 没有 todo 时不能伪造百分比，但可以让这颗光点在整条轨道上来回走，
+    /// 明确表示任务还在推进。只在尺寸变化时重建动画，避免每次刷新都跳回起点。
+    private func updateLiveDot(dotWidth: CGFloat, trackWidth: CGFloat, y: CGFloat, height: CGFloat) {
+        guard dotWidth > 0, trackWidth > 0 else { return }
+        segment.position.y = y + height / 2
+        let needsRestart = segment.animation(forKey: liveAnimationKey) == nil
+            || abs(liveDotWidth - dotWidth) > 0.5
+            || abs(liveTrackWidth - trackWidth) > 0.5
+        guard needsRestart else { return }
+
+        segment.removeAnimation(forKey: liveAnimationKey)
+        liveDotWidth = dotWidth
+        liveTrackWidth = trackWidth
+        segment.bounds = CGRect(x: 0, y: 0, width: dotWidth, height: height)
+        segment.position = CGPoint(x: dotWidth / 2, y: y + height / 2)
+
+        let animation = CAKeyframeAnimation(keyPath: "position.x")
+        animation.values = [dotWidth / 2, trackWidth - dotWidth / 2]
+        animation.keyTimes = [0, 1]
+        animation.duration = 1.7
+        animation.autoreverses = true
+        animation.repeatCount = .infinity
+        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        animation.isRemovedOnCompletion = false
+        segment.add(animation, forKey: liveAnimationKey)
     }
 }
