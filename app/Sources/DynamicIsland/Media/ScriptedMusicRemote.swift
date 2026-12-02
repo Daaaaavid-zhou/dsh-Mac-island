@@ -49,12 +49,6 @@ final class ScriptedMusicRemote {
         }
     }
 
-    var displayName: String {
-        switch kind {
-        case .appleMusic: return "Apple Music"
-        case .spotify: return "Spotify"
-        }
-    }
 
     var isRunning: Bool {
         !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty

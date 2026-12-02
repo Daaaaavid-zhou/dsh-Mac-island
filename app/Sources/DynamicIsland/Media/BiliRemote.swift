@@ -1,12 +1,11 @@
 import AppKit
 import ApplicationServices
-import CoreGraphics
 
 /// 哔哩哔哩桌面端的控制桥。
 ///
 /// B站是 Electron 应用，播放器里的播放/暂停按钮和时间文本会暴露在辅助功能树里，
-/// 所以暂停可以直接 AXPress；进度条没有对应的 AX 控件，只能把窗口带到前台后
-/// 在控制层顶部按比例点一下。MediaRemote 在这台机器上读不到 B站，也不能 seek。
+/// 所以暂停可以直接 AXPress；进度只读取展示，不提供 seek。
+/// MediaRemote 在这台机器上读不到 B站，也不能 seek。
 @MainActor
 final class BiliRemote {
     static let shared = BiliRemote()
@@ -21,7 +20,6 @@ final class BiliRemote {
         let pid: pid_t
         let button: AXUIElement
         let row: AXUIElement
-        let overlay: AXUIElement
     }
 
     private var cached: Target?
@@ -29,9 +27,6 @@ final class BiliRemote {
 
     private init() {}
 
-    var isRunning: Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).isEmpty
-    }
 
     /// 读一次当前播放位置和总时长；播放器不在或控件读不到时返回 nil。
     func snapshot() -> Snapshot? {
@@ -53,46 +48,7 @@ final class BiliRemote {
         return result == .success
     }
 
-    /// 跳到指定秒数。B站的进度条没有 AX 控件，必须激活窗口后用鼠标点。
-    @discardableResult
-    func seek(to seconds: Double) -> Bool {
-        guard let target = locate(), let snapshot = snapshot(), snapshot.duration > 0 else { return false }
-        let overlay = frame(of: target.overlay)
-        guard overlay.width > 100, overlay.height > 10 else { return false }
-        let ratio = min(max(seconds / snapshot.duration, 0), 1)
-        let point = CGPoint(x: overlay.minX + overlay.width * CGFloat(ratio), y: overlay.minY + 5)
 
-        let previous = NSWorkspace.shared.frontmostApplication
-        guard let app = NSRunningApplication(processIdentifier: target.pid) else { return false }
-        _ = app.activate(options: [.activateAllWindows])
-        usleep(350_000)
-        // 激活失败时绝不能点，否则坐标会落到当前前台应用上。
-        guard app.isActive else {
-            previous?.activate(options: [.activateAllWindows])
-            return false
-        }
-
-        // 先移动鼠标，让播放器把底部控制层显出来，再点进度条。
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
-                mouseCursorPosition: point, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
-        usleep(450_000)
-        CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
-                mouseCursorPosition: point, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
-        usleep(70_000)
-        CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
-                mouseCursorPosition: point, mouseButton: .left)?
-            .post(tap: .cghidEventTap)
-
-        // 点完把焦点还给原来的应用，避免 island 点一次进度条就抢走前台。
-        if let previous, previous.processIdentifier != target.pid {
-            usleep(120_000)
-            previous.activate(options: [.activateAllWindows])
-        }
-        DebugLog.line("bili seek seconds=\(Int(seconds)) ratio=\(String(format: "%.2f", ratio))")
-        return true
-    }
 
     // MARK: - 定位
 
@@ -105,10 +61,9 @@ final class BiliRemote {
         guard let pid = currentPID(),
               let window = playerWindow(pid: pid),
               let button = firstPlayButton(in: window),
-              let row = parent(of: button),
-              let overlay = parent(of: row)
+              let row = parent(of: button)
         else { return nil }
-        let target = Target(pid: pid, button: button, row: row, overlay: overlay)
+        let target = Target(pid: pid, button: button, row: row)
         cached = target
         return target
     }
@@ -153,9 +108,9 @@ final class BiliRemote {
     }
 
     private func validRow(_ target: Target) -> AXUIElement? {
-        guard string(target.button, kAXDescriptionAttribute as String).contains("播放") else { return nil }
-        let overlay = frame(of: target.overlay)
-        guard overlay.width > 100, overlay.height > 10 else { return nil }
+        guard string(target.button, kAXDescriptionAttribute as String).contains("播放"),
+              timeTexts(in: target.row).count >= 2
+        else { return nil }
         return target.row
     }
 
@@ -227,19 +182,4 @@ final class BiliRemote {
         return ""
     }
 
-    private func frame(of element: AXUIElement) -> CGRect {
-        var positionValue: CFTypeRef?
-        var sizeValue: CFTypeRef?
-        var point = CGPoint.zero
-        var size = CGSize.zero
-        if AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue) == .success,
-           let value = positionValue {
-            AXValueGetValue(value as! AXValue, .cgPoint, &point)
-        }
-        if AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue) == .success,
-           let value = sizeValue {
-            AXValueGetValue(value as! AXValue, .cgSize, &size)
-        }
-        return CGRect(origin: point, size: size)
-    }
 }

@@ -768,17 +768,6 @@ final class MediaController: ObservableObject {
     }
 
     func seek(to seconds: Double) {
-        if currentSourceID == BiliRemote.bundleID {
-            guard nowPlaying.duration > 0 else { return }
-            let target = min(max(0, seconds), nowPlaying.duration)
-            nowPlaying.elapsed = target
-            baseElapsed = target
-            baseStamp = Date()
-            lastBiliElapsed = target
-            lastBiliStamp = Date()
-            BiliRemote.shared.seek(to: target)
-            return
-        }
         if let remote = activeScriptedRemote {
             let target = nowPlaying.duration > 0 ? min(max(0, seconds), nowPlaying.duration) : max(0, seconds)
             nowPlaying.elapsed = target

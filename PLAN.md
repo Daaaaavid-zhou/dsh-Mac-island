@@ -544,3 +544,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - README、市场简介、B站 截图同步改为只读进度
 - 实测：B站 13:20 视频，岛上点进度条后时间从 0:24 正常走到 0:27，没有跳到 6:40，B站 也没有被切到前台
 - 版本 0.5.36 / build 51
+
+## 0.5.37 精简媒体控制代码（2026-12-02 下午）
+- 用户 m16459：「精简一下代码，不要影响任何正常功能」
+- BiliRemote 删除 0.5.36 已无入口的 seek 路径：seek(to:)、Target.overlay、frame(of:)、isRunning、CoreGraphics 导入；文件从约 245 行降到 185 行，播放/暂停、读时间、定位窗口不变
+- MediaController.seek(to:) 删除 B站 分支，只保留 Apple Music/Spotify 脚本源；B站 进度条本来就是只读
+- ScriptedMusicRemote 删除未使用的 displayName
+- 静态 diff 确认只删死代码；debug 构建通过，B站 岛上仍显示「哔哩哔哩 / 进度仅供查看」，Apple Music 控制路径未改
+- 版本 0.5.37 / build 52
