@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// 无媒体播放时，右半边显示今日日程。
@@ -28,7 +29,7 @@ struct AgendaView: View {
 
             ZStack(alignment: .topLeading) {
                 if !calendar.isComposing {
-                    // 整个标题以下都是新建入口，不再只靠最下面那条空白。
+                    // 整个标题以下都是新建入口；已有日程的行/删除按钮会盖在它上面。
                     Color.clear
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle())
@@ -37,49 +38,83 @@ struct AgendaView: View {
                 }
 
                 content
-                    .allowsHitTesting(calendar.isComposing)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    /// 内容只占自己的高度，下面空白留给背景的新建手势。
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             if calendar.isComposing {
                 composer
-                existingItems
+                if calendar.draftTimeField == nil {
+                    existingItems
+                }
             } else if !calendar.authorized {
                 Text(calendar.status == .notDetermined ? "授权后这里会列出今天的会议与提醒" : "在系统设置的隐私与安全性里允许日历访问")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.white.opacity(0.30))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 3)
+                    .allowsHitTesting(false)
             } else if calendar.items.isEmpty {
                 Text(calendar.isToday ? "今日没有更多安排，点击以添加" : "这天没有安排，点击以添加")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.white.opacity(0.38))
                     .padding(.top, 3)
+                    .allowsHitTesting(false)
             } else {
                 existingItems
             }
-            Spacer(minLength: 0)
+
+            if let error = calendar.agendaError {
+                Text(error)
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(.orange.opacity(0.85))
+                    .lineLimit(1)
+                    .padding(.top, 4)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private var existingItems: some View {
         VStack(alignment: .leading, spacing: 7) {
             ForEach(calendar.items) { item in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .center, spacing: 6) {
                     Text(item.allDay ? "全天" : Self.clock.string(from: item.start))
                         .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.35))
                         .frame(width: 32, alignment: .leading)
+
                     Text(item.title)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.white.opacity(0.82))
                         .lineLimit(1)
+                        .layoutPriority(1)
+
+                    Spacer(minLength: 2)
+
+                    if calendar.hoveredAgendaID == item.id {
+                        Button {
+                            calendar.delete(item)
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .frame(width: 13, height: 13)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.white.opacity(0.48))
+                        .help("删除日程")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onHover { hovering in
+                    calendar.setHoveredAgenda(hovering ? item.id : nil)
                 }
             }
         }
@@ -110,7 +145,7 @@ struct AgendaView: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 8.5, weight: .semibold))
-                        .frame(width: 13, height: 13)
+                        .frame(width: 14, height: 14)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -137,12 +172,18 @@ struct AgendaView: View {
                     } label: {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 14, height: 14)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(calendar.canAddDraft ? Color.white.opacity(0.88) : Color.white.opacity(0.16))
                     .disabled(!calendar.canAddDraft)
                     .help("添加日程")
+                }
+
+                if let field = calendar.draftTimeField {
+                    timeEditor(field)
+                        .padding(.top, 1)
                 }
             }
 
@@ -165,80 +206,79 @@ struct AgendaView: View {
         }
     }
 
+    /// 点时间只切换内联选择器；选择器完全画在右栏里，不会伸出岛的下边界。
     private func timeButton(_ field: CalendarService.DraftTimeField) -> some View {
         let date = field == .start ? calendar.draftStart : calendar.draftEnd
         return Button {
-            calendar.draftTimeField = field
+            calendar.draftTimeField = calendar.draftTimeField == field ? nil : field
         } label: {
             Text(Self.clock.string(from: date))
                 .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.72))
+                .foregroundStyle(calendar.draftTimeField == field ? .white : .white.opacity(0.72))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("修改时间")
-        .popover(isPresented: popoverBinding(for: field), arrowEdge: .bottom) {
-            VStack(spacing: 9) {
-                HStack(spacing: 1) {
-                    Menu {
-                        ForEach(0..<24, id: \.self) { hour in
-                            Button(String(format: "%02d", hour)) {
-                                setDraftTime(field, hour: hour)
-                            }
-                        }
-                    } label: {
-                        Text(String(format: "%02d", Calendar.current.component(.hour, from: draftDate(field))))
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
+    }
 
-                    Text(":")
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-
-                    Menu {
-                        ForEach(minuteChoices(field), id: \.self) { minute in
-                            Button(String(format: "%02d", minute)) {
-                                setDraftTime(field, minute: minute)
-                            }
-                        }
-                    } label: {
-                        Text(String(format: "%02d", Calendar.current.component(.minute, from: draftDate(field))))
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                }
-
-                Button("完成") { calendar.draftTimeField = nil }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
+    /// 上下滚动/拖动的双滚轮，完全画在右栏里，不会伸出岛的下边界。
+    private func timeEditor(_ field: CalendarService.DraftTimeField) -> some View {
+        let date = draftDate(field)
+        let hour = Calendar.current.component(.hour, from: date)
+        let minute = Calendar.current.component(.minute, from: date)
+        return HStack(spacing: 1) {
+            wheelColumn(value: hour, range: 0...23) { delta in
+                setDraftTime(field, hour: (hour + delta + 24) % 24)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .preferredColorScheme(.dark)
+            Text(":")
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.5))
+            wheelColumn(value: minute, range: 0...59) { delta in
+                setDraftTime(field, minute: (minute + delta + 60) % 60)
+            }
         }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.black.opacity(0.94))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.6)
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .preferredColorScheme(.dark)
+    }
+
+    /// 三行滚轮外观：上一条、当前值、下一条；手指/鼠标上下划一格改一格。
+    private func wheelColumn(value: Int, range: ClosedRange<Int>, onStep: @escaping (Int) -> Void) -> some View {
+        let previous = value == range.lowerBound ? range.upperBound : value - 1
+        let next = value == range.upperBound ? range.lowerBound : value + 1
+        return VStack(spacing: 1) {
+            Text(String(format: "%02d", previous))
+                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.25))
+            Text(String(format: "%02d", value))
+                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white)
+                .frame(height: 20)
+            Text(String(format: "%02d", next))
+                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.25))
+        }
+        .frame(width: 34, height: 54)
+        .contentShape(Rectangle())
+        .overlay {
+            ScrollStepView { delta in
+                onStep(delta)
+            }
+        }
+        .help("上下滑动调整")
     }
 
     private func draftDate(_ field: CalendarService.DraftTimeField) -> Date {
         field == .start ? calendar.draftStart : calendar.draftEnd
-    }
-
-    /// 分钟菜单按 5 分钟一格，当前分钟不在格点上时也保留，避免选中项丢失。
-    private func minuteChoices(_ field: CalendarService.DraftTimeField) -> [Int] {
-        var values = Array(stride(from: 0, to: 60, by: 5))
-        let current = Calendar.current.component(.minute, from: draftDate(field))
-        if !values.contains(current) {
-            values.append(current)
-            values.sort()
-        }
-        return values
     }
 
     private func setDraftTime(_ field: CalendarService.DraftTimeField, hour: Int? = nil, minute: Int? = nil) {
@@ -253,15 +293,6 @@ struct AgendaView: View {
         } else {
             calendar.draftEnd = updated
         }
-    }
-
-    private func popoverBinding(for field: CalendarService.DraftTimeField) -> Binding<Bool> {
-        Binding(
-            get: { calendar.draftTimeField == field },
-            set: { shown in
-                if !shown, calendar.draftTimeField == field { calendar.draftTimeField = nil }
-            }
-        )
     }
 
     private var header: some View {
@@ -295,5 +326,55 @@ struct AgendaView: View {
         }
         .foregroundStyle(.white.opacity(0.32))
         .padding(.bottom, 6)
+    }
+}
+/// 透明的滚动/拖拽捕获层：鼠标滚轮和上下拖动都转成 ±1。
+private struct ScrollStepView: NSViewRepresentable {
+    var onStep: (Int) -> Void
+
+    func makeNSView(context: Context) -> ScrollStepNSView {
+        let view = ScrollStepNSView()
+        view.onStep = onStep
+        return view
+    }
+
+    func updateNSView(_ nsView: ScrollStepNSView, context: Context) {
+        nsView.onStep = onStep
+    }
+}
+
+private final class ScrollStepNSView: NSView {
+    var onStep: ((Int) -> Void)?
+    private var lastY: CGFloat?
+    private var accumulated: CGFloat = 0
+
+    override func scrollWheel(with event: NSEvent) {
+        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.deltaY * 8
+        accumulated += delta
+        if abs(accumulated) >= 7 {
+            onStep?(accumulated > 0 ? 1 : -1)
+            accumulated = 0
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        lastY = convert(event.locationInWindow, from: nil).y
+        accumulated = 0
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let lastY else { return }
+        let y = convert(event.locationInWindow, from: nil).y
+        accumulated += y - lastY
+        self.lastY = y
+        if abs(accumulated) >= 10 {
+            onStep?(accumulated > 0 ? 1 : -1)
+            accumulated = 0
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        lastY = nil
+        accumulated = 0
     }
 }

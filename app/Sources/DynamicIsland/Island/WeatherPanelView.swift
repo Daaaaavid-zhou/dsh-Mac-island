@@ -135,7 +135,7 @@ struct WeatherDetailView: View {
                     }
 
                     // 把下面两行从板块底部提上来，贴近当前温度。
-                    Spacer().frame(height: 20)
+                    Spacer().frame(height: 2)
 
                     bottomHint
 

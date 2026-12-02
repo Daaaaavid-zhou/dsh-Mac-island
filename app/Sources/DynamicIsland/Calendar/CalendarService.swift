@@ -33,6 +33,10 @@ final class CalendarService: ObservableObject {
     @Published private(set) var draftError: String?
     /// 正在编辑的是开始时间还是结束时间；nil 表示没有弹层。
     @Published var draftTimeField: DraftTimeField?
+    /// 鼠标悬停的日程行，右侧据此显示垃圾桶。
+    @Published var hoveredAgendaID: String?
+    /// 删除日程失败时的短提示。
+    @Published private(set) var agendaError: String?
 
     enum DraftTimeField: Equatable {
         case start
@@ -74,6 +78,8 @@ final class CalendarService: ObservableObject {
         if isComposing { IslandWindowController.shared?.endComposerFocus() }
         isComposing = false
         draftError = nil
+        hoveredAgendaID = nil
+        agendaError = nil
         if let month = cal.date(from: cal.dateComponents([.year, .month], from: day)), month != displayMonth {
             displayMonth = month
         }
@@ -91,6 +97,8 @@ final class CalendarService: ObservableObject {
         if isComposing { IslandWindowController.shared?.endComposerFocus() }
         isComposing = false
         draftError = nil
+        hoveredAgendaID = nil
+        agendaError = nil
         let day = cal.startOfDay(for: target)
         displayMonth = cal.date(from: cal.dateComponents([.year, .month], from: day)) ?? day
         selectedDate = day
@@ -134,6 +142,8 @@ final class CalendarService: ObservableObject {
             ]
             return
         }
+        hoveredAgendaID = nil
+        agendaError = nil
         status = EKEventStore.authorizationStatus(for: .event)
         guard authorized else {
             if !items.isEmpty { items = [] }
@@ -179,6 +189,8 @@ final class CalendarService: ObservableObject {
         draftStart = defaultDraftStart()
         draftEnd = draftStart.addingTimeInterval(3600)
         draftTimeField = nil
+        hoveredAgendaID = nil
+        agendaError = nil
         isComposing = true
         IslandWindowController.shared?.focusComposer()
         DebugLog.line("calendar.compose date=\(selectedDate)")
@@ -227,6 +239,30 @@ final class CalendarService: ObservableObject {
             draftError = error.localizedDescription
             DebugLog.line("calendar.add failed \(error.localizedDescription)")
         }
+    }
+
+    /// 点行尾垃圾桶直接删掉这条日程，不再二次确认。
+    func delete(_ item: AgendaItem) {
+        guard authorized else { return }
+        hoveredAgendaID = nil
+        agendaError = nil
+        guard let event = store.event(withIdentifier: item.id) else {
+            reload()
+            agendaError = "这条日程已经不存在"
+            return
+        }
+        do {
+            try store.remove(event, span: .thisEvent, commit: true)
+            DebugLog.line("calendar.delete \(item.title)")
+            reload()
+        } catch {
+            agendaError = "删除失败：\(error.localizedDescription)"
+            DebugLog.line("calendar.delete failed \(error.localizedDescription)")
+        }
+    }
+
+    func setHoveredAgenda(_ id: String?) {
+        if hoveredAgendaID != id { hoveredAgendaID = id }
     }
 
     private func defaultDraftStart() -> Date {
