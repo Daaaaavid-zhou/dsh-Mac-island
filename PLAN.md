@@ -505,3 +505,18 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - HarnessTask 增加 turnStartedAt（sessionListMetadata.lastPromptAt，即当前 turn 起点）；没有 todo 时 progress = 0.9 * (1 - exp(-elapsed/600))，2% 起步、封顶 90%，有 todo 仍用真实完成比例
 - HarnessService 扫描间隔 4s→1s，任务条和任务面板每秒平滑更新；新 turn 会重新从 2% 开始
 - 版本 0.5.31 / build 46
+
+## 0.5.32 去掉有颜色的空轨（2026-12-02 中午）
+- 用户 m14126：「不要有颜色的空轨，只显示进度条」
+- TaskBarLayerView / CollapsedTaskBarView 的轨道改为透明、去阴影：没有走到的部分就是黑色岛体，只保留已经走到的进度条；有 todo 时仍按 completed/total 填充，无 todo 时按 turn 时间估算
+- 版本 0.5.32 / build 47
+
+## 0.5.33 控制 B站桌面端：暂停、进度与跳转（2026-12-02 下午）
+- 用户 m14388 明确「B站播放我指的是B站软件」，需要暂停/播放、进度显示和可跳转时间
+- AudioActivity：CoreAudio 探测到的 `com.bilibili.bilibiliPC.helper` 归一到宿主 `com.bilibili.bilibiliPC`，否则岛只认成匿名外部声音；启动时已在播放的源也调用 promoteBaseline，修掉启动后不显示的问题
+- 新增 Media/BiliRemote.swift：按 bundle id 找 B站播放器窗口，从「播放/暂停」按钮所在行的两个时间文本读当前/总时长；暂停用 AXPress，不需要前台；跳转没有 AX 控件，先把 B站 激活并确认 isActive，再在控制层顶部按比例点一下，随后把前台还给原应用；激活失败直接放弃，绝不向错误窗口发点击
+- MediaController：B站 走 BiliRemote 取 duration/elapsed，1s 轮询；暂停后 CoreAudio 没声音时用 biliHold 兜底留在岛上；togglePlayPause/seek 优先走 BiliRemote
+- ExpandedIslandView：外部源只要有 duration 就显示进度条和播放/暂停按钮，右侧提示「拖动进度条跳转」
+- 首次使用需给灵动岛「辅助功能」权限；拒绝后不重试
+- 实测：B站 播放 20:18 视频，岛上显示 6:55/20:18；点暂停后 B站 时间停住，再点恢复；拖进度条到 75% 后 B站 跳到 15:28 并继续播放；收起态图标/波形正常
+- 版本 0.5.33 / build 48

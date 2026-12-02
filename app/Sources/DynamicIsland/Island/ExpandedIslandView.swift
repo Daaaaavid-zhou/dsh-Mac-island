@@ -120,7 +120,7 @@ struct ExpandedIslandView: View {
 
     /// 外部音源（视频 / 播客 / 别的播放器）拿不到歌词，右栏只留一句说明。
     private var externalColumn: some View {
-        Text("暂未找到歌词")
+        Text(track.duration > 0 ? "拖动进度条跳转" : "暂未找到歌词")
             .font(.system(size: 11.5))
             .foregroundStyle(.white.opacity(0.34))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -170,6 +170,11 @@ struct ExpandedIslandView: View {
                 progressBlock
                 Spacer(minLength: 6)
                 controls
+            } else if track.duration > 0 {
+                // B站等外部视频：有 AX 读到的时长时才显示进度和播放控制。
+                progressBlock
+                Spacer(minLength: 6)
+                externalControls
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -315,6 +320,20 @@ struct ExpandedIslandView: View {
             .font(.system(size: 9.5, weight: .medium, design: .monospaced))
             .foregroundStyle(.white.opacity(0.32))
         }
+    }
+
+    /// 外部视频只保留播放/暂停；上一首/下一首和循环模式属于音乐播放器。
+    private var externalControls: some View {
+        HStack(spacing: 18) {
+            Button { media.togglePlayPause() } label: {
+                Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 19))
+            }
+            .help(track.isPlaying ? "暂停" : "播放")
+        }
+        .buttonStyle(IslandButtonStyle())
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity)
     }
 
     private var controls: some View {

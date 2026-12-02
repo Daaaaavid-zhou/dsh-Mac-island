@@ -31,6 +31,11 @@ final class MediaController: ObservableObject {
     private var latestActivity: AudioActivity.Source?
     private var usingNetease = false
     private var lastAccentSource: NSImage?
+    /// B站暂停后 CoreAudio 不再有输出，但播放器还在，需要把它留在岛上才能继续播放。
+    private var biliHold: AudioActivity.Source?
+    private var biliTimer: Timer?
+    private var lastBiliElapsed: Double?
+    private var lastBiliStamp: Date?
     /// 用户在封面上手动选过的源，优先于自动优先级；源消失时自动失效。
     private var preferredID: String?
     /// 手动切到某个正在静音的应用时的占位定时器：几秒内还没出声就撤掉。
@@ -100,10 +105,17 @@ final class MediaController: ObservableObject {
     func setActive(_ value: Bool) {
         guard active != value else { return }
         active = value
-        guard value else { return }
+        guard value else {
+            stopBiliPolling()
+            return
+        }
         baseStamp = Date()
         baseElapsed = nowPlaying.elapsed
         refresh()
+        if currentSourceID == BiliRemote.bundleID {
+            refreshBili()
+            startBiliPolling()
+        }
     }
 
     // MARK: - 数据落地
@@ -149,6 +161,11 @@ final class MediaController: ObservableObject {
             applyActivity(activity)
             return
         }
+        // B站暂停后没有音频输出，但播放器窗口还在：继续显示它，才能从岛上点播放。
+        if let hold = biliHold, BiliRemote.shared.snapshot() != nil {
+            applyActivity(hold)
+            return
+        }
         // 别的声音都停了，但网易云里还停着一首歌：保留暂停画面，等用户自己继续
         if let state, state.hasTrack {
             applyNetease(state)
@@ -163,6 +180,10 @@ final class MediaController: ObservableObject {
         placeholderWork?.cancel()
         placeholderWork = nil
         preferredID = nil
+        biliHold = nil
+        stopBiliPolling()
+        lastBiliElapsed = nil
+        lastBiliStamp = nil
         guard nowPlaying.hasTrack || usingNetease else { return }
         usingNetease = false
         lastAccentSource = nil
@@ -259,6 +280,7 @@ final class MediaController: ObservableObject {
     }
 
     /// 外部来源：有窗口标题就显示标题（视频名 / 网页标题），否则退回应用名。
+    /// B站额外从辅助功能树里补上进度和总时长，这样岛上才有可拖的进度条。
     private func applyActivity(_ source: AudioActivity.Source) {
         placeholderWork?.cancel()
         placeholderWork = nil
@@ -266,21 +288,49 @@ final class MediaController: ObservableObject {
         let contentTitle = (source.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let title = contentTitle.isEmpty ? appName : contentTitle
         let artist = contentTitle.isEmpty ? "正在播放声音" : appName
-        // 占位态（已切换 · 播放后显示内容）rate 是 0，不能当成已经显示出内容
-        if !usingNetease, nowPlaying.rate > 0, nowPlaying.appName == appName,
-           nowPlaying.title == title, nowPlaying.artwork != nil { return }
+        let isBili = source.bundleID == BiliRemote.bundleID
+        if isBili { biliHold = source }
+        let snapshot = isBili ? BiliRemote.shared.snapshot() : nil
+        let hasAudio = latestActivity?.bundleID == source.bundleID
+        let sameContent = !usingNetease && nowPlaying.appName == appName && nowPlaying.title == title
+            && nowPlaying.artwork != nil
+
+        // 同一个 B站视频：保留播放/暂停状态，只把 AX 读到的时间写进去。
+        if sameContent, nowPlaying.rate > 0 || (isBili && !hasAudio) {
+            if isBili, let snapshot {
+                var next = nowPlaying
+                next.duration = snapshot.duration
+                next.elapsed = snapshot.elapsed
+                if !hasAudio { next.rate = 0 }
+                nowPlaying = next
+                baseElapsed = snapshot.elapsed
+                baseStamp = Date()
+                lastBiliElapsed = snapshot.elapsed
+                lastBiliStamp = Date()
+                if active { startBiliPolling() }
+            }
+            return
+        }
+
         var next = NowPlaying()
         next.title = title
         next.artist = artist
         next.appName = appName
         next.artwork = source.icon
-        next.rate = 1
+        next.duration = snapshot?.duration ?? 0
+        next.elapsed = snapshot?.elapsed ?? 0
+        next.rate = hasAudio ? 1 : (isBili ? 0 : 1)
         usingNetease = false
         currentSourceID = source.bundleID
-        baseElapsed = 0
+        baseElapsed = next.elapsed
         baseStamp = Date()
+        if isBili, let snapshot {
+            lastBiliElapsed = snapshot.elapsed
+            lastBiliStamp = Date()
+        }
         nowPlaying = next
         updateAccent(source.icon)
+        if isBili, active { startBiliPolling() }
     }
 
     private func applyNetease(_ state: NeteaseState) {
@@ -391,9 +441,64 @@ final class MediaController: ObservableObject {
         }
     }
 
+    // MARK: - B站
+
+    private func startBiliPolling() {
+        guard active, currentSourceID == BiliRemote.bundleID, biliTimer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated { MediaController.shared.refreshBili() }
+        }
+        timer.tolerance = 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        biliTimer = timer
+    }
+
+    private func stopBiliPolling() {
+        biliTimer?.invalidate()
+        biliTimer = nil
+    }
+
+    private func refreshBili() {
+        guard currentSourceID == BiliRemote.bundleID, let snapshot = BiliRemote.shared.snapshot() else { return }
+        let now = Date()
+        var next = nowPlaying
+        next.duration = snapshot.duration
+        next.elapsed = snapshot.elapsed
+        // 用两次采样的位移判断播放/暂停；跳转会产生大跳变，不参与判断。
+        if let last = lastBiliElapsed, let stamp = lastBiliStamp {
+            let interval = now.timeIntervalSince(stamp)
+            let delta = snapshot.elapsed - last
+            if interval > 0.4, abs(delta) < 5 {
+                next.rate = delta > 0.15 ? 1 : 0
+            }
+        } else {
+            next.rate = 1
+        }
+        lastBiliElapsed = snapshot.elapsed
+        lastBiliStamp = now
+        if next.duration != nowPlaying.duration || abs(next.elapsed - nowPlaying.elapsed) > 0.4
+            || next.rate != nowPlaying.rate {
+            nowPlaying = next
+            baseElapsed = snapshot.elapsed
+            baseStamp = now
+        }
+    }
+
     // MARK: - 控制
 
     func togglePlayPause() {
+        if currentSourceID == BiliRemote.bundleID {
+            guard BiliRemote.shared.toggle() else {
+                DebugLog.line("bili toggle failed")
+                return
+            }
+            nowPlaying.rate = nowPlaying.rate > 0 ? 0 : 1
+            baseElapsed = nowPlaying.elapsed
+            baseStamp = Date()
+            lastBiliElapsed = nowPlaying.elapsed
+            lastBiliStamp = Date()
+            return
+        }
         if usingNetease {
             netease.togglePlayPause()
             nowPlaying.rate = nowPlaying.rate > 0 ? 0 : 1
@@ -419,6 +524,17 @@ final class MediaController: ObservableObject {
     }
 
     func seek(to seconds: Double) {
+        if currentSourceID == BiliRemote.bundleID {
+            guard nowPlaying.duration > 0 else { return }
+            let target = min(max(0, seconds), nowPlaying.duration)
+            nowPlaying.elapsed = target
+            baseElapsed = target
+            baseStamp = Date()
+            lastBiliElapsed = target
+            lastBiliStamp = Date()
+            BiliRemote.shared.seek(to: target)
+            return
+        }
         if nowPlaying.isExternal { return }
         nowPlaying.elapsed = seconds
         baseElapsed = seconds

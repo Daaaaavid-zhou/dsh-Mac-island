@@ -75,6 +75,9 @@ final class AudioActivity: ObservableObject {
         guard !started else { return }
         started = true
         applyDetection(AudioScanner.detect(), baseline: true)
+        // 岛上要直接显示“正在播放”的应用：启动时已经在放媒体的（比如先开了 B站 再开岛）
+        // 也立即提升为来源，不用等用户手动点“刷新”。
+        promoteBaseline()
         let t = Timer(timeInterval: 1.5, repeats: true) { _ in
             MainActor.assumeIsolated { AudioActivity.shared.requestScan() }
         }
@@ -90,7 +93,9 @@ final class AudioActivity: ObservableObject {
         guard !detected.isEmpty else { return }
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         var stamp = Date()
-        for source in detected where since[source.pid] == .distantPast {
+        // 启动后第一轮检测时 since 还是 nil（要连续两轮才写入基线），
+        // 所以 nil 和 .distantPast 都要提升，否则“启动时已在播放”永远上不了岛。
+        for source in detected where since[source.pid] == nil || since[source.pid] == .distantPast {
             since[source.pid] = stamp
             stamp = stamp.addingTimeInterval(0.001)
         }
@@ -295,7 +300,9 @@ private enum AudioScanner {
             }
             let name = displayName(pid: pid, bundleID: bundleID)
             if name.isEmpty { continue }
-            result.append(DetectedSource(pid: pid, bundleID: bundleID, name: name))
+            // 音频往往由 Helper 进程输出；岛上统一用宿主 App 的 bundle id，
+            // 这样 B站/Chrome 的播放源、图标和 BiliRemote 才能对上。
+            result.append(DetectedSource(pid: pid, bundleID: host, name: name))
         }
         return result
     }
