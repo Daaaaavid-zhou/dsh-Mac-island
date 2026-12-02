@@ -14,6 +14,8 @@ final class MediaController: ObservableObject {
     @Published private(set) var sources: [PlaybackSource] = []
     /// 当前显示的是哪个源：netease / 应用的 bundleID / 空。
     @Published private(set) var currentSourceID = ""
+    /// 有播放器载着歌但处于暂停：这时不能把「播放源」列表顶上来，列表只给完全没有媒体源时用。
+    @Published private(set) var hasPausedSource = false
 
     private let bridge = MediaRemoteBridge.shared
     private let netease = NeteaseBridge.shared
@@ -180,9 +182,8 @@ final class MediaController: ObservableObject {
             .first { $0.playing }
         guard let playing else {
             scriptedHold = nil
-            if currentSourceID == appleMusic.bundleID || currentSourceID == spotify.bundleID {
-                recompute()
-            }
+            // 暂停后也要重算，否则 hasPausedSource 会一直停在 true，播放源列表永远不回来。
+            recompute()
             return
         }
         scriptedHold = playing
@@ -340,6 +341,10 @@ final class MediaController: ObservableObject {
 
     /// 数据源选择：手动选过的源优先；其次谁在出声用谁；都安静时清空（暂停的画面不保留）。
     private func recompute() {
+        let paused = (latestNetease?.hasTrack == true && latestNetease?.playing == false)
+            || (latestAppleMusic?.hasTrack == true && latestAppleMusic?.playing == false)
+            || (latestSpotify?.hasTrack == true && latestSpotify?.playing == false)
+        if hasPausedSource != paused { hasPausedSource = paused }
         applyPriority()
         rebuildSources()
     }
@@ -497,14 +502,24 @@ final class MediaController: ObservableObject {
     /// 点播放源图标只切显示，不替用户按播放 / 暂停：
     /// 选到没在播放的网易云不会占岛，选到外部应用则把它带到前台并等它自己出声。
     func selectSource(_ id: String) {
+        // 点播放源图标先打开对应软件；即使它已经是当前源，也把窗口带到前台。
+        activateSourceApp(id)
         guard id != currentSourceID else { return }
         preferredID = id
-        if id != "netease",
-           AudioActivity.shared.current?.bundleID != id,
-           let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
-            app.activate(options: [.activateIgnoringOtherApps])
-        }
         recompute()
+    }
+
+    /// 播放源列表的点击语义是「打开这个软件」，不只是切显示。
+    private func activateSourceApp(_ id: String) {
+        let bundleID = id == "netease" ? NeteaseBridge.bundleID : id
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
+            app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+            return
+        }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
     }
 
     /// 外部来源：有窗口标题就显示标题（视频名 / 网页标题），否则退回应用名。

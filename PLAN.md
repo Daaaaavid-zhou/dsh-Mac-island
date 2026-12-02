@@ -640,3 +640,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 实测：空态截图 /tmp/empty_no_takeover.png 只剩「刷新」；点刷新后 /tmp/empty_refresh_after.png 状态正常、无崩溃。
 - 版本 0.5.46 / build 61
 
+## 0.5.47 暂停时不显示播放源列表（2026-12-02 晚）
+- 用户：只是暂停不要显示；播放源列表只在没有可用的媒体源时才显示；点击图标打开对应软件。
+- MediaController 增加 @Published hasPausedSource：网易云 / Apple Music / Spotify 任意一个载着曲目但暂停时为 true；recompute 时更新，acceptScripted 暂停后也重算，避免关掉播放器后标记不回落。
+- ExpandedIslandView 右栏在 hasPausedSource 时显示「播放已暂停」，不再顶出 sourceListColumn；sourceListColumn 只在完全没有媒体源时出现。
+- selectSource 改为先 activateSourceApp：运行中应用 activate，未运行按 bundleID 打开应用；当前源也执行，保证点图标就是打开软件，而不只是切显示。
+- 验证：暂停测试受 Music 库无曲目限制，未能构造真实暂停截图；空态 /tmp/empty_no_takeover.png 仍显示播放源列表（符合“没有媒体源才显示”）；编译通过。
+- 版本 0.5.47 / build 62
+
