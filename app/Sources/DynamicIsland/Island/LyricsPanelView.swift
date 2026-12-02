@@ -47,25 +47,29 @@ struct LyricsPanelView: View {
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 9) {
                             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                                Text(line.text.isEmpty ? " " : line.text)
-                                    .font(.system(
-                                        size: index == currentIndex ? 14.5 : 12,
-                                        weight: index == currentIndex ? .semibold : .regular
-                                    ))
-                                    .foregroundStyle(lineColor(index: index))
-                                    .multilineTextAlignment(.center)
-                                    .lineLimit(2)
-                                    .lineSpacing(1)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, alignment: .center)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { onSeek(line.time) }
-                                    .help("点击跳到这句")
-                                    .accessibilityAddTraits(.isButton)
-                                    .accessibilityHint("跳转到这句歌词")
-                                    .id(line.id)
-                                    .animation(.easeOut(duration: 0.2), value: currentIndex)
-                                    .scaleEffect(index == currentIndex ? 1.0 : 0.985)
+                                Button {
+                                    onSeek(line.time)
+                                } label: {
+                                    Text(line.text.isEmpty ? " " : line.text)
+                                        .font(.system(
+                                            size: index == currentIndex ? 14.5 : 12,
+                                            weight: index == currentIndex ? .semibold : .regular
+                                        ))
+                                        .foregroundStyle(lineColor(index: index))
+                                        .multilineTextAlignment(.center)
+                                        .lineLimit(2)
+                                        .lineSpacing(1)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(maxWidth: .infinity, alignment: .center)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .focusable(false)
+                                .help("点击跳到这句")
+                                .accessibilityHint("跳转到这句歌词")
+                                .id(line.id)
+                                .animation(.easeOut(duration: 0.2), value: currentIndex)
+                                .scaleEffect(index == currentIndex ? 1.0 : 0.985)
                             }
                         }
                         .padding(.vertical, 60)

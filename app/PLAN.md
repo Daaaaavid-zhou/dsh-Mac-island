@@ -464,3 +464,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - ExpandedIslandView 传闭包：duration > 0 才跳，时间夹在 0...duration；MediaController.seek 同步更新 elapsed/baseElapsed/baseStamp 后再发给网易云或 MediaRemote
 - 验证：把 LyricsPanelView 单独放进 NSHostingView，注入 mouseDown/mouseUp，onSeek 成功收到 12.0（PASS hit=12.0）；完整构建 exit 0。屏幕在深夜仍锁定，未能在真实岛上做点按和截图，需解锁后目视确认一次
 - 版本 0.5.24 / build 39
+
+## 0.5.25 歌词点击改为 Button（2026-12-02 凌晨）
+- 0.5.24 的 Text + onTapGesture 在真实窗口里没有触发：解锁后用 /tmp/click 点在歌词行上，日志没有 lyric seek，播放时间继续走；此前的 NSHostingView 隔离测试 PASS 不能代表真实面板
+- LyricsPanelView 每行改为 plain Button，action 直接调用 onSeek(line.time)；外观、字号、当前行高亮、滚动吸附都不变
+- 实测：点「I can see the fire…」后 /tmp/island_ui.log 输出 lyric seek seconds=99 duration=168，播放时间从 1:34 跳到 1:40，截图 /tmp/lyricbtn_after.png
+- 版本 0.5.25 / build 40
