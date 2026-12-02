@@ -74,9 +74,9 @@ final class IslandWindowController {
         // 高度收到 3pt，贴住窗口下边界，左右不再留 18pt 内缩。
         taskBar.frame = NSRect(
             x: IslandMetrics.surfaceBleed,
-            y: 0,
+            y: 4,
             width: container.bounds.width - IslandMetrics.surfaceBleed * 2,
-            height: 3
+            height: 4
         )
         taskBar.autoresizingMask = [.minXMargin, .maxXMargin]
         taskBar.onClick = { [weak self] in self?.openDisplayedTask() }
