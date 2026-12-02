@@ -470,3 +470,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - LyricsPanelView 每行改为 plain Button，action 直接调用 onSeek(line.time)；外观、字号、当前行高亮、滚动吸附都不变
 - 实测：点「I can see the fire…」后 /tmp/island_ui.log 输出 lyric seek seconds=99 duration=168，播放时间从 1:34 跳到 1:40，截图 /tmp/lyricbtn_after.png
 - 版本 0.5.25 / build 40
+
+## 0.5.26 空进度轨可见性（2026-12-02 凌晨）
+- 用户反馈看不到进度条：没有 todo 时只剩空轨，但 3pt / 10% 白在黑色岛上几乎不可见
+- TaskBarLayerView 与 CollapsedTaskBarView 的轨道从 3pt / 0.10 白提到 4pt / 0.22 白，圆角 2；填充逻辑不变，没有 todo 时仍是空轨，不伪造进度
+- 验证：/tmp/tasks_0526.png，展开任务面板里 dsh-Mac-island 行下的空轨清晰可见
+- 版本 0.5.26 / build 41

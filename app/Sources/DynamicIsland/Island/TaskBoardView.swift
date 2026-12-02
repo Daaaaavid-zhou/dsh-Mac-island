@@ -102,13 +102,13 @@ final class TaskBarLayerView: NSView {
     private let segment = CALayer()
     private var progress: Double?
     private var running = false
-    private let barHeight: CGFloat = 3
+    private let barHeight: CGFloat = 4
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        track.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
-        track.cornerRadius = 1.5
+        track.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        track.cornerRadius = 2
         fill.backgroundColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1).cgColor
         fill.cornerRadius = 1.5
         spill.colors = [

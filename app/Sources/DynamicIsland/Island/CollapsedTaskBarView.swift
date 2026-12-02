@@ -11,7 +11,7 @@ final class CollapsedTaskBarView: NSView {
     /// 装 fill / spill / glow 的容器。
     private let segment = CALayer()
     private let inset: CGFloat = 0
-    private let barHeight: CGFloat = 3
+    private let barHeight: CGFloat = 4
     private let maskLayer = CAShapeLayer()
     var onClick: (() -> Void)?
 
@@ -22,8 +22,8 @@ final class CollapsedTaskBarView: NSView {
         maskLayer.fillColor = NSColor.black.cgColor
         layer?.mask = maskLayer
 
-        track.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
-        track.cornerRadius = 1.5
+        track.backgroundColor = NSColor.white.withAlphaComponent(0.22).cgColor
+        track.cornerRadius = 2
         fill.backgroundColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1).cgColor
         fill.cornerRadius = 1.5
         spill.colors = [NSColor.white.withAlphaComponent(0).cgColor, NSColor.white.withAlphaComponent(0.9).cgColor]
