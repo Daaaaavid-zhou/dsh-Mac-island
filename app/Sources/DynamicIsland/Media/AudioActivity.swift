@@ -64,10 +64,18 @@ final class AudioActivity: ObservableObject {
 
     private init() {
         if let saved = UserDefaults.standard.array(forKey: Self.recentKey) as? [[String: String]] {
-            recent = saved.compactMap { dict in
-                guard let bundleID = dict["bundleID"], let name = dict["name"], !bundleID.isEmpty else { return nil }
-                return KnownSource(bundleID: bundleID, name: name)
+            var loaded: [KnownSource] = []
+            var seen = Set<String>()
+            for dict in saved {
+                guard let raw = dict["bundleID"], let name = dict["name"], !raw.isEmpty else { continue }
+                // 旧版本曾把音频 Helper（com.bilibili.bilibiliPC.helper）写进 recent，
+                // 归一成宿主后会和正常条目显示成两个相同图标，必须在这里去重。
+                let bundleID = Self.normalizedBundleID(raw)
+                guard seen.insert(bundleID).inserted else { continue }
+                loaded.append(KnownSource(bundleID: bundleID, name: name))
             }
+            recent = Array(loaded.prefix(3))
+            if recent.count != saved.count { persistRecent() }
         }
     }
 
@@ -206,8 +214,14 @@ final class AudioActivity: ObservableObject {
         AudioScanner.icon(bundleID: bundleID)
     }
 
+    /// 统一成宿主 App 的 bundle id：音频 Helper 和宿主在播放源里算同一个源。
+    static func normalizedBundleID(_ bundleID: String) -> String {
+        AudioScanner.hostBundleID(bundleID) ?? bundleID
+    }
+
     /// 记住最近用过的三个外部播放源，重复出现时提到最前面。
-    private func recordRecent(bundleID: String, name: String) {
+    private func recordRecent(bundleID rawBundleID: String, name: String) {
+        let bundleID = Self.normalizedBundleID(rawBundleID)
         guard !bundleID.isEmpty, !name.isEmpty else { return }
         if recent.first?.bundleID == bundleID {
             if recent[0].name != name {
@@ -394,7 +408,7 @@ private enum AudioScanner {
         return URL(fileURLWithPath: String(cString: buffer)).lastPathComponent
     }
 
-    private static func hostBundleID(_ bundleID: String) -> String? {
+    static func hostBundleID(_ bundleID: String) -> String? {
         guard let range = bundleID.range(of: ".helper") else { return nil }
         return String(bundleID[..<range.lowerBound])
     }

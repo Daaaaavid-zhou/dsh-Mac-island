@@ -438,6 +438,7 @@ final class MediaController: ObservableObject {
     private func rebuildSources() {
         var list: [PlaybackSource] = []
         var seen = Set<String>()
+        let current = AudioActivity.normalizedBundleID(currentSourceID)
 
         // 注意：@Published 在 willSet 阶段发通知，sink 里读 netease.state 拿到的还是旧值，
         // 所以这里必须用订阅缓存下来的 latestNetease。
@@ -450,20 +451,26 @@ final class MediaController: ObservableObject {
                 isCurrent: currentSourceID == "netease"
             ))
         }
-        if let activity = latestActivity, seen.insert(activity.bundleID).inserted {
-            list.append(PlaybackSource(
-                id: activity.bundleID,
-                name: activity.name,
-                icon: activity.icon ?? AudioActivity.shared.icon(forBundleID: activity.bundleID),
-                isCurrent: currentSourceID == activity.bundleID
-            ))
+        if let activity = latestActivity {
+            let id = AudioActivity.normalizedBundleID(activity.bundleID)
+            if seen.insert(id).inserted {
+                list.append(PlaybackSource(
+                    id: id,
+                    name: activity.name,
+                    icon: activity.icon ?? AudioActivity.shared.icon(forBundleID: id),
+                    isCurrent: current == id
+                ))
+            }
         }
-        for known in AudioActivity.shared.recent where seen.insert(known.bundleID).inserted {
+        for known in AudioActivity.shared.recent {
+            // 旧的 UserDefaults 里可能同时有宿主和 Helper；这里再按宿主 id 去一次重。
+            let id = AudioActivity.normalizedBundleID(known.bundleID)
+            guard seen.insert(id).inserted else { continue }
             list.append(PlaybackSource(
-                id: known.bundleID,
+                id: id,
                 name: known.name,
-                icon: AudioActivity.shared.icon(forBundleID: known.bundleID),
-                isCurrent: currentSourceID == known.bundleID
+                icon: AudioActivity.shared.icon(forBundleID: id),
+                isCurrent: current == id
             ))
         }
         let capped = Array(list.prefix(4))

@@ -528,3 +528,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - BiliRemote：查询窗口前设置 AXEnhancedUserInterface / AXManualAccessibility，Chromium 收到请求后才会构建 B站 的 web 辅助功能树；否则新启动的 B站 读不到播放按钮（这两个 setter 即使返回 -25208 / -25205 也会触发）
 - 实测：Apple Music 播放本地曲目时显示歌名/进度并暂停、恢复、拖到 50% 跳转；B站 全新启动后岛自动读到 10:07 总时长，暂停/继续和 25% 跳转正常
 - 版本 0.5.34 / build 49
+
+## 0.5.35 修复播放源里重复的 B站图标（2026-12-02 下午）
+- 现象：播放源展开后会出现两个一模一样的 B站 图标
+- 根因：旧版本的 AudioActivity 曾把音频 Helper 的 `com.bilibili.bilibiliPC.helper` 持久化进 `island.recentSources`；之后归一成宿主 `com.bilibili.bilibiliPC`，图标查询也把 Helper 归一到宿主，但 recent 的去重仍按原始 bundle id，宿主和 Helper 就成了两个不同的源
+- 修复：加载 recent 时归一成宿主并去重，回写清理旧数据；recordRecent 写入前归一；MediaController.rebuildSources 再按宿主 id 去一次重，播放源最多四个的限制不变
+- 实测：清理前列表为「B站、网易云、Music、B站（Helper）」四项；启动 0.5.35 后 `island.recentSources` 只剩「B站、Music」两项，播放源展开只有一个 B站 图标
+- 版本 0.5.35 / build 50
