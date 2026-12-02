@@ -102,7 +102,10 @@ struct IslandRootView: View {
                     .frame(width: geo.size.width, height: 56)
                     .contentShape(Rectangle())
                     .position(x: geo.size.width / 2, y: noticeCenterY)
-                    .transition(.opacity)
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 0.92).combined(with: .opacity),
+                        removal: .opacity
+                    ))
                     .zIndex(10)
                 }
 
@@ -130,7 +133,7 @@ struct IslandRootView: View {
         }
         .animation(.easeOut(duration: 0.2), value: model.expanded)
         .animation(.easeOut(duration: 0.16), value: model.dropActive)
-        .animation(.easeOut(duration: 0.18), value: model.notice)
+        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: model.notice)
         .animation(.easeOut(duration: 0.2), value: model.taskActive)
         .animation(.easeOut(duration: 0.2), value: model.taskExtraCount)
         .animation(.easeInOut(duration: 0.24), value: model.displayedTask?.id)

@@ -33,6 +33,12 @@ final class IslandWindowController {
     private var runningTasks: [HarnessTask] = []
     private var taskCycleTimer: Timer?
     private var taskCycleIndex = 0
+    /// 收起态进度条的起点：先显示一段可见进度，再按时间缓慢爬。
+    private var taskBarTaskID: String?
+    private var taskBarStartedAt = Date()
+    /// 任务刚结束、正在把底条补到 100% 的短暂状态。
+    private var finishingTask: HarnessTask?
+    private var finishingWork: DispatchWorkItem?
     /// 提示条高度（不含刘海那一段）。
     static let noticeHeight: CGFloat = 56
 
@@ -127,6 +133,7 @@ final class IslandWindowController {
     deinit {
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         taskCycleTimer?.invalidate()
+        finishingWork?.cancel()
     }
 
     /// 新建日程时把面板变成 key window 并短暂激活应用，确保输入框能接收键盘。
@@ -183,9 +190,10 @@ final class IslandWindowController {
         media.start()
         lyrics.bind(to: media)
 
-        // 任何会话从「运行中」变成「空闲」，就在岛里显示一条完成提示
+        // 任何会话从「运行中」变成「空闲」，先让收起态进度条补到 100%，
+        // 再弹完成提示；展开态或已有提示时保持原来的直接提示。
         HarnessService.shared.onTaskFinished = { task in
-            IslandWindowController.shared?.showNotice(title: task.title, lastActive: task.lastActive)
+            IslandWindowController.shared?.handleTaskFinished(task)
         }
         // 有任务在跑时收起态向下长出任务条，任务结束后自动收回
         harnessSub = HarnessService.shared.$tasks
@@ -329,6 +337,25 @@ final class IslandWindowController {
     }
 
     private func applyTaskActivity(_ tasks: [HarnessTask]) {
+        // 任务刚结束、底条正在补 100% 时，HarnessService 已经把 tasks 置空；
+        // 这里先把收起态任务条留在原位，等收尾动画结束再交给完成提示。
+        if let finishing = finishingTask {
+            if tasks.contains(where: { $0.running }) {
+                finishingWork?.cancel()
+                finishingWork = nil
+                finishingTask = nil
+            } else {
+                runningTasks = []
+                taskCycleIndex = 0
+                model.taskCycleIndex = 0
+                model.displayedTask = finishing
+                model.taskActive = true
+                model.taskExtraCount = 0
+                syncTaskBar()
+                return
+            }
+        }
+
         let running = tasks.filter { $0.running }
         runningTasks = running
         let active = !running.isEmpty
@@ -380,7 +407,18 @@ final class IslandWindowController {
             stopTaskCycle()
         }
         if show, let task = model.displayedTask ?? HarnessService.shared.primaryRunning {
-            taskBar.update(progress: task.progress, running: true, animated: true)
+            let isFinishing = finishingTask?.id == task.id
+            if !isFinishing, taskBarTaskID != task.id {
+                taskBarTaskID = task.id
+                taskBarStartedAt = Date()
+            }
+            let progress = isFinishing ? 1.0 : collapsedProgress(for: task)
+            taskBar.update(
+                progress: progress,
+                running: true,
+                animated: true,
+                duration: isFinishing ? 0.55 : 0.32
+            )
             // 用目标高度而不是 container.bounds：窗口从 38 长到 72 的动画期间，
             // bounds 还是旧值，按它算会把命中层放到窗口外面去。
             let targetHeight = collapsedTaskHeight ?? IslandMetrics.collapsedTaskHeight
@@ -398,7 +436,77 @@ final class IslandWindowController {
             )
         }
         // 任务条不可见时（展开、提示、动画中）清掉命中矩形，别让它抢走提示条的点击。
-        if !show { taskRowScreenRect = nil }
+        if !show {
+            taskRowScreenRect = nil
+            if !model.taskActive { taskBarTaskID = nil }
+        }
+    }
+
+    /// 收起态没有展开面板的详细信息，先给一小段可见进度，再用慢指数往上爬；
+    /// 真实 todo 比例更大时以真实值为准，最后 8% 留给完成收尾动画。
+    private func collapsedProgress(for task: HarnessTask) -> Double {
+        let actual = task.progress ?? 0
+        let elapsed = max(0, Date().timeIntervalSince(taskBarStartedAt))
+        let headStart = 0.22 + 0.13 * (1 - exp(-elapsed / 55))
+        let creep = 0.22 * (1 - exp(-elapsed / 260))
+        return min(0.92, max(actual, headStart + creep))
+    }
+
+    /// 任务结束：收起态且底条正在显示时，先把底条补满并变绿，再弹成功提示。
+    private func handleTaskFinished(_ task: HarnessTask) {
+        let othersRunning = HarnessService.shared.tasks.contains { $0.running }
+        let canFinishBar = !model.expanded
+            && !noticeActive
+            && model.taskActive
+            && !taskBar.isHidden
+            && !othersRunning
+            && (model.displayedTask?.id == task.id || model.displayedTask == nil)
+        guard canFinishBar else {
+            showNotice(title: task.title, lastActive: task.lastActive)
+            return
+        }
+
+        finishingWork?.cancel()
+        let finishing = activeSnapshot(of: task)
+        finishingTask = finishing
+        model.displayedTask = finishing
+        model.taskActive = true
+        model.taskExtraCount = 0
+        syncTaskBar()
+        taskBar.update(progress: 1, running: true, animated: true, duration: 0.55)
+
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in self?.completeTaskBarAnimation(task) }
+        }
+        finishingWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.72, execute: work)
+    }
+
+    /// 完成提示拿到的是已经变成 idle 的任务；补条动画期间仍按“运行中”显示，
+    /// 免得绿色进度条旁边突然出现「空闲」。
+    private func activeSnapshot(of task: HarnessTask) -> HarnessTask {
+        HarnessTask(
+            id: task.id,
+            title: task.title,
+            running: true,
+            completed: task.completed,
+            inProgress: task.inProgress,
+            total: task.total,
+            step: task.step,
+            lastActive: task.lastActive,
+            turnStartedAt: task.turnStartedAt
+        )
+    }
+
+    private func completeTaskBarAnimation(_ task: HarnessTask) {
+        guard finishingTask?.id == task.id,
+              !HarnessService.shared.tasks.contains(where: { $0.running }) else { return }
+        finishingTask = nil
+        finishingWork = nil
+        model.taskActive = false
+        model.displayedTask = nil
+        syncTaskBar()
+        showNotice(title: task.title, lastActive: task.lastActive)
     }
 
     /// 多任务时启动收起态轮播；单任务、展开态、提示条期间都停掉。

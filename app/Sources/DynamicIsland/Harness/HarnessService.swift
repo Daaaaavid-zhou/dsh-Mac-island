@@ -128,7 +128,14 @@ final class HarnessService: ObservableObject {
 /// 后台解析：只碰文件系统与 JSONSerialization。
 private enum HarnessScanner {
     static var directory: URL {
-        FileManager.default.homeDirectoryForCurrentUser
+        #if DEBUG
+        // 调试用：用临时目录模拟任务，不碰真实会话缓存。
+        if let override = ProcessInfo.processInfo.environment["ISLAND_HARNESS_DIR"],
+           !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true)
+        }
+        #endif
+        return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".dsh/storages/session_projcache/sessions", isDirectory: true)
     }
 

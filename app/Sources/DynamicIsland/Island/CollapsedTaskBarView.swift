@@ -13,6 +13,8 @@ final class CollapsedTaskBarView: NSView {
     private let inset: CGFloat = 0
     private let barHeight: CGFloat = 4
     private let maskLayer = CAShapeLayer()
+    private let normalColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1)
+    private let successColor = NSColor(calibratedRed: 0.30, green: 0.85, blue: 0.52, alpha: 1)
     var onClick: (() -> Void)?
 
     override init(frame: NSRect) {
@@ -24,7 +26,7 @@ final class CollapsedTaskBarView: NSView {
 
         track.backgroundColor = NSColor.clear.cgColor
         track.cornerRadius = 2
-        fill.backgroundColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1).cgColor
+        fill.backgroundColor = normalColor.cgColor
         fill.cornerRadius = 1.5
         spill.colors = [NSColor.white.withAlphaComponent(0).cgColor, NSColor.white.withAlphaComponent(0.9).cgColor]
         spill.startPoint = CGPoint(x: 0, y: 0.5)
@@ -50,11 +52,11 @@ final class CollapsedTaskBarView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func update(progress: Double?, running: Bool, animated: Bool = false) {
+    func update(progress: Double?, running: Bool, animated: Bool = false, duration: CFTimeInterval = 0.32) {
         self.progress = progress
         self.running = running
         needsLayout = true
-        layoutBar(animated: animated)
+        layoutBar(animated: animated, duration: duration)
     }
 
     private var progress: Double?
@@ -97,11 +99,11 @@ final class CollapsedTaskBarView: NSView {
         maskLayer.path = path
     }
 
-    private func layoutBar(animated: Bool = false) {
+    private func layoutBar(animated: Bool = false, duration: CFTimeInterval = 0.32) {
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
         if animated {
-            CATransaction.setAnimationDuration(0.32)
+            CATransaction.setAnimationDuration(duration)
             CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
         }
         let width = bounds.width - inset * 2
@@ -111,6 +113,11 @@ final class CollapsedTaskBarView: NSView {
         track.shadowOpacity = 0
         // 只按真实 todo 比例画；没有可靠总数时留空轨，但在起点加一颗渐变光点表示运行中。
         let segmentWidth = progress.map { max(0, min(width, width * $0)) } ?? 0
+        // 收尾动画走到 100% 时把进度条切成成功绿，随后再弹完成提示。
+        let completed = (progress ?? 0) >= 0.999
+        fill.backgroundColor = (completed ? successColor : normalColor).cgColor
+        glow.backgroundColor = (completed ? successColor : NSColor.white.withAlphaComponent(0.96)).cgColor
+        glow.shadowColor = (completed ? successColor : NSColor.white).cgColor
         let showLiveDot = running && segmentWidth < 1
         let glowSpan = showLiveDot ? min(18, width) : segmentWidth
         let spillWidth = min(glowSpan, 28)
