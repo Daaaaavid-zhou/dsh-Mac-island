@@ -625,3 +625,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 实测：debug 空态右栏显示哔哩哔哩 / Chrome / 音乐三行；点哔哩哔哩后应用被激活并开始播放 Real Me，岛切换到正常媒体布局；暂停后回到空态和播放源列表。
 - 版本 0.5.44 / build 59
 
+## 0.5.45 岛内设置与 AI 面板精简（2026-12-02 晚）
+- 用户 m21434：设置界面在岛内完成；导航按钮排成一行，可拖动排序，也可把未选按钮拖到已选上替换；AI 面板只显示有的 AI 软件，不折叠软件、只折叠各自软件的会话，并删掉软件下面的小字。
+- SettingsView 重写为岛内设置页，不再创建独立 NSPanel/SettingsWindowController；ExpandedIslandView 增加 .settings 分区，IslandViewModel.contentHeight 在 166pt 与普通 126pt 间切换，窗口 targetFrame / screenChanged 跟随；齿轮打开时 section = .settings，收起时自动回到媒体；关闭 x 回到媒体。
+- 设置页导航行：已选功能 + 未选功能 + 设置键排成一行（媒体/日历/天气/投送/任务/设置），实心为已选、虚线为未选；NavigationSettings.drop(dragged, onto:) 支持已选排序、未选插入/满 5 个时替换目标、已选拖到未选移除；拖放由 NavPillDropDelegate 处理，开机自启改为自绘胶囊开关。
+- AI 面板：sources 只保留本机安装且当前有会话的 .dsh/.chatgpt，空分组不出现；组头删除「运行中/空闲/无任务」小字和空态提示，只留软件名 + 会话收起箭头；收起摘要不再列每个软件的状态行；仍保留整个 AI 面板收起与上划展开。
+- 实测：ISLAND_SETTINGS_TEST 打开岛内设置，截图 /tmp/settings_inline2.png；把投送拖到媒体上替换成功（/tmp/settings_drag1.png），再把任务拖到虚线媒体区移除成功（/tmp/settings_drag2.png）；x 关闭回到媒体、齿轮可重新打开（/tmp/settings_closed.png、/tmp/settings_reopened.png）；自绘开机自启开关开启为蓝色（/tmp/settings_toggle_on.png）；AI 面板 /tmp/ai_after2.png 只显示 DSH 组，组头无状态小字。
+- 版本 0.5.45 / build 60
+

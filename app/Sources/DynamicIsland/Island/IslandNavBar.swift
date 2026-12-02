@@ -48,7 +48,11 @@ struct IslandNavBar: View {
                 onAirdrop()
             }
         case .settings:
-            NavIconButton(icon: item.icon, help: item.help) {
+            NavIconButton(
+                icon: item.icon,
+                help: item.help,
+                selected: section == .settings
+            ) {
                 DebugLog.line("settings click")
                 onSettings()
             }

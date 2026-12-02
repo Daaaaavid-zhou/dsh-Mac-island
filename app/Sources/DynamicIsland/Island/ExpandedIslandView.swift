@@ -30,7 +30,16 @@ struct ExpandedIslandView: View {
             )
             .frame(height: topInset)
 
-            if model.section == .tasks {
+            if model.section == .settings {
+                // 设置页直接长在岛里，不再另开系统窗口。
+                SettingsView(settings: NavigationSettings.shared) {
+                    model.section = .media
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
+                .frame(maxHeight: .infinity)
+            } else if model.section == .tasks {
                 // 任务面板需要整行宽度，不分左右两栏
                 TaskBoardView()
                     .padding(.horizontal, 18)

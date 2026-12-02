@@ -11,6 +11,8 @@ enum IslandMetrics {
     static let expandedWindowWidth: CGFloat = expandedWidth + surfaceBleed * 2
     /// 展开态内容区高度（不含刘海 inset）。
     static let expandedHeight: CGFloat = 126
+    /// 设置页内容区高度：一行导航按钮加开机自启。
+    static let settingsHeight: CGFloat = 166
     /// 收起态在刘海两侧多出来的总宽度（左边封面，右边音波）。
     static let collapsedExtraWidth: CGFloat = 92
     /// 收起态底部有任务进度条时的高度（刘海 38 + 任务名一行 + 进度条）。
@@ -29,6 +31,8 @@ enum IslandSection: String {
     case weather
     /// 导航最右侧：DSH 正在跑的任务与进度。
     case tasks
+    /// 岛内设置页。
+    case settings
 }
 
 /// 任务完成提示：显示在岛内部，不再另开一个系统窗口。
@@ -68,4 +72,9 @@ final class IslandViewModel: ObservableObject {
     @Published var displayedTask: HarnessTask?
     /// 当前轮播下标，从 0 开始。
     @Published var taskCycleIndex = 0
+
+    /// 展开态内容区高度；设置页比媒体/任务面板高一点。
+    var contentHeight: CGFloat {
+        section == .settings ? IslandMetrics.settingsHeight : IslandMetrics.expandedHeight
+    }
 }

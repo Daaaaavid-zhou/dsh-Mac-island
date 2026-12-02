@@ -46,10 +46,13 @@ private extension HarnessTaskSource {
         }
     }
 
-    var emptyHint: String {
+    /// 只给真正有会话的软件留位置；没装或没会话的 AI 不进面板。
+    var isInstalled: Bool {
         switch self {
-        case .dsh: return "在 DSH 里发一条消息，进度会显示在这里"
-        case .chatgpt: return "在 ChatGPT 里发一条消息，进度会显示在这里"
+        case .dsh:
+            return FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.dsh")
+        case .chatgpt:
+            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex") != nil
         }
     }
 }
@@ -59,7 +62,12 @@ struct TaskBoardView: View {
     @ObservedObject var harness: HarnessService = HarnessService.shared
     @ObservedObject var board: AIBoardState = AIBoardState.shared
 
-    private let sources: [HarnessTaskSource] = [.dsh, .chatgpt]
+    /// 只显示本机存在、且当前有会话的 AI 软件；空分组直接不出现。
+    private var sources: [HarnessTaskSource] {
+        [.dsh, .chatgpt].filter { source in
+            source.isInstalled && harness.tasks.contains { $0.source == source }
+        }
+    }
 
     private var runningCount: Int {
         harness.tasks.filter { $0.running }.count
@@ -74,8 +82,15 @@ struct TaskBoardView: View {
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 9) {
-                        ForEach(sources, id: \.boardKey) { source in
-                            appGroup(source)
+                        if sources.isEmpty {
+                            Text("暂无 AI 会话")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white.opacity(0.25))
+                                .padding(.top, 4)
+                        } else {
+                            ForEach(sources, id: \.boardKey) { source in
+                                appGroup(source)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -152,24 +167,6 @@ struct TaskBoardView: View {
                     .foregroundStyle(.white.opacity(0.3))
             }
 
-            // 收起态保留每个 AI 软件一行状态，面板不会留一大块空白。
-            ForEach(sources, id: \.boardKey) { source in
-                let tasks = harness.tasks.filter { $0.source == source }
-                HStack(spacing: 6) {
-                    Image(systemName: source.appIcon)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.4))
-                    Text(source.appName)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.68))
-                    Spacer(minLength: 6)
-                    Text(tasks.contains(where: { $0.running })
-                        ? "\(tasks.filter { $0.running }.count) 个运行中"
-                        : (tasks.isEmpty ? "无任务" : "空闲"))
-                        .font(.system(size: 9))
-                        .foregroundStyle(.white.opacity(0.28))
-                }
-            }
         }
         .padding(.top, 1)
         .contentShape(Rectangle())
@@ -206,9 +203,6 @@ struct TaskBoardView: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.7))
                 Spacer(minLength: 6)
-                Text(tasks.contains(where: { $0.running }) ? "运行中" : (tasks.isEmpty ? "无任务" : "空闲"))
-                    .font(.system(size: 9))
-                    .foregroundStyle(.white.opacity(0.28))
                 Button {
                     withAnimation(.easeInOut(duration: 0.16)) {
                         board.toggle(source)
@@ -225,17 +219,8 @@ struct TaskBoardView: View {
             }
 
             if !collapsed {
-                if tasks.isEmpty {
-                    Text(source.emptyHint)
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(.white.opacity(0.24))
-                        .lineLimit(2)
-                        .padding(.leading, 2)
-                        .padding(.bottom, 1)
-                } else {
-                    ForEach(tasks) { task in
-                        row(task)
-                    }
+                ForEach(tasks) { task in
+                    row(task)
                 }
             }
         }

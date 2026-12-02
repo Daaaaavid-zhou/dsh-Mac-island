@@ -45,6 +45,18 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         }
     }
 
+    /// 设置页一行里用的短名，避免六个按钮把 440pt 的岛撑开。
+    var shortTitle: String {
+        switch self {
+        case .media: return "媒体"
+        case .calendar: return "日历"
+        case .weather: return "天气"
+        case .airdrop: return "投送"
+        case .tasks: return "任务"
+        case .settings: return "设置"
+        }
+    }
+
     var isSettings: Bool { self == .settings }
 
     var section: IslandSection? {
@@ -122,6 +134,51 @@ final class NavigationSettings: ObservableObject {
               let index = items.firstIndex(of: item),
               index < items.count - 2 else { return }
         items.swapAt(index, index + 1)
+        persist()
+    }
+
+    /// 设置页的一行拖拽：
+    /// - 已选拖到已选：调整顺序；
+    /// - 未选拖到已选：插入；导航栏已满时直接替换目标；
+    /// - 已选拖到未选：从导航栏移除。
+    func drop(_ dragged: IslandNavItem, onto target: IslandNavItem) {
+        guard dragged != .settings, target != .settings else { return }
+
+        var features = items.filter { !$0.isSettings }
+        let wasSelected = features.contains(dragged)
+
+        guard let targetIndex = features.firstIndex(of: target) else {
+            // 落在未选按钮上：把已选按钮拖出去，等于移除。
+            if wasSelected {
+                features.removeAll { $0 == dragged }
+                apply(features)
+            }
+            return
+        }
+
+        if wasSelected {
+            guard let from = features.firstIndex(of: dragged) else { return }
+            features.remove(at: from)
+            var insert = targetIndex
+            if from < targetIndex { insert -= 1 }
+            insert = min(max(0, insert), features.count)
+            features.insert(dragged, at: insert)
+        } else if features.count >= Self.maxItems - 1 {
+            // 已经 5 个（4 个功能 + 设置），用新按钮顶掉落点那一个。
+            features[targetIndex] = dragged
+        } else {
+            features.insert(dragged, at: min(targetIndex, features.count))
+        }
+
+        apply(features)
+    }
+
+    private func apply(_ features: [IslandNavItem]) {
+        var unique: [IslandNavItem] = []
+        for item in features where item != .settings && !unique.contains(item) {
+            unique.append(item)
+        }
+        items = Array(unique.prefix(Self.maxItems - 1)) + [.settings]
         persist()
     }
 

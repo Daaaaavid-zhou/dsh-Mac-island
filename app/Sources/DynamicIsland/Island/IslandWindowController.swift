@@ -27,6 +27,8 @@ final class IslandWindowController {
     private var noticeWork: DispatchWorkItem?
     private var noticeActive = false
     private var harnessSub: AnyCancellable?
+    /// 设置页比普通面板高，切分区时窗口要跟着改高度。
+    private var sectionSub: AnyCancellable?
     /// 收起态任务行的屏幕矩形：非激活面板的首击偶尔落到宿主上，用本地事件兜一层。
     private var taskRowScreenRect: CGRect?
     private var clickMonitor: Any?
@@ -61,7 +63,7 @@ final class IslandWindowController {
             model: model,
             harness: HarnessService.shared,
             onAirdrop: { Task { @MainActor in self.pickFilesAndAirDrop() } },
-            onSettings: { SettingsWindowController.shared.show() }
+            onSettings: { Task { @MainActor in self.openSettings() } }
         )
         let host = IslandHostingView(rootView: root)
         host.autoresizingMask = [.width, .height]
@@ -214,6 +216,18 @@ final class IslandWindowController {
             }
         HarnessService.shared.start()
 
+        // 媒体、任务和设置页高度不同；导航切换后把窗口高度跟上。
+        sectionSub = model.$section
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.model.expanded, !self.noticeActive else { return }
+                    self.animateFrame(expanded: true, notice: false)
+                }
+            }
+
         panel.orderFrontRegardless()
 
         // 用鼠标坐标轮询判断进出，比 SwiftUI 的 onHover 稳：窗口改尺寸时不会误判离开。
@@ -273,10 +287,13 @@ final class IslandWindowController {
             }
         }
 
-        // 调试：ISLAND_SETTINGS_TEST=1 直接打开设置窗口，便于截图验证
+        // 调试：ISLAND_SETTINGS_TEST=1 直接在岛里展开设置页，便于截图验证
         if ProcessInfo.processInfo.environment["ISLAND_SETTINGS_TEST"] == "1" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                MainActor.assumeIsolated { SettingsWindowController.shared.show() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.pinned = true
+                    self?.openSettings()
+                }
             }
         }
 
@@ -597,10 +614,22 @@ final class IslandWindowController {
         syncTaskBar()
     }
 
+    /// 打开岛内设置：设置键在展开态才可见，展开后只改分区，窗口高度由 sectionSub 跟进。
+    private func openSettings() {
+        model.section = .settings
+        if !model.expanded {
+            setExpanded(true)
+        }
+    }
+
     private func setExpanded(_ expanded: Bool) {
         guard model.expanded != expanded else { return }
         DebugLog.line("setExpanded \(expanded) section=\(model.section.rawValue)")
         model.expanded = expanded
+        // 收起时设置页一并关闭，下次展开回到媒体，避免一悬停又弹回设置。
+        if !expanded, model.section == .settings {
+            model.section = .media
+        }
         syncTaskBar()
         media.setActive(expanded)
         // 收起时把播放源选择器也收掉，下次展开还是干净的单曲视图
@@ -674,7 +703,7 @@ final class IslandWindowController {
             ? ScreenGeometry.expandedFrame(
                 screen: screen,
                 width: IslandMetrics.expandedWindowWidth,
-                height: IslandMetrics.expandedHeight + model.topInset,
+                height: model.contentHeight + model.topInset,
                 topOverhang: IslandMetrics.surfaceOverhang
             )
             : ScreenGeometry.collapsedFrame(
@@ -742,7 +771,7 @@ final class IslandWindowController {
             ? ScreenGeometry.expandedFrame(
                 screen: screen,
                 width: IslandMetrics.expandedWindowWidth,
-                height: IslandMetrics.expandedHeight + model.topInset,
+                height: model.contentHeight + model.topInset,
                 topOverhang: IslandMetrics.surfaceOverhang
             )
             : ScreenGeometry.collapsedFrame(

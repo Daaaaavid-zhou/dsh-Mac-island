@@ -13,7 +13,7 @@ struct IslandRootView: View {
     /// 提示条占掉的高度：收起态时岛会临时长到 topInset + 56。
     private var noticeCenterY: CGFloat {
         model.expanded
-            ? model.topInset + IslandMetrics.expandedHeight / 2
+            ? model.topInset + model.contentHeight / 2
             : model.topInset + 28
     }
 
@@ -41,7 +41,7 @@ struct IslandRootView: View {
     }
 
     var body: some View {
-        let fullHeight = IslandMetrics.expandedHeight + model.topInset
+        let fullHeight = model.contentHeight + model.topInset
         GeometryReader { geo in
             ZStack(alignment: .top) {
                 // 黑色底由这里画：上沿旧肩线，下面两角连续圆角。
