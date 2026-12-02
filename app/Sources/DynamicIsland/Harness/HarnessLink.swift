@@ -24,6 +24,31 @@ enum HarnessLink {
         )
     }
 
+    /// 按任务来源打开对应软件。
+    static func open(task: HarnessTask) {
+        open(title: task.title, lastActive: task.lastActive, source: task.source)
+    }
+
+    static func open(title: String, lastActive: Date? = nil, source: HarnessTaskSource = .dsh) {
+        switch source {
+        case .dsh:
+            openSession(title: title, lastActive: lastActive)
+        case .chatgpt:
+            focusChatGPT()
+        }
+    }
+
+    /// ChatGPT 桌面端没有按线程跳转的深链，聚焦到应用即可。
+    static func focusChatGPT() {
+        let id = "com.openai.codex"
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
+            app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+            return
+        }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
     /// 聚焦 DSH，并尽量切到 title 对应的会话。
     /// 没有辅助功能权限时只聚焦主窗口，同时弹出系统授权提示。
     static func openSession(title: String, lastActive: Date? = nil) {

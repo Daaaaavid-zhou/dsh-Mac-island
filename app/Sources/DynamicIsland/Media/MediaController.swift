@@ -338,7 +338,7 @@ final class MediaController: ObservableObject {
 
     // MARK: - 数据落地
 
-    /// 数据源选择：手动选过的源优先；其次谁在出声用谁；都安静时停在网易云的那一首（不自动播放）。
+    /// 数据源选择：手动选过的源优先；其次谁在出声用谁；都安静时清空（暂停的画面不保留）。
     private func recompute() {
         applyPriority()
         rebuildSources()
@@ -495,7 +495,7 @@ final class MediaController: ObservableObject {
     }
 
     /// 点播放源图标只切显示，不替用户按播放 / 暂停：
-    /// 选到暂停中的网易云就停在暂停画面，选到外部应用则把它带到前台并等它自己出声。
+    /// 选到没在播放的网易云不会占岛，选到外部应用则把它带到前台并等它自己出声。
     func selectSource(_ id: String) {
         guard id != currentSourceID else { return }
         preferredID = id

@@ -20,6 +20,8 @@ final class IslandWindowController {
     private var collapseWork: DispatchWorkItem?
     private var expandWork: DispatchWorkItem?
     private var screenObserver: NSObjectProtocol?
+    /// 切换桌面后把面板重新提到当前 Space，避免 WindowServer 重挂载时闪一帧。
+    private var spaceObserver: NSObjectProtocol?
     private var lastPointer = NSPoint(x: -1, y: -1)
     /// 任务完成提示：直接在岛里显示，窗口临时变高一点，不再另开系统窗口。
     private var noticeWork: DispatchWorkItem?
@@ -53,9 +55,14 @@ final class IslandWindowController {
         model.topInset = ScreenGeometry.barHeight(screen)
         model.notchWidth = ScreenGeometry.notchWidth(screen) ?? 0
 
-        let root = IslandRootView(media: media, lyrics: lyrics, model: model, harness: HarnessService.shared, onAirdrop: {
-            Task { @MainActor in self.pickFilesAndAirDrop() }
-        })
+        let root = IslandRootView(
+            media: media,
+            lyrics: lyrics,
+            model: model,
+            harness: HarnessService.shared,
+            onAirdrop: { Task { @MainActor in self.pickFilesAndAirDrop() } },
+            onSettings: { SettingsWindowController.shared.show() }
+        )
         let host = IslandHostingView(rootView: root)
         host.autoresizingMask = [.width, .height]
 
@@ -132,6 +139,8 @@ final class IslandWindowController {
 
     deinit {
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
         taskCycleTimer?.invalidate()
         finishingWork?.cancel()
     }
@@ -224,6 +233,26 @@ final class IslandWindowController {
             MainActor.assumeIsolated { IslandWindowController.shared?.screenChanged() }
         }
 
+        // canJoinAllSpaces 的窗口本身就在新 Space 上；切换完成后补一次 orderFront，
+        // 把 WindowServer 过渡期间被压到桌面快照下面的那一帧提回来。
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                guard let self = IslandWindowController.shared, self.panel.isVisible else { return }
+                self.panel.alphaValue = 1
+                self.panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+                // Space 动画会把窗口一起拖走；切换完成后把位置拉回屏幕顶部中心。
+                self.panel.setFrame(
+                    self.targetFrame(expanded: self.model.expanded, notice: self.noticeActive),
+                    display: false
+                )
+                self.panel.orderFrontRegardless()
+            }
+        }
+
         // 调试：ISLAND_AIRDROP_TEST=/path 启动后直接唤起 AirDrop 面板，便于验证分享链路
         if let path = ProcessInfo.processInfo.environment["ISLAND_AIRDROP_TEST"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -241,6 +270,13 @@ final class IslandWindowController {
         if Demo.enabled {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                 self?.setExpanded(true)
+            }
+        }
+
+        // 调试：ISLAND_SETTINGS_TEST=1 直接打开设置窗口，便于截图验证
+        if ProcessInfo.processInfo.environment["ISLAND_SETTINGS_TEST"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                MainActor.assumeIsolated { SettingsWindowController.shared.show() }
             }
         }
 
@@ -340,20 +376,17 @@ final class IslandWindowController {
         // 任务刚结束、底条正在补 100% 时，HarnessService 已经把 tasks 置空；
         // 这里先把收起态任务条留在原位，等收尾动画结束再交给完成提示。
         if let finishing = finishingTask {
-            if tasks.contains(where: { $0.running }) {
-                finishingWork?.cancel()
-                finishingWork = nil
-                finishingTask = nil
-            } else {
-                runningTasks = []
-                taskCycleIndex = 0
-                model.taskCycleIndex = 0
-                model.displayedTask = finishing
-                model.taskActive = true
-                model.taskExtraCount = 0
-                syncTaskBar()
-                return
-            }
+            // 收尾动画期间即使还有别的任务在跑，也先把这条任务的绿条播完；
+            // 其余任务留在 runningTasks 里，动画结束后再接回去。
+            let running = tasks.filter { $0.running }
+            runningTasks = running
+            taskCycleIndex = min(taskCycleIndex, max(0, running.count - 1))
+            model.taskCycleIndex = taskCycleIndex
+            model.displayedTask = finishing
+            model.taskActive = true
+            model.taskExtraCount = running.count
+            syncTaskBar()
+            return
         }
 
         let running = tasks.filter { $0.running }
@@ -401,6 +434,8 @@ final class IslandWindowController {
         let show = model.taskActive && !model.expanded && !noticeActive && settled
         taskBar.isHidden = !show
         taskHit.isHidden = !show
+        // 隐藏时连透明度一起收掉：窗口尺寸动画会短暂复用旧图层，只 isHidden 还会露出残影。
+        taskBar.alphaValue = show ? 1 : 0
         if show {
             startTaskCycleIfNeeded()
         } else {
@@ -413,11 +448,12 @@ final class IslandWindowController {
                 taskBarStartedAt = Date()
             }
             let progress = isFinishing ? 1.0 : collapsedProgress(for: task)
+            let finishDuration = isFinishing ? finishTiming(for: task).fill : 0.32
             taskBar.update(
                 progress: progress,
                 running: true,
                 animated: true,
-                duration: isFinishing ? 0.55 : 0.32
+                duration: finishDuration
             )
             // 用目标高度而不是 container.bounds：窗口从 38 长到 72 的动画期间，
             // bounds 还是旧值，按它算会把命中层放到窗口外面去。
@@ -454,35 +490,33 @@ final class IslandWindowController {
 
     /// 任务结束：收起态且底条正在显示时，先把底条补满并变绿，再弹成功提示。
     private func handleTaskFinished(_ task: HarnessTask) {
-        let othersRunning = HarnessService.shared.tasks.contains { $0.running }
-        // 不要求 taskBar 此刻可见：tasks 发布后 UI 可能已经先把任务条收起。
-        // 只要当前没有别的任务、没有展开/提示，就把这条任务的收尾动画补上。
+        // 多任务时也先给刚结束的这条播补满动画，不要求它是当前轮播到的那条。
         let canFinishBar = !model.expanded
             && !noticeActive
-            && !othersRunning
-            && (model.taskActive || model.displayedTask?.id == task.id)
-        DebugLog.line("finish branch can=\(canFinishBar) expanded=\(model.expanded) active=\(model.taskActive) hidden=\(taskBar.isHidden) displayed=\(model.displayedTask?.id ?? "nil") others=\(othersRunning)")
+            && (model.taskActive || model.displayedTask?.id == task.id || HarnessService.shared.tasks.contains { $0.running })
+        DebugLog.line("finish branch can=\(canFinishBar) expanded=\(model.expanded) active=\(model.taskActive) hidden=\(taskBar.isHidden) displayed=\(model.displayedTask?.id ?? "nil") others=\(HarnessService.shared.tasks.contains { $0.running })")
         guard canFinishBar else {
-            showNotice(title: task.title, lastActive: task.lastActive)
+            showNotice(title: task.title, lastActive: task.lastActive, source: task.source)
             return
         }
 
         finishingWork?.cancel()
         let finishing = activeSnapshot(of: task)
+        let timing = finishTiming(for: task)
         finishingTask = finishing
         model.displayedTask = finishing
         model.taskActive = true
-        model.taskExtraCount = 0
+        model.taskExtraCount = max(0, HarnessService.shared.tasks.filter { $0.running }.count)
         syncTaskBar()
         // syncTaskBar 在窗口尚未稳定时可能仍把底条藏着；收尾动画必须可见。
         taskBar.isHidden = false
-        taskBar.update(progress: 1, running: true, animated: true, duration: 0.55)
+        taskBar.update(progress: 1, running: true, animated: true, duration: timing.fill)
 
         let work = DispatchWorkItem { [weak self] in
             Task { @MainActor in self?.completeTaskBarAnimation(task) }
         }
         finishingWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.72, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + timing.delay, execute: work)
     }
 
     /// 完成提示拿到的是已经变成 idle 的任务；补条动画期间仍按“运行中”显示，
@@ -503,19 +537,38 @@ final class IslandWindowController {
     }
 
     private func completeTaskBarAnimation(_ task: HarnessTask) {
-        guard finishingTask?.id == task.id,
-              !HarnessService.shared.tasks.contains(where: { $0.running }) else { return }
+        guard finishingTask?.id == task.id else { return }
         finishingTask = nil
         finishingWork = nil
-        model.taskActive = false
-        model.displayedTask = nil
-        syncTaskBar()
-        showNotice(title: task.title, lastActive: task.lastActive)
+
+        let remaining = HarnessService.shared.tasks.filter { $0.running && $0.id != task.id }
+        runningTasks = remaining
+        taskCycleIndex = 0
+        model.taskCycleIndex = 0
+        model.taskActive = !remaining.isEmpty
+        model.taskExtraCount = max(0, remaining.count - 1)
+        model.displayedTask = remaining.first
+        // 先彻底收起旧任务条，再开始提示条的窗口动画，避免绿条和提示叠一帧。
+        taskBar.isHidden = true
+        taskHit.isHidden = true
+        taskBar.alphaValue = 0
+        // SwiftUI 的收起行还有 0.2s 淡出；等它走完再插提示，避免两行文字叠一帧。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.model.notice == nil else { return }
+                self.showNotice(title: task.title, lastActive: task.lastActive, source: task.source)
+            }
+        }
+    }
+
+    /// ChatGPT 的轮次短，收尾动画比 DSH 快一档。
+    private func finishTiming(for task: HarnessTask) -> (fill: CFTimeInterval, delay: TimeInterval) {
+        task.source == .chatgpt ? (0.42, 0.50) : (0.55, 0.72)
     }
 
     /// 多任务时启动收起态轮播；单任务、展开态、提示条期间都停掉。
     private func startTaskCycleIfNeeded() {
-        guard runningTasks.count > 1, model.taskActive, !model.expanded, !noticeActive else {
+        guard finishingTask == nil, runningTasks.count > 1, model.taskActive, !model.expanded, !noticeActive else {
             stopTaskCycle()
             return
         }
@@ -534,7 +587,7 @@ final class IslandWindowController {
     }
 
     private func advanceTaskCycle() {
-        guard runningTasks.count > 1, model.taskActive, !model.expanded, !noticeActive else {
+        guard finishingTask == nil, runningTasks.count > 1, model.taskActive, !model.expanded, !noticeActive else {
             stopTaskCycle()
             return
         }
@@ -566,13 +619,16 @@ final class IslandWindowController {
             HarnessLink.focus()
             return
         }
-        HarnessLink.openSession(title: task.title, lastActive: task.lastActive)
+        HarnessLink.open(task: task)
     }
 
     /// 收起态收到提示：岛先长成「展开宽 + 提示条高」的临时尺寸，4.6 秒后收回去。
     /// 已经展开时就保持展开尺寸，提示条压在内容上方，看完自动消失。
-    func showNotice(title: String, lastActive: Date = Date()) {
-        model.notice = IslandNotice(title: title, lastActive: lastActive)
+    func showNotice(title: String, lastActive: Date = Date(), source: HarnessTaskSource = .dsh) {
+        taskBar.alphaValue = 0
+        taskBar.isHidden = true
+        taskHit.isHidden = true
+        model.notice = IslandNotice(title: title, lastActive: lastActive, source: source)
         expandWork?.cancel()
         expandWork = nil
         collapseWork?.cancel()
@@ -595,8 +651,12 @@ final class IslandWindowController {
         guard noticeActive else { return }
         noticeActive = false
         model.notice = nil
-        syncTaskBar()
         animateFrame(expanded: model.expanded, notice: false)
+        // 等提示的淡出动画走完再恢复任务条，避免两行文字短暂叠在一起。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
+            guard let self, !self.noticeActive, self.model.notice == nil else { return }
+            self.syncTaskBar()
+        }
     }
 
     /// 岛的目标尺寸：提示态借用展开宽度，高度只留 topInset + 提示条。

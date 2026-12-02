@@ -8,6 +8,12 @@ struct ChatGPTActivity {
     let startedAt: Date
 }
 
+/// 从主线程取到的 ChatGPT.app 状态；扫描在后台队列跑，不能在那里碰 AppKit。
+struct ChatGPTAppInfo {
+    let running: Bool
+    let launchDate: Date?
+}
+
 /// 一次探测的结果。keepRunning 用于 start 行已被日志轮转掉、但还没看到
 /// 对应 complete 的情况；unavailable 表示数据库读失败，不能据此判定完成。
 enum ChatGPTState {
@@ -27,18 +33,26 @@ enum ChatGPTScanner {
     private static var lastStartDate: Date?
     private static var lastPID: pid_t?
 
-    static func probe(now: Date = Date()) -> ChatGPTState {
-        // 应用没开就不可能有 turn；顺便把上一次运行留下的 start 状态清掉。
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").first else {
-            lastStartID = nil
-            lastStartDate = nil
+    static func probe(now: Date = Date(), appInfo: ChatGPTAppInfo? = nil) -> ChatGPTState {
+        let info: ChatGPTAppInfo
+        if let appInfo {
+            info = appInfo
+        } else if let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").first {
+            if lastPID != app.processIdentifier {
+                lastPID = app.processIdentifier
+                lastStartID = nil
+                lastStartDate = nil
+            }
+            info = ChatGPTAppInfo(running: true, launchDate: app.launchDate)
+        } else {
+            info = ChatGPTAppInfo(running: false, launchDate: nil)
             lastPID = nil
-            return .idle
         }
-        if lastPID != app.processIdentifier {
-            lastPID = app.processIdentifier
+        // 应用没开就不可能有 turn；顺便把上一次运行留下的 start 状态清掉。
+        guard info.running else {
             lastStartID = nil
             lastStartDate = nil
+            return .idle
         }
 
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -64,7 +78,7 @@ enum ChatGPTScanner {
         }
 
         // 上一次启动前留下的 start 事件不算当前这一轮。
-        if let start, let launchedAt = app.launchDate, start.date < launchedAt.addingTimeInterval(-5) {
+        if let start, let launchedAt = info.launchDate, start.date < launchedAt.addingTimeInterval(-5) {
             lastStartID = nil
             lastStartDate = nil
             return .idle

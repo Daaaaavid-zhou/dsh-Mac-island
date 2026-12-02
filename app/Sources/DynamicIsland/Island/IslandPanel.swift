@@ -17,6 +17,7 @@ final class IslandPanel: NSPanel {
         hasShadow = false
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
+        isReleasedWhenClosed = false
         acceptsMouseMovedEvents = true
         ignoresMouseEvents = false
         animationBehavior = .none

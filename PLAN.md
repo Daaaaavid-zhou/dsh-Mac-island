@@ -604,3 +604,18 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 防误报：ChatGPTActivity 先确认 ChatGPT 进程存在，并在 PID 变化（重启）或 start 早于本次启动时清掉旧状态；Codex 把 logs 表整体清空时直接判空闲，不再拿旧 start id 挂一小时。
 - 实测：ChatGPT 600 词 essay 运行时收起态显示「ChatGPT · 标题 / 正在生成」和蓝色进度条；完成时底条补满变成功绿，随后显示「✓ ChatGPT · 标题 / 任务完成」；日志 finish branch can=true。Codex 日志轮转导致 20:50 提前完成的问题已用 keepRunning 修复。
 - 版本 0.5.42 / build 57
+
+## 0.5.43 导航设置、AI 任务面板与 ChatGPT 状态修复（2026-12-02 晚）
+- 用户 m20522：「ai板块现在加收起和上划查看，在软件名最右侧加一个收起按键可以收起其会话，下滑列表可以显示其他ai软件，如果多任务运行时有任务跑完了就在收起态时直接显示进度条跑完的动画然后任务完成的提示，点击对应的会话可以到对应的软件中。然后加一个设置按钮：现在除了设置只在右边留1个导航键，一个导航栏包括设置键只能一行同时存在5个，点击设置可以设置导航栏的顺序、增减按钮（功能）。在这个功能下增加：是否开机自启的勾选选项。然后解决一下切换桌面时他会闪一下」；m20558：「chatgpt的任务完成响应再快一点」。
+- 新增 Island/NavigationSettings.swift：IslandNavItem（媒体 / 日历 / 天气 / 隔空投送 / AI 任务 / 设置），NavigationSettings.shared 持久化到 UserDefaults 的 island.navigation.items；最多 5 项，设置固定最后且不可移除；左耳放前 3 个非设置项，右耳放其余项 + 设置；提供 add / remove / moveUp / moveDown；开机自启用 SMAppService.mainApp 注册 / 注销，失败写 errorMessage。
+- 新增 Island/SettingsView.swift：黑色 360×430 设置窗，导航项上移 / 下移 / 移除，未启用功能用 plus 添加，开机自启 Toggle；自绘 xmark 关闭，隐藏系统红绿灯；SettingsWindowController.shared 用 floating NSPanel 承载。
+- IslandNavBar 改为按 NavigationSettings 渲染左右耳朵；齿轮项打开设置，隔空投送仍走原动作；ExpandedIslandView / IslandRootView 透传 onSettings，IslandWindowController 接 SettingsWindowController.shared.show()。
+- TaskBoardView 重做：AIBoardState.shared 管理整体收起与各软件会话收起；按 DSH / ChatGPT 分组，组头显示运行数并可单独收起；列表用 ScrollView，可下滑看另一个软件；整体收起后只显示运行摘要一行，组头与摘要都支持上划展开；行点击统一 HarnessLink.open(task:)，ChatGPT 行标题去掉「ChatGPT · 」前缀。
+- HarnessLink 增加 open(task:)、open(title:lastActive:source:)、focusChatGPT()；ChatGPT 会话激活 com.openai.codex，找不到时用 NSWorkspace 打开；DSH 仍走 openSession。
+- 完成动画支持多任务：handleTaskFinished 不再要求没有别的 running，任何任务结束都先播补满绿条，结束后把剩余 running 任务接回再弹提示；applyTaskActivity 在 finishing 期间保留收尾任务，不被其他 running 覆盖；completeTaskBarAnimation 先隐藏旧任务条并延迟 0.20 秒再插提示，避免两行文字叠一帧。
+- ChatGPT 检测修复：NSRunningApplication 查询不能放在 HarnessScanner 的后台队列（会查不到 app 而误判 idle）；改为 HarnessService.refresh 在主线程取 ChatGPT.app 的 running / launchDate，作为 ChatGPTAppInfo 传给后台 scan；ChatGPTActivity.probe 仍可在独立测试时自行查 AppKit。
+- ChatGPT 完成提速：HarnessService 的最短运行时间与提示冷却从 3/3 秒降到 1/1 秒；finishTiming 对 ChatGPT 用 0.42 秒补条、0.50 秒后提示（DSH 仍 0.55 / 0.72 秒）。
+- 切桌面残影：IslandPanel 保持 NSPanel + statusWindow+1 + canJoinAllSpaces / fullScreenAuxiliary / stationary / ignoresCycle；activeSpaceDidChange 时强制 alpha=1、重设 collectionBehavior、setFrame 和 orderFrontRegardless；ScreenGeometry 的 frame 取整。录屏里黑帧从 12 帧降到约 9 帧（约 0.2 秒），仍会被 WindowServer 搬动，未彻底解决。
+- 实测：设置里移除媒体、加回隔空投送后导航立即更新并持久化；齿轮能打开设置；开机自启 Toggle 可开可关；AI 面板收起后显示运行摘要 + DeepSeek Harness / ChatGPT 两行，单独收起 DSH 组后只剩组头；多任务 /tmp/multi_finish3.mov 中绿条补满后接「Multi A / 任务完成」，提示消失后 Multi B 接回，无叠影；ChatGPT 测试在 island_ui.log 出现 task bar active=true 和 finish branch can=true，运行条与绿条均可显示。
+- 已知：切 Space 仍有约 0.2 秒空档；这是 WindowServer 的窗口搬运，公开 API 下未找到彻底阻止的方法。
+- 版本 0.5.43 / build 58

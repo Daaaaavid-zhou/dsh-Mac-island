@@ -36,6 +36,14 @@ struct IslandNotice: Equatable {
     let title: String
     /// 完成时间，用来在同名会话里挑最近活跃的那一行。
     let lastActive: Date
+    /// 完成的任务来自哪个 AI 软件，点击提示时按来源打开。
+    let source: HarnessTaskSource
+
+    init(title: String, lastActive: Date, source: HarnessTaskSource = .dsh) {
+        self.title = title
+        self.lastActive = lastActive
+        self.source = source
+    }
 }
 
 final class IslandViewModel: ObservableObject {

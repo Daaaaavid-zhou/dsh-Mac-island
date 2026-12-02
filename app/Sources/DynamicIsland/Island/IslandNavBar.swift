@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 展开态顶部导航：左三（媒体、日历、天气），右二（隔空投送、DSH 任务）。
+/// 展开态顶部导航：可配置的功能项，设置键固定在最右。
 /// 整条放在刘海高度带里，正好落在两侧"耳朵"上，不额外占用内容高度。
 struct IslandNavBar: View {
     @Binding var section: IslandSection
@@ -9,6 +9,9 @@ struct IslandNavBar: View {
     /// 刘海宽度：中间这块是屏幕物理开孔，任何内容画在那里都会被硬件挡住。
     var notchWidth: CGFloat = 208
     var onAirdrop: () -> Void
+    var onSettings: () -> Void
+
+    @ObservedObject private var navigation = NavigationSettings.shared
 
     /// 左右两条"耳朵"的可视宽度，导航只允许落在这里面。
     private var earWidth: CGFloat {
@@ -18,34 +21,52 @@ struct IslandNavBar: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 5) {
-                tab(.media, icon: "play.rectangle.fill", help: "媒体播放")
-                tab(.calendar, icon: "calendar", help: "日历日程")
-                tab(.weather, icon: "sun.max.fill", help: "天气")
+                ForEach(navigation.leftItems) { item in
+                    button(for: item)
+                }
             }
-            .frame(width: earWidth)
+            .frame(width: earWidth, alignment: .leading)
 
             // 刘海正下方留空，不摆任何控件
             Color.clear.frame(width: notchWidth)
 
             HStack(spacing: 5) {
-                NavIconButton(icon: "dot.radiowaves.left.and.right", help: "隔空投送") {
-                    onAirdrop()
+                ForEach(navigation.rightItems) { item in
+                    button(for: item)
                 }
-                tab(.tasks, icon: "chart.bar.xaxis", help: "DSH 任务进度")
             }
-            .frame(width: earWidth)
+            .frame(width: earWidth, alignment: .trailing)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func tab(_ value: IslandSection, icon: String, help: String) -> some View {
-        NavIconButton(icon: icon, help: help, selected: section == value) {
-            DebugLog.line("tab click -> \(value.rawValue)")
-            section = value
-            pickerOpen = false
-            if value == .weather { WeatherService.shared.start() }
-            if value == .calendar { CalendarService.shared.start() }
-            if value == .tasks { HarnessService.shared.start() }
+    @ViewBuilder
+    private func button(for item: IslandNavItem) -> some View {
+        switch item {
+        case .airdrop:
+            NavIconButton(icon: item.icon, help: item.help) {
+                onAirdrop()
+            }
+        case .settings:
+            NavIconButton(icon: item.icon, help: item.help) {
+                DebugLog.line("settings click")
+                onSettings()
+            }
+        default:
+            if let target = item.section {
+                NavIconButton(
+                    icon: item.icon,
+                    help: item.help,
+                    selected: section == target
+                ) {
+                    DebugLog.line("tab click -> \(target.rawValue)")
+                    section = target
+                    pickerOpen = false
+                    if target == .weather { WeatherService.shared.start() }
+                    if target == .calendar { CalendarService.shared.start() }
+                    if target == .tasks { HarnessService.shared.start() }
+                }
+            }
         }
     }
 }

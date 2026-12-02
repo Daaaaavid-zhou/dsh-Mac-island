@@ -11,6 +11,8 @@ struct ExpandedIslandView: View {
     var topInset: CGFloat = 0
     /// 点导航里的隔空投送图标时触发。
     var onAirdrop: () -> Void = {}
+    /// 点导航最右侧的设置图标时触发。
+    var onSettings: () -> Void = {}
 
     private var track: NowPlaying { media.nowPlaying }
     /// B站 只展示进度：没有可靠的 seek 通道，拖动还会把 B站 短暂切到前台。
@@ -23,7 +25,8 @@ struct ExpandedIslandView: View {
                 section: $model.section,
                 pickerOpen: $model.sourcePickerOpen,
                 notchWidth: model.notchWidth,
-                onAirdrop: onAirdrop
+                onAirdrop: onAirdrop,
+                onSettings: onSettings
             )
             .frame(height: topInset)
 

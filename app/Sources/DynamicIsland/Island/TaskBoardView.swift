@@ -1,78 +1,286 @@
 import AppKit
 import SwiftUI
 
-/// 导航最右侧的「DSH 任务」：列出正在跑的会话与进度。
+/// AI 任务面板的展开/分组状态。设置窗口之外只影响这个面板。
+@MainActor
+final class AIBoardState: ObservableObject {
+    static let shared = AIBoardState()
+
+    /// 整个 AI 面板是否收成一行摘要。
+    @Published var boardCollapsed = false
+    /// 按 AI 软件分别收起会话。
+    @Published var collapsedSources: Set<String> = []
+
+    func isCollapsed(_ source: HarnessTaskSource) -> Bool {
+        collapsedSources.contains(source.boardKey)
+    }
+
+    func toggle(_ source: HarnessTaskSource) {
+        if collapsedSources.contains(source.boardKey) {
+            collapsedSources.remove(source.boardKey)
+        } else {
+            collapsedSources.insert(source.boardKey)
+        }
+    }
+}
+
+private extension HarnessTaskSource {
+    var boardKey: String {
+        switch self {
+        case .dsh: return "dsh"
+        case .chatgpt: return "chatgpt"
+        }
+    }
+
+    var appName: String {
+        switch self {
+        case .dsh: return "DeepSeek Harness"
+        case .chatgpt: return "ChatGPT"
+        }
+    }
+
+    var appIcon: String {
+        switch self {
+        case .dsh: return "chart.bar.xaxis"
+        case .chatgpt: return "bubble.left.and.bubble.right.fill"
+        }
+    }
+
+    var emptyHint: String {
+        switch self {
+        case .dsh: return "在 DSH 里发一条消息，进度会显示在这里"
+        case .chatgpt: return "在 ChatGPT 里发一条消息，进度会显示在这里"
+        }
+    }
+}
+
+/// AI 任务面板：按软件分组，组名右侧可收起，列表可上下滚动查看其他 AI。
 struct TaskBoardView: View {
     @ObservedObject var harness: HarnessService = HarnessService.shared
+    @ObservedObject var board: AIBoardState = AIBoardState.shared
 
-    private var rows: [HarnessTask] { Array(harness.tasks.prefix(3)) }
+    private let sources: [HarnessTaskSource] = [.dsh, .chatgpt]
+
+    private var runningCount: Int {
+        harness.tasks.filter { $0.running }.count
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
-                Image(systemName: "chart.bar.xaxis")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-                Text("DeepSeek Harness")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
-                Spacer()
-                Text(harness.tasks.contains(where: { $0.running }) ? "运行中" : "空闲")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.white.opacity(0.32))
-            }
+        VStack(alignment: .leading, spacing: 7) {
+            header
 
-            if rows.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("现在没有任务")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.45))
-                    Text("在 DSH 里发一条消息，进度会显示在这里")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.26))
-                }
-                .padding(.top, 2)
+            if board.boardCollapsed {
+                collapsedSummary
             } else {
-                VStack(alignment: .leading, spacing: 9) {
-                    ForEach(rows) { task in
-                        row(task)
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        ForEach(sources, id: \.boardKey) { source in
+                            appGroup(source)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 2)
                 }
             }
-
-            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { HarnessService.shared.refresh() }
     }
 
-    private func row(_ task: HarnessTask) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(task.running ? Color(red: 0.44, green: 0.68, blue: 0.97) : Color.white.opacity(0.18))
-                    .frame(width: 5, height: 5)
-                Text(task.title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(task.running ? 0.92 : 0.5))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 8)
-                Text(task.detail)
-                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.36))
+    private var header: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+            Text("AI 任务")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+            Spacer(minLength: 6)
+            Text(runningCount > 0 ? "\(runningCount) 个运行中" : "空闲")
+                .font(.system(size: 9.5))
+                .foregroundStyle(.white.opacity(0.32))
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    board.boardCollapsed.toggle()
+                }
+            } label: {
+                Image(systemName: board.boardCollapsed ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .frame(width: 20, height: 18)
+                    .contentShape(Rectangle())
             }
-            if task.running {
-                TaskProgressBar(progress: task.progress, running: true)
-                    .frame(height: 8)
-            }
+            .buttonStyle(.plain)
+            .help(board.boardCollapsed ? "展开 AI 任务" : "收起 AI 任务")
         }
         .contentShape(Rectangle())
-        .onTapGesture {
-            if task.running {
-                HarnessLink.openSession(title: task.title, lastActive: task.lastActive)
+        .gesture(
+            DragGesture(minimumDistance: 12)
+                .onEnded { value in
+                    if value.translation.height < -12 {
+                        withAnimation(.easeInOut(duration: 0.18)) { board.boardCollapsed = false }
+                    }
+                }
+        )
+    }
+
+    private var collapsedSummary: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(runningCount > 0
+                        ? Color(red: 0.44, green: 0.68, blue: 0.97)
+                        : Color.white.opacity(0.18))
+                    .frame(width: 5, height: 5)
+                if runningCount > 0 {
+                    Text(harness.tasks.filter { $0.running }.prefix(2).map(\.title).joined(separator: " · "))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.82))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } else {
+                    Text("现在没有任务")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                Spacer(minLength: 6)
+                Text("上划查看")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.white.opacity(0.26))
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.3))
+            }
+
+            // 收起态保留每个 AI 软件一行状态，面板不会留一大块空白。
+            ForEach(sources, id: \.boardKey) { source in
+                let tasks = harness.tasks.filter { $0.source == source }
+                HStack(spacing: 6) {
+                    Image(systemName: source.appIcon)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.4))
+                    Text(source.appName)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.68))
+                    Spacer(minLength: 6)
+                    Text(tasks.contains(where: { $0.running })
+                        ? "\(tasks.filter { $0.running }.count) 个运行中"
+                        : (tasks.isEmpty ? "无任务" : "空闲"))
+                        .font(.system(size: 9))
+                        .foregroundStyle(.white.opacity(0.28))
+                }
             }
         }
+        .padding(.top, 1)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.18)) { board.boardCollapsed = false }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 12)
+                .onEnded { value in
+                    if value.translation.height < -12 {
+                        withAnimation(.easeInOut(duration: 0.18)) { board.boardCollapsed = false }
+                    }
+                }
+        )
+    }
+
+    /// 正在跑的会话都要显示；空闲会话只保留最近两条，避免把整个历史列表塞进来。
+    private func visibleTasks(for source: HarnessTaskSource) -> [HarnessTask] {
+        let all = harness.tasks.filter { $0.source == source }
+        let running = all.filter { $0.running }
+        let idle = all.filter { !$0.running }.prefix(2)
+        return running + idle
+    }
+
+    private func appGroup(_ source: HarnessTaskSource) -> some View {
+        let tasks = visibleTasks(for: source)
+        let collapsed = board.isCollapsed(source)
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: source.appIcon)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+                Text(source.appName)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+                Spacer(minLength: 6)
+                Text(tasks.contains(where: { $0.running }) ? "运行中" : (tasks.isEmpty ? "无任务" : "空闲"))
+                    .font(.system(size: 9))
+                    .foregroundStyle(.white.opacity(0.28))
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        board.toggle(source)
+                    }
+                } label: {
+                    Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.42))
+                        .frame(width: 18, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(collapsed ? "展开\(source.appName)会话" : "收起\(source.appName)会话")
+            }
+
+            if !collapsed {
+                if tasks.isEmpty {
+                    Text(source.emptyHint)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.white.opacity(0.24))
+                        .lineLimit(2)
+                        .padding(.leading, 2)
+                        .padding(.bottom, 1)
+                } else {
+                    ForEach(tasks) { task in
+                        row(task)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ task: HarnessTask) -> some View {
+        Button {
+            HarnessLink.open(task: task)
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(task.running
+                            ? Color(red: 0.44, green: 0.68, blue: 0.97)
+                            : Color.white.opacity(0.18))
+                        .frame(width: 5, height: 5)
+                    Text(task.sessionTitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(task.running ? 0.92 : 0.5))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 8)
+                    Text(task.detail)
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.36))
+                }
+                if task.running {
+                    TaskProgressBar(progress: task.progress, running: true)
+                        .frame(height: 8)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("打开 \(task.source.appName)")
+    }
+}
+
+private extension HarnessTask {
+    /// ChatGPT 的标题带了软件名前缀，面板里已经分组，行内只留线程名。
+    var sessionTitle: String {
+        if source == .chatgpt, title.hasPrefix("ChatGPT · ") {
+            return String(title.dropFirst("ChatGPT · ".count))
+        }
+        return title
     }
 }
 

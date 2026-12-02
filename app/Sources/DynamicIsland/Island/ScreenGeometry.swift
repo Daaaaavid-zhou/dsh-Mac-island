@@ -28,7 +28,7 @@ enum ScreenGeometry {
     static func collapsedFrame(screen: NSScreen, extraWidth: CGFloat = 80, height: CGFloat? = nil, topOverhang: CGFloat = 0) -> CGRect {
         let h = height ?? barHeight(screen)
         let w = (notchWidth(screen) ?? 0) + extraWidth
-        return CGRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h + topOverhang)
+        return CGRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h + topOverhang).integral
     }
 
     /// 展开态面板：保持顶部同一基线，向下长高。
@@ -38,6 +38,6 @@ enum ScreenGeometry {
             y: screen.frame.maxY - height,
             width: width,
             height: height + topOverhang
-        )
+        ).integral
     }
 }

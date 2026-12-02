@@ -7,6 +7,8 @@ struct IslandRootView: View {
     @ObservedObject var harness: HarnessService
     /// 导航里点隔空投送时执行（由窗口控制器接管，避免视图里塞 AppKit 逻辑）。
     var onAirdrop: () -> Void = {}
+    /// 导航里点设置时执行。
+    var onSettings: () -> Void = {}
 
     /// 提示条占掉的高度：收起态时岛会临时长到 topInset + 56。
     private var noticeCenterY: CGFloat {
@@ -57,7 +59,8 @@ struct IslandRootView: View {
                         lyrics: lyrics,
                         model: model,
                         topInset: model.topInset,
-                        onAirdrop: onAirdrop
+                        onAirdrop: onAirdrop,
+                        onSettings: onSettings
                     )
                     .frame(width: IslandMetrics.expandedWidth, height: fullHeight, alignment: .top)
                     .opacity(model.notice == nil ? 1 : 0)
@@ -86,7 +89,7 @@ struct IslandRootView: View {
 
                 if let task = collapsedTask {
                     CollapsedTaskView(task: task, extraCount: collapsedExtraCount, topInset: model.topInset) {
-                        HarnessLink.openSession(title: task.title, lastActive: task.lastActive)
+                        HarnessLink.open(task: task)
                     }
                     .id(task.id)
                     .padding(.horizontal, IslandMetrics.surfaceBleed)
@@ -97,7 +100,7 @@ struct IslandRootView: View {
                 // 任务完成提示：直接画在岛里；展开时先淡出内容，收起时把岛往下撑高一点
                 if let notice = model.notice {
                     TaskNoticeView(title: notice.title) {
-                        HarnessLink.openSession(title: notice.title, lastActive: notice.lastActive)
+                        HarnessLink.open(title: notice.title, lastActive: notice.lastActive, source: notice.source)
                     }
                     .frame(width: geo.size.width, height: 56)
                     .contentShape(Rectangle())

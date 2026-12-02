@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// 一条 DSH 任务（一个会话）的进度快照。
@@ -93,8 +94,11 @@ final class HarnessService: ObservableObject {
         let directory = HarnessScanner.directory
         let knownMtimes = mtimes
         let knownTasks = cached
+        // NSRunningApplication 只在主线程取，后台扫描只读日志。
+        let chatGPTApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").first
+        let appInfo = ChatGPTAppInfo(running: chatGPTApp != nil, launchDate: chatGPTApp?.launchDate)
         queue.async { [weak self] in
-            let result = HarnessScanner.scan(directory: directory, mtimes: knownMtimes, cached: knownTasks)
+            let result = HarnessScanner.scan(directory: directory, mtimes: knownMtimes, cached: knownTasks, chatGPTApp: appInfo)
             Task { @MainActor in
                 guard let self else { return }
                 self.apply(result)
@@ -125,9 +129,9 @@ final class HarnessService: ObservableObject {
         for id in Array(runningSince.keys) where !running.contains(id) {
             guard let since = runningSince.removeValue(forKey: id) else { continue }
             guard let task = byID[id] else { continue }
-            let minimum: TimeInterval = task.source == .chatgpt ? 3 : 20
+            let minimum: TimeInterval = task.source == .chatgpt ? 1 : 20
             guard now.timeIntervalSince(since) >= minimum else { continue }
-            let noticeCooldown: TimeInterval = task.source == .chatgpt ? 3 : 30
+            let noticeCooldown: TimeInterval = task.source == .chatgpt ? 1 : 30
             guard now.timeIntervalSince(lastFinishedNotice[id] ?? .distantPast) >= noticeCooldown else { continue }
             lastFinishedNotice[id] = now
             DebugLog.line("task finished: \(task.title)")
@@ -156,7 +160,7 @@ private enum HarnessScanner {
         let ordered: [HarnessTask]
     }
 
-    static func scan(directory: URL, mtimes: [String: Date], cached: [String: HarnessTask]) -> Result {
+    static func scan(directory: URL, mtimes: [String: Date], cached: [String: HarnessTask], chatGPTApp: ChatGPTAppInfo) -> Result {
         var newMtimes: [String: Date] = [:]
         var newTasks: [String: HarnessTask] = [:]
         var all: [HarnessTask] = []
@@ -186,7 +190,7 @@ private enum HarnessScanner {
         // 完成后的下一轮把 idle 快照留在列表里一次，让 HarnessService 能发出完成回调。
         let chatGPTKey = "__chatgpt__"
         let previousChatGPT = cached[chatGPTKey]
-        switch ChatGPTScanner.probe() {
+        switch ChatGPTScanner.probe(appInfo: chatGPTApp) {
         case .running(let activity):
             let task = HarnessTask(
                 id: chatGPTKey,
