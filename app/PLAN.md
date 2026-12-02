@@ -499,3 +499,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 用户 m13658：「灵动岛的媒体显示直接显示正在播放媒体的应用」；ExpandedIslandView 外部源主标题改为 appName（B站/Chrome/QuickTime 等），内容标题退到第二行；网易云保持歌名+歌手
 - 实测 QuickTime 播放外部音频：展开岛显示 QuickTime Player / island_test.aiff 和 QuickTime 图标；收起态任务条光点在轨道上来回移动
 - 版本 0.5.30 / build 45；B站专属控制（暂停/进度/跳转）按 m13757 暂不做
+
+## 0.5.31 无 todo 时按 turn 时间缓慢推进（2026-12-02 中午）
+- 用户 m14010 问任务条能不能随进度缓慢推进；此前没有 todo 时 progress 为 nil，只剩光点来回
+- HarnessTask 增加 turnStartedAt（sessionListMetadata.lastPromptAt，即当前 turn 起点）；没有 todo 时 progress = 0.9 * (1 - exp(-elapsed/600))，2% 起步、封顶 90%，有 todo 仍用真实完成比例
+- HarnessService 扫描间隔 4s→1s，任务条和任务面板每秒平滑更新；新 turn 会重新从 2% 开始
+- 版本 0.5.31 / build 46

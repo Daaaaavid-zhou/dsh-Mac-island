@@ -10,13 +10,21 @@ struct HarnessTask: Identifiable, Equatable {
     let total: Int
     let step: Int
     let lastActive: Date
+    /// 当前 turn 的开始时间；没有 todo 时用它做缓慢的进度估算。
+    let turnStartedAt: Date?
 
-    /// 只返回有真实 todo 总数时的比例：完成项算 1，正在做的一项算 0.5。
-    /// 没有 todo 时返回 nil，界面留空轨，不画假的百分比、也不做来回扫的动画。
+    /// 有真实 todo 时按完成比例；没有 todo 时按当前 turn 已运行时间
+    /// 平滑推进，封顶 90%，不会伪造 100%。
     var progress: Double? {
-        guard total > 0 else { return nil }
-        let weighted = Double(completed) + Double(inProgress) * 0.5
-        return min(1, weighted / Double(total))
+        if total > 0 {
+            let weighted = Double(completed) + Double(inProgress) * 0.5
+            return min(1, weighted / Double(total))
+        }
+        guard running, let start = turnStartedAt else { return nil }
+        let elapsed = max(0, Date().timeIntervalSince(start))
+        // 10 分钟大约走到 57%，30 分钟约 82%，之后慢慢逼近 90%。
+        let estimate = 0.9 * (1 - exp(-elapsed / 600))
+        return min(0.9, max(0.02, estimate))
     }
 
     var detail: String {
@@ -62,10 +70,10 @@ final class HarnessService: ObservableObject {
         guard !started else { return }
         started = true
         refresh()
-        let t = Timer(timeInterval: 4, repeats: true) { _ in
+        let t = Timer(timeInterval: 1, repeats: true) { _ in
             MainActor.assumeIsolated { HarnessService.shared.refresh() }
         }
-        t.tolerance = 1.5
+        t.tolerance = 0.25
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -202,6 +210,9 @@ private enum HarnessScanner {
         let meta = value("sessionListMetadata") as? [String: Any]
         let stamp = (meta?["lastPromptAt"] as? NSNumber)?.doubleValue ?? 0
         let lastActive = Date(timeIntervalSince1970: stamp / 1000)
+        // lastPromptAt 就是当前 turn 的起点；openStep.startTime 是当前 step 的起点，
+        // 每个 step 都会重置，不能用来估算整轮进度。
+        let turnStartedAt = stamp > 0 ? lastActive : nil
 
         return HarnessTask(
             id: url.deletingPathExtension().lastPathComponent,
@@ -211,7 +222,8 @@ private enum HarnessScanner {
             inProgress: inProgress,
             total: total,
             step: step,
-            lastActive: lastActive
+            lastActive: lastActive,
+            turnStartedAt: turnStartedAt
         )
     }
 }
