@@ -619,3 +619,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 实测：设置里移除媒体、加回隔空投送后导航立即更新并持久化；齿轮能打开设置；开机自启 Toggle 可开可关；AI 面板收起后显示运行摘要 + DeepSeek Harness / ChatGPT 两行，单独收起 DSH 组后只剩组头；多任务 /tmp/multi_finish3.mov 中绿条补满后接「Multi A / 任务完成」，提示消失后 Multi B 接回，无叠影；ChatGPT 测试在 island_ui.log 出现 task bar active=true 和 finish branch can=true，运行条与绿条均可显示。
 - 已知：切 Space 仍有约 0.2 秒空档；这是 WindowServer 的窗口搬运，公开 API 下未找到彻底阻止的方法。
 - 版本 0.5.43 / build 58
+## 0.5.44 无播放时的播放源列表（2026-12-02 晚）
+- 用户 m21613：「没有播放时除了刷新按钮还需要之前做的媒体选择列表」。
+- ExpandedIslandView：无音源时右栏不再显示「暂未获取歌词」，改为 sourceListColumn：标题「播放源」+ 最近 3 个 PlaybackSource 行（22pt 圆形应用图标 + 名称）；点击沿用 media.selectSource，外部应用会被带到前台并显示 6 秒占位，出声后自动切到正常媒体布局；没有最近源时显示「暂无可选播放器」。左栏保持「暂未播放」「接管/打开网易云」「刷新」。
+- 实测：debug 空态右栏显示哔哩哔哩 / Chrome / 音乐三行；点哔哩哔哩后应用被激活并开始播放 Real Me，岛切换到正常媒体布局；暂停后回到空态和播放源列表。
+- 版本 0.5.44 / build 59
+

@@ -111,15 +111,7 @@ struct ExpandedIslandView: View {
                 }
             )
         } else {
-            VStack(spacing: 7) {
-                Image(systemName: "text.alignleft")
-                    .font(.system(size: 13, weight: .light))
-                    .foregroundStyle(.white.opacity(0.22))
-                Text("暂未获取歌词")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.3))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            sourceListColumn
         }
     }
 
@@ -163,6 +155,53 @@ struct ExpandedIslandView: View {
             Spacer(minLength: 0)
         }
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// 没有在播放时，右栏改成最近播放源列表：点一行就把那个播放器带到前台，
+    /// 等它出声后左栏自动切成对应内容；刷新按钮仍留在左栏。
+    private var sourceListColumn: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("播放源")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.38))
+            if media.sources.isEmpty {
+                Text("暂无可选播放器")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.28))
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(media.sources.prefix(3))) { source in
+                        sourceRow(source)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func sourceRow(_ source: PlaybackSource) -> some View {
+        Button {
+            media.selectSource(source.id)
+        } label: {
+            HStack(spacing: 8) {
+                SourceIconView(image: source.icon, size: 22, highlighted: source.isCurrent)
+                Text(source.name)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(source.isCurrent ? 0.92 : 0.68))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if source.isCurrent {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("显示 \(source.name)")
     }
 
     // MARK: - 左列
