@@ -633,3 +633,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 实测：ISLAND_SETTINGS_TEST 打开岛内设置，截图 /tmp/settings_inline2.png；把投送拖到媒体上替换成功（/tmp/settings_drag1.png），再把任务拖到虚线媒体区移除成功（/tmp/settings_drag2.png）；x 关闭回到媒体、齿轮可重新打开（/tmp/settings_closed.png、/tmp/settings_reopened.png）；自绘开机自启开关开启为蓝色（/tmp/settings_toggle_on.png）；AI 面板 /tmp/ai_after2.png 只显示 DSH 组，组头无状态小字。
 - 版本 0.5.45 / build 60
 
+## 0.5.46 网易云空态自动接管（2026-12-02 晚）
+- 用户：「接管网易云」这个不要写出来，你自己刷新接管。
+- ExpandedIslandView 空态删除「接管网易云 / 正在接管…」按钮；保留「打开网易云」（仅 app 未运行时）和「刷新」。
+- NeteaseBridge 增加 autoTakeOverIfNeeded(after:)：空态出现、appRunning 变为 true、或点刷新时，先给正常 9222 连接 2 秒（刷新为 1 秒），仍连不上且 app 在跑才自动调用 takeOver()；连接成功时取消待执行任务。
+- 实测：空态截图 /tmp/empty_no_takeover.png 只剩「刷新」；点刷新后 /tmp/empty_refresh_after.png 状态正常、无崩溃。
+- 版本 0.5.46 / build 61
+

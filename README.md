@@ -93,7 +93,7 @@ tccutil reset Calendar local.dsh.dynamicisland
 open -n -a /Applications/NeteaseMusic.app --args --remote-debugging-port=9222
 ```
 
-岛里读不到歌曲时会显示「重新检测 / 打开网易云」，用上面这条命令重启网易云即可。
+空态只保留「刷新 / 打开网易云」；岛会在打开面板或点刷新时自动尝试带调试端口接管网易云，不再显示「接管网易云」按钮。
 
 > 为什么不用系统 Now Playing：macOS 27 上 `MediaRemote` 对 ad-hoc 签名的第三方进程返回空字典（实测 QuickTime 正在播放时 `INFO_COUNT=0`），这条路走不通。
 

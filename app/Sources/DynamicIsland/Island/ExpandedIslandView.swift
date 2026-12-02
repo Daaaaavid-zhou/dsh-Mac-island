@@ -149,14 +149,12 @@ struct ExpandedIslandView: View {
                 .foregroundStyle(.white.opacity(0.5))
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
-                if netease.appRunning && !netease.connected {
-                    EmptyChip(title: netease.restarting ? "正在接管…" : "接管网易云") { netease.takeOver() }
-                }
                 if !netease.appRunning {
                     EmptyChip(title: "打开网易云") { openNetEase() }
                 }
                 EmptyChip(title: "刷新") {
                     AudioActivity.shared.promoteBaseline()
+                    netease.autoTakeOverIfNeeded(after: 1.0)
                     media.refresh()
                 }
             }
@@ -164,6 +162,11 @@ struct ExpandedIslandView: View {
             Spacer(minLength: 0)
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        // 没有播放时直接自己尝试接管网易云，不再显示「接管网易云」按钮。
+        .onAppear { netease.autoTakeOverIfNeeded() }
+        .onChange(of: netease.appRunning) { _, running in
+            if running { netease.autoTakeOverIfNeeded() }
+        }
     }
 
     /// 没有在播放时，右栏改成最近播放源列表：点一行就把那个播放器带到前台，

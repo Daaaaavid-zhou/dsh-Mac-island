@@ -42,6 +42,8 @@ final class NeteaseBridge: ObservableObject {
     private var failures = 0
     private var emptyTicks = 0
     private var pendingClick: (selector: String, at: Date)?
+    /// 空态里不再放「接管网易云」按钮：等正常连接尝试一会儿，仍连不上就自动带调试端口重启。
+    private var autoTakeOverWork: DispatchWorkItem?
     private var stateClearWork: DispatchWorkItem?
     private var connectTimeoutWork: DispatchWorkItem?
     private var connectionID = 0
@@ -51,6 +53,8 @@ final class NeteaseBridge: ObservableObject {
             guard let self else { return }
             self.connected = true
             self.connecting = false
+            self.autoTakeOverWork?.cancel()
+            self.autoTakeOverWork = nil
             self.failures = 0
             self.emptyTicks = 0
             self.connectTimeoutWork?.cancel()
@@ -331,6 +335,19 @@ final class NeteaseBridge: ObservableObject {
     private static let readPlayModeJS = "(()=>{const d=document.querySelector('[data-testid=tid_playmode_btn]');const s=d?d.querySelector('span[aria-label]'):null;return s?(s.getAttribute('aria-label')||''):'';})()"
 
     // MARK: - 接管（带调试端口重启）
+
+    /// 空态出现/用户点刷新时调用：先给正常连接 2 秒，连不上再自动接管，
+    /// 不把「接管网易云」这种操作甩给用户。
+    func autoTakeOverIfNeeded(after delay: TimeInterval = 2.0) {
+        guard !connected, !restarting else { return }
+        autoTakeOverWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.appRunning, !self.connected, !self.restarting else { return }
+            self.takeOver()
+        }
+        autoTakeOverWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
 
     func takeOver() {
         guard appRunning, !connected, !restarting else { return }
