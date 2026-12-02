@@ -455,12 +455,13 @@ final class IslandWindowController {
     /// 任务结束：收起态且底条正在显示时，先把底条补满并变绿，再弹成功提示。
     private func handleTaskFinished(_ task: HarnessTask) {
         let othersRunning = HarnessService.shared.tasks.contains { $0.running }
+        // 不要求 taskBar 此刻可见：tasks 发布后 UI 可能已经先把任务条收起。
+        // 只要当前没有别的任务、没有展开/提示，就把这条任务的收尾动画补上。
         let canFinishBar = !model.expanded
             && !noticeActive
-            && model.taskActive
-            && !taskBar.isHidden
             && !othersRunning
-            && (model.displayedTask?.id == task.id || model.displayedTask == nil)
+            && (model.taskActive || model.displayedTask?.id == task.id)
+        DebugLog.line("finish branch can=\(canFinishBar) expanded=\(model.expanded) active=\(model.taskActive) hidden=\(taskBar.isHidden) displayed=\(model.displayedTask?.id ?? "nil") others=\(othersRunning)")
         guard canFinishBar else {
             showNotice(title: task.title, lastActive: task.lastActive)
             return
@@ -473,6 +474,8 @@ final class IslandWindowController {
         model.taskActive = true
         model.taskExtraCount = 0
         syncTaskBar()
+        // syncTaskBar 在窗口尚未稳定时可能仍把底条藏着；收尾动画必须可见。
+        taskBar.isHidden = false
         taskBar.update(progress: 1, running: true, animated: true, duration: 0.55)
 
         let work = DispatchWorkItem { [weak self] in
@@ -487,6 +490,7 @@ final class IslandWindowController {
     private func activeSnapshot(of task: HarnessTask) -> HarnessTask {
         HarnessTask(
             id: task.id,
+            source: task.source,
             title: task.title,
             running: true,
             completed: task.completed,

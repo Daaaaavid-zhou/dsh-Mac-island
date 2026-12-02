@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 
 /// 一次脚本化音乐（Apple Music / Spotify）的播放快照。
 struct ScriptedTrack: Equatable {
@@ -66,6 +67,59 @@ final class ScriptedMusicRemote {
             let track = text.flatMap { self.parse($0) }
             DispatchQueue.main.async { completion(track) }
         }
+    }
+
+    /// 读取 Music.app 当前曲目自带的封面原图（本地文件和 Apple Music 流媒体都有）。
+    /// 以前是拿「歌名 + 歌手」去 iTunes 商店搜第一张图，同名/翻唱容易配错，也查不到库里的歌。
+    func artwork(completion: @escaping (NSImage?) -> Void) {
+        guard kind == .appleMusic, isRunning else {
+            completion(nil)
+            return
+        }
+        queue.async { [weak self] in
+            guard let self else { return }
+            let image = self.readArtwork()
+            DispatchQueue.main.async { completion(image) }
+        }
+    }
+
+    private func readArtwork() -> NSImage? {
+        guard let script = NSAppleScript(source: artworkSource) else { return nil }
+        var error: NSDictionary?
+        let result = script.executeAndReturnError(&error)
+        if let error {
+            DebugLog.line("scripted \(kind.rawValue) artwork error \(error)")
+            return nil
+        }
+        // 没有封面时 Music 返回 missing value（4 字节）；能解码的图片至少要大得多。
+        let data = result.data
+        guard data.count > 8 else { return nil }
+        // 原图常见 1000~3000px，岛上只用到 72pt；缩到 600px 再留，避免每首多占几十 MB。
+        if let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 600,
+                kCGImageSourceShouldCacheImmediately: true
+            ]
+            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+            }
+        }
+        return NSImage(data: data)
+    }
+
+    private var artworkSource: String {
+        """
+        tell application "\(appName)"
+          try
+            if (count of artwork of current track) is 0 then return missing value
+            return raw data of artwork 1 of current track
+          on error
+            return missing value
+          end try
+        end tell
+        """
     }
 
     func toggle() {

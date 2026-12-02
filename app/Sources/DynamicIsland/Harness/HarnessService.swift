@@ -1,8 +1,14 @@
 import Foundation
 
 /// 一条 DSH 任务（一个会话）的进度快照。
+enum HarnessTaskSource: Equatable {
+    case dsh
+    case chatgpt
+}
+
 struct HarnessTask: Identifiable, Equatable {
     let id: String
+    let source: HarnessTaskSource
     let title: String
     let running: Bool
     let completed: Int
@@ -28,6 +34,9 @@ struct HarnessTask: Identifiable, Equatable {
     }
 
     var detail: String {
+        if source == .chatgpt {
+            return running ? "正在生成" : "空闲"
+        }
         if running {
             if total > 0, step > 0 { return "第 \(step) 步 · \(completed)/\(total)" }
             if total > 0 { return "\(completed)/\(total)" }
@@ -115,9 +124,11 @@ final class HarnessService: ObservableObject {
         // 必须先拷贝成数组：直接在 dict.keys 上遍历的同时 removeValue 会踩到「遍历中修改集合」
         for id in Array(runningSince.keys) where !running.contains(id) {
             guard let since = runningSince.removeValue(forKey: id) else { continue }
-            guard now.timeIntervalSince(since) >= 20 else { continue }
-            guard now.timeIntervalSince(lastFinishedNotice[id] ?? .distantPast) >= 30 else { continue }
             guard let task = byID[id] else { continue }
+            let minimum: TimeInterval = task.source == .chatgpt ? 3 : 20
+            guard now.timeIntervalSince(since) >= minimum else { continue }
+            let noticeCooldown: TimeInterval = task.source == .chatgpt ? 3 : 30
+            guard now.timeIntervalSince(lastFinishedNotice[id] ?? .distantPast) >= noticeCooldown else { continue }
             lastFinishedNotice[id] = now
             DebugLog.line("task finished: \(task.title)")
             onTaskFinished?(task)
@@ -168,6 +179,72 @@ private enum HarnessScanner {
             if let parsed = parse(url) {
                 newTasks[path] = parsed
                 all.append(parsed)
+            }
+        }
+
+        // ChatGPT 桌面端（Codex）不在 DSH 的会话缓存里，单独读 app-server 日志。
+        // 完成后的下一轮把 idle 快照留在列表里一次，让 HarnessService 能发出完成回调。
+        let chatGPTKey = "__chatgpt__"
+        let previousChatGPT = cached[chatGPTKey]
+        switch ChatGPTScanner.probe() {
+        case .running(let activity):
+            let task = HarnessTask(
+                id: chatGPTKey,
+                source: .chatgpt,
+                title: activity.title == "ChatGPT" ? "ChatGPT" : "ChatGPT · \(activity.title)",
+                running: true,
+                completed: 0,
+                inProgress: 0,
+                total: 0,
+                step: 0,
+                lastActive: Date(),
+                turnStartedAt: activity.startedAt
+            )
+            newTasks[chatGPTKey] = task
+            all.append(task)
+
+        case .keepRunning:
+            // 日志轮转掉了 start 行，但还没看到对应的 complete：保留运行态。
+            if let previous = previousChatGPT, previous.running {
+                let kept = HarnessTask(
+                    id: chatGPTKey,
+                    source: .chatgpt,
+                    title: previous.title,
+                    running: true,
+                    completed: previous.completed,
+                    inProgress: previous.inProgress,
+                    total: previous.total,
+                    step: previous.step,
+                    lastActive: Date(),
+                    turnStartedAt: previous.turnStartedAt
+                )
+                newTasks[chatGPTKey] = kept
+                all.append(kept)
+            }
+
+        case .idle:
+            if let previous = previousChatGPT, previous.running {
+                let idle = HarnessTask(
+                    id: chatGPTKey,
+                    source: .chatgpt,
+                    title: previous.title,
+                    running: false,
+                    completed: previous.completed,
+                    inProgress: previous.inProgress,
+                    total: previous.total,
+                    step: previous.step,
+                    lastActive: previous.lastActive,
+                    turnStartedAt: previous.turnStartedAt
+                )
+                newTasks[chatGPTKey] = idle
+                all.append(idle)
+            }
+
+        case .unavailable:
+            // 读不到日志时保持原状，别把一次锁库当成完成。
+            if let previous = previousChatGPT, previous.running {
+                newTasks[chatGPTKey] = previous
+                all.append(previous)
             }
         }
 
@@ -223,6 +300,7 @@ private enum HarnessScanner {
 
         return HarnessTask(
             id: url.deletingPathExtension().lastPathComponent,
+            source: .dsh,
             title: title,
             running: running,
             completed: completed,

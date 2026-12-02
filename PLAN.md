@@ -594,3 +594,13 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - HarnessService：仅在 DEBUG 下支持 ISLAND_HARNESS_DIR，隔离测试假任务
 - 实测（debug 假任务）：启动 2 秒底条约 22%，21 秒后仍缓慢增长；把任务翻成 idle 后底条先补满变绿并保留「第 7 步」，约 0.7 秒后弹出「Island Finish Test / 任务完成」提示；独立提示实例 AX 正常
 - 版本 0.5.41 / build 56
+
+## 0.5.42 ChatGPT 桌面端任务状态与 Apple Music 原生封面（2026-12-02 晚）
+- 用户 m19772：「对于ai工作状态，是陪一下chatgpt」；同时并行会话在修 Apple Music 封面抓取。
+- 新增 Harness/ChatGPTActivity.swift：读 ~/.codex/logs_2.sqlite 的 codex_app_server::outgoing_message 事件，比较 turn/started 与 turn/completed 的 id；start 行被日志轮转掉时保留 lastStartID 继续显示；start 超过 1 小时视为完成；标题取 ~/.codex/sqlite/codex.db 的 local_thread_catalog 最新 display_title，失败退 "ChatGPT"。
+- HarnessService：新增 HarnessTaskSource（dsh / chatgpt）；ChatGPT 任务 id 为 "__chatgpt__"，detail 显示「正在生成 / 空闲」；完成后保留一轮 idle 快照触发完成回调；读日志失败时保留上一帧，不误报完成；ChatGPT 完成最短 3 秒、提示冷却 3 秒（DSH 仍为 20 / 30 秒）。
+- IslandWindowController：完成时即使任务条已被 UI 收起，也补 0.55 秒绿色满条，0.72 秒后再弹完成提示；activeSnapshot 复制 source，绿色条旁不再显示「空闲」。
+- Apple Music：ScriptedMusicRemote.artwork 用 AppleScript 读 Music.app 当前曲目的 raw data of artwork，缩到 600px；MediaController 新曲目清空 artworkKey；读不到才退回 iTunes Search，并把 limit 提到 5、按歌名（歌手辅助）匹配，避免同名 / 翻唱配错图。旧的 B站暂停占位与脚本源暂停保留逻辑删除，暂停后不再留岛。
+- 防误报：ChatGPTActivity 先确认 ChatGPT 进程存在，并在 PID 变化（重启）或 start 早于本次启动时清掉旧状态；Codex 把 logs 表整体清空时直接判空闲，不再拿旧 start id 挂一小时。
+- 实测：ChatGPT 600 词 essay 运行时收起态显示「ChatGPT · 标题 / 正在生成」和蓝色进度条；完成时底条补满变成功绿，随后显示「✓ ChatGPT · 标题 / 任务完成」；日志 finish branch can=true。Codex 日志轮转导致 20:50 提前完成的问题已用 keepRunning 修复。
+- 版本 0.5.42 / build 57

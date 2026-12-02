@@ -31,8 +31,6 @@ final class MediaController: ObservableObject {
     private var latestActivity: AudioActivity.Source?
     private var usingNetease = false
     private var lastAccentSource: NSImage?
-    /// B站暂停后 CoreAudio 不再有输出，但播放器还在，需要把它留在岛上才能继续播放。
-    private var biliHold: AudioActivity.Source?
     private var biliTimer: Timer?
     private var lastBiliElapsed: Double?
     private var lastBiliStamp: Date?
@@ -175,28 +173,27 @@ final class MediaController: ObservableObject {
         }
     }
 
-    /// 两个脚本源都可能暂停，只有正在播放的才抢岛；暂停的只有已经是当前源时才留着。
+    /// 只有正在播放的脚本源才上岛；暂停后不再保留暂停画面。
     private func acceptScripted() {
-        let candidates = [latestAppleMusic, latestSpotify].compactMap { $0 }
-        let current = candidates.first { $0.bundleID == currentSourceID }
-        let playing = candidates.first { $0.playing }
-        guard let chosen = playing ?? current else {
+        let playing = [latestAppleMusic, latestSpotify]
+            .compactMap { $0 }
+            .first { $0.playing }
+        guard let playing else {
+            scriptedHold = nil
             if currentSourceID == appleMusic.bundleID || currentSourceID == spotify.bundleID {
-                scriptedHold = nil
                 recompute()
             }
             return
         }
-        if !chosen.playing && currentSourceID != chosen.bundleID {
-            // 暂停的脚本源只有在没有别的声音、也没有停在别的暂停源上时才能重新占岛，
-            // 否则会从 B站/网易云 的暂停画面手里把岛抢走。
-            if let activity = latestActivity, activity.bundleID != chosen.bundleID { return }
-            if latestNetease?.playing == true { return }
-            if currentSourceID == BiliRemote.bundleID || currentSourceID == "netease" { return }
-        }
-        scriptedHold = chosen
-        // 走统一优先级：暂停的 Apple Music 不能盖掉正在播放的 B站/其他应用。
+        scriptedHold = playing
         applyPriority()
+    }
+
+    /// 当前脚本源的最新快照；用来判断某个正在出声的应用是不是已经暂停的脚本源。
+    private func scriptedTrack(for bundleID: String) -> ScriptedTrack? {
+        if bundleID == appleMusic.bundleID { return latestAppleMusic }
+        if bundleID == spotify.bundleID { return latestSpotify }
+        return nil
     }
 
     private func applyScripted(_ track: ScriptedTrack) {
@@ -205,8 +202,6 @@ final class MediaController: ObservableObject {
         placeholderWork = nil
         usingNetease = false
         usingScripted = true
-        // 切到脚本源后，B站 的暂停占位不能继续压着；它真在播放时会被 activity 重新接回来。
-        biliHold = nil
         stopBiliPolling()
 
         if currentSourceID == track.bundleID,
@@ -233,6 +228,9 @@ final class MediaController: ObservableObject {
         var next = nowPlaying
         if next.title != track.title || next.artist != track.artist {
             next = NowPlaying()
+            // 新曲目必须重新取封面，否则切回同一首时会沿用旧的 artworkKey，封面停在应用图标上。
+            artworkKey = ""
+            artworkTask?.cancel()
         }
         next.title = track.title
         next.artist = track.artist
@@ -261,9 +259,19 @@ final class MediaController: ObservableObject {
             return
         }
         guard track.kind == .appleMusic else { return }
-        iTunesArtworkURL(title: track.title, artist: track.artist) { [weak self] url in
-            guard let self, let url else { return }
-            self.downloadArtwork(url, key: key)
+        // 先用 Music.app 自己保存的封面（本地文件和流媒体曲目都有原图），
+        // 拿不到时才退回 iTunes 商店，并且必须歌名对得上，避免配错同名歌曲的封面。
+        appleMusic.artwork { [weak self] image in
+            guard let self, self.artworkKey == key else { return }
+            if let image {
+                self.nowPlaying.artwork = image
+                self.updateAccent(image)
+                return
+            }
+            self.iTunesArtworkURL(title: track.title, artist: track.artist) { [weak self] url in
+                guard let self, let url else { return }
+                self.downloadArtwork(url, key: key)
+            }
         }
     }
 
@@ -272,7 +280,7 @@ final class MediaController: ObservableObject {
         components?.queryItems = [
             URLQueryItem(name: "term", value: artist.isEmpty ? title : "\(title) \(artist)"),
             URLQueryItem(name: "entity", value: "song"),
-            URLQueryItem(name: "limit", value: "1"),
+            URLQueryItem(name: "limit", value: "5"),
             // 中国区商店对不少中文歌返回空结果；美区目录通常能查到同一张封面。
             URLQueryItem(name: "country", value: "us")
         ]
@@ -280,17 +288,40 @@ final class MediaController: ObservableObject {
             completion(nil)
             return
         }
+        let wantedTitle = MediaController.searchKey(title)
+        let wantedArtist = MediaController.searchKey(artist)
         URLSession.shared.dataTask(with: url) { data, _, _ in
             guard let data,
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let results = object["results"] as? [[String: Any]],
-                  let raw = results.first?["artworkUrl100"] as? String,
-                  let artwork = URL(string: raw.replacingOccurrences(of: "100x100bb", with: "600x600bb")) else {
+                  let results = object["results"] as? [[String: Any]] else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            // 只接受歌名对得上的结果（歌手能对上更好），宁可没有封面也不配错图。
+            let matched = results.first { result in
+                guard let name = result["trackName"] as? String,
+                      MediaController.searchKey(name) == wantedTitle else { return false }
+                guard !wantedArtist.isEmpty else { return true }
+                let foundArtist = MediaController.searchKey(result["artistName"] as? String ?? "")
+                return !foundArtist.isEmpty
+                    && (foundArtist.contains(wantedArtist) || wantedArtist.contains(foundArtist))
+            }
+            guard let result = matched,
+                  let raw = (result["artworkUrl600"] as? String)
+                    ?? (result["artworkUrl100"] as? String)?.replacingOccurrences(of: "100x100bb", with: "600x600bb"),
+                  let artwork = URL(string: raw) else {
                 DispatchQueue.main.async { completion(nil) }
                 return
             }
             DispatchQueue.main.async { completion(artwork) }
         }.resume()
+    }
+
+    /// 搜索匹配用的归一化：忽略大小写、全半角、重音和标点空格。
+    nonisolated private static func searchKey(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .joined()
     }
 
     private func downloadArtwork(_ url: URL, key: String) {
@@ -320,8 +351,8 @@ final class MediaController: ObservableObject {
 
         if let preferredID {
             if preferredID == "netease" {
-                // 手动选过网易云：只要它有曲目就留在岛上，暂停时也停在那一首
-                if let state, state.hasTrack {
+                // 手动选过网易云：只有正在播放才留在岛上，暂停后不再占位
+                if let state, state.hasTrack, state.playing {
                     applyNetease(state)
                     return
                 }
@@ -349,29 +380,16 @@ final class MediaController: ObservableObject {
             applyScripted(track)
             return
         }
-        // 脚本源暂停时，AudioActivity 还会把它当成「正在播放声音」保留几秒；
-        // 这时用脚本里的真实曲目压住占位，但不能压住另一个真的在出声的应用。
-        if let track = scriptedHold, !track.playing,
-           currentSourceID == track.bundleID,
-           !(activity != nil && activity!.bundleID != track.bundleID) {
-            applyScripted(track)
-            return
-        }
         if let activity {
+            // 脚本源暂停后 CoreAudio 还会把它当成短暂出声；没有在播就不要退化成应用图标。
+            if let track = scriptedTrack(for: activity.bundleID), !track.playing {
+                clearNowPlaying()
+                return
+            }
             applyActivity(activity)
             return
         }
-        // B站暂停后没有音频输出，但播放器窗口还在：继续显示它，才能从岛上点播放。
-        if let hold = biliHold, BiliRemote.shared.snapshot() != nil {
-            applyActivity(hold)
-            return
-        }
-        // 别的声音都停了，但网易云里还停着一首歌：保留暂停画面，等用户自己继续
-        if let state, state.hasTrack {
-            applyNetease(state)
-            return
-        }
-        // 真的什么都没有：清空
+        // 没有在播放的东西就清空：暂停的网易云 / Apple Music / B站 都不保留画面。
         clearNowPlaying()
     }
 
@@ -380,7 +398,6 @@ final class MediaController: ObservableObject {
         placeholderWork?.cancel()
         placeholderWork = nil
         preferredID = nil
-        biliHold = nil
         scriptedHold = nil
         usingScripted = false
         artworkKey = ""
@@ -442,7 +459,7 @@ final class MediaController: ObservableObject {
 
         // 注意：@Published 在 willSet 阶段发通知，sink 里读 netease.state 拿到的还是旧值，
         // 所以这里必须用订阅缓存下来的 latestNetease。
-        if let latest = latestNetease, latest.hasTrack {
+        if let latest = latestNetease, latest.hasTrack, latest.playing {
             seen.insert("netease")
             list.append(PlaybackSource(
                 id: "netease",
@@ -501,12 +518,7 @@ final class MediaController: ObservableObject {
         let artist = contentTitle.isEmpty ? "正在播放声音" : appName
         let isBili = source.bundleID == BiliRemote.bundleID
         usingScripted = false
-        if isBili {
-            biliHold = source
-        } else {
-            biliHold = nil
-            stopBiliPolling()
-        }
+        if !isBili { stopBiliPolling() }
         let snapshot = isBili ? BiliRemote.shared.snapshot() : nil
         let hasAudio = latestActivity?.bundleID == source.bundleID
         let sameContent = !usingNetease && nowPlaying.appName == appName && nowPlaying.title == title
@@ -563,7 +575,6 @@ final class MediaController: ObservableObject {
         placeholderWork = nil
         usingNetease = true
         usingScripted = false
-        biliHold = nil
         stopBiliPolling()
         currentSourceID = "netease"
         baseElapsed = state.elapsed
