@@ -64,7 +64,7 @@ mac 的灵动岛：贴在刘海上的常驻胶囊。左耳是专辑封面，右�
 
 ### 方式一：DeepSeek Harness 插件
 
-市场收录后一条命令装（github 源，不经过 npm）：
+一条命令装（GitHub 源，不经过 npm）：
 
 ```sh
 dsh plugin --profile web add github:Daaaaavid-zhou/dsh-Mac-island
