@@ -51,6 +51,21 @@ final class MediaController: ObservableObject {
     private var usingScripted = false
     private var artworkKey = ""
     private var artworkTask: URLSessionDataTask?
+    /// 暂停后仍然算「播放器还在」的应用：只认专门的音乐 / 视频客户端，浏览器不算。
+    private static let mediaPlayerBundles: Set<String> = [
+        "com.netease.163music",
+        "com.apple.Music",
+        "com.spotify.client",
+        "com.bilibili.bilibiliPC",
+        "com.apple.QuickTimePlayerX",
+        "com.apple.TV",
+        "com.apple.podcasts",
+        "com.tencent.QQMusic",
+        "com.colliderli.iina",
+        "org.videolan.vlc",
+        "com.tencent.kugou",
+        "com.kuwo.mac"
+    ]
 
     private init() {}
 
@@ -175,19 +190,28 @@ final class MediaController: ObservableObject {
         }
     }
 
-    /// 只有正在播放的脚本源才上岛；暂停后不再保留暂停画面。
+    /// 脚本源暂停时把最后一首留给 applyPriority；播放器还在运行就显示暂停态。
     private func acceptScripted() {
         let playing = [latestAppleMusic, latestSpotify]
             .compactMap { $0 }
             .first { $0.playing }
         guard let playing else {
-            scriptedHold = nil
-            // 暂停后也要重算，否则 hasPausedSource 会一直停在 true，播放源列表永远不回来。
+            scriptedHold = pausedScriptedTrack()
             recompute()
             return
         }
         scriptedHold = playing
         applyPriority()
+    }
+
+    /// 当前暂停的脚本曲目；优先当前源，其次任一仍在运行的脚本播放器。
+    private func pausedScriptedTrack() -> ScriptedTrack? {
+        if let current = scriptedTrack(for: currentSourceID), current.hasTrack, !current.playing {
+            return current
+        }
+        return [latestAppleMusic, latestSpotify]
+            .compactMap { $0 }
+            .first { $0.hasTrack && !$0.playing && isRunningMediaPlayer($0.bundleID) }
     }
 
     /// 当前脚本源的最新快照；用来判断某个正在出声的应用是不是已经暂停的脚本源。
@@ -339,7 +363,7 @@ final class MediaController: ObservableObject {
 
     // MARK: - 数据落地
 
-    /// 数据源选择：手动选过的源优先；其次谁在出声用谁；都安静时清空（暂停的画面不保留）。
+    /// 数据源选择：手动选过的源优先；其次谁在出声用谁；都安静时保留暂停画面，播放器退出后才清空。
     private func recompute() {
         let paused = (latestNetease?.hasTrack == true && latestNetease?.playing == false)
             || (latestAppleMusic?.hasTrack == true && latestAppleMusic?.playing == false)
@@ -356,8 +380,13 @@ final class MediaController: ObservableObject {
 
         if let preferredID {
             if preferredID == "netease" {
-                // 手动选过网易云：只有正在播放才留在岛上，暂停后不再占位
+                // 手动选过网易云：正在播放，或播放器还开着但已暂停，都留在岛上
                 if let state, state.hasTrack, state.playing {
+                    applyNetease(state)
+                    return
+                }
+                if activity == nil, let state, state.hasTrack,
+                   isRunningMediaPlayer("com.netease.163music") {
                     applyNetease(state)
                     return
                 }
@@ -366,6 +395,15 @@ final class MediaController: ObservableObject {
                 if let activity, activity.bundleID == preferredID {
                     applyActivity(activity)
                     return
+                }
+                if let track = scriptedTrack(for: preferredID), track.hasTrack,
+                   isRunningMediaPlayer(preferredID) {
+                    applyScripted(track)
+                    return
+                }
+                if preferredID == currentSourceID, nowPlaying.hasTrack,
+                   isRunningMediaPlayer(preferredID) {
+                    if keepPausedSnapshot() { return }
                 }
                 if AudioActivity.shared.recent.contains(where: { $0.bundleID == preferredID }) {
                     applyPreferredPlaceholder(preferredID)
@@ -386,16 +424,79 @@ final class MediaController: ObservableObject {
             return
         }
         if let activity {
-            // 脚本源暂停后 CoreAudio 还会把它当成短暂出声；没有在播就不要退化成应用图标。
-            if let track = scriptedTrack(for: activity.bundleID), !track.playing {
-                clearNowPlaying()
+            // 脚本源暂停后 CoreAudio 还会把它当成短暂出声；这时留给下面的暂停态。
+            let pausedScripted = scriptedTrack(for: activity.bundleID).map { !$0.playing } ?? false
+            if !pausedScripted {
+                applyActivity(activity)
                 return
             }
-            applyActivity(activity)
-            return
         }
-        // 没有在播放的东西就清空：暂停的网易云 / Apple Music / B站 都不保留画面。
+
+        // 没有任何声音时不再直接清空：播放器还开着就保留最后一帧暂停态。
+        // 只有所有媒体播放器都退出了，才回到「暂未播放 / 播放源」空态。
+        if applyPausedFallback() { return }
         clearNowPlaying()
+    }
+
+    /// 暂停兜底：当前源还在运行就保留它，否则找仍在运行的网易云 / 脚本播放器。
+    private func applyPausedFallback() -> Bool {
+        if currentSourceID == "netease",
+           let state = latestNetease, state.hasTrack,
+           isRunningMediaPlayer("com.netease.163music") {
+            applyNetease(state)
+            return true
+        }
+        if let track = scriptedTrack(for: currentSourceID),
+           track.hasTrack, isRunningMediaPlayer(track.bundleID) {
+            applyScripted(track)
+            return true
+        }
+        if !currentSourceID.isEmpty, nowPlaying.hasTrack, isRunningMediaPlayer(currentSourceID) {
+            return keepPausedSnapshot()
+        }
+        if let state = latestNetease, state.hasTrack,
+           isRunningMediaPlayer("com.netease.163music") {
+            applyNetease(state)
+            return true
+        }
+        if let track = pausedScriptedTrack() {
+            applyScripted(track)
+            return true
+        }
+        return false
+    }
+
+    /// 保留上一帧的画面，只把播放状态改成暂停；B站顺便补一次时长。
+    @discardableResult
+    private func keepPausedSnapshot() -> Bool {
+        guard nowPlaying.hasTrack else { return false }
+        var paused = nowPlaying
+        paused.rate = 0
+        if currentSourceID == BiliRemote.bundleID, let snapshot = BiliRemote.shared.snapshot() {
+            paused.duration = snapshot.duration
+            paused.elapsed = snapshot.elapsed
+        }
+        usingNetease = false
+        usingScripted = false
+        baseElapsed = paused.elapsed
+        baseStamp = Date()
+        if currentSourceID == BiliRemote.bundleID {
+            lastBiliElapsed = paused.elapsed
+            lastBiliStamp = Date()
+            if active { startBiliPolling() }
+        }
+        nowPlaying = paused
+        return true
+    }
+
+    /// 暂停后是否还认为这个应用是「媒体播放器」。只认专门的客户端，不认浏览器。
+    private func isRunningMediaPlayer(_ bundleID: String) -> Bool {
+        let id = bundleID == "netease"
+            ? "com.netease.163music"
+            : AudioActivity.normalizedBundleID(bundleID)
+        guard Self.mediaPlayerBundles.contains(id) else { return false }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            .contains { !$0.isTerminated }
     }
 
     /// 所有音源都安静了：把岛上内容清空（「只要有声音就显示，没声音就消失」）。

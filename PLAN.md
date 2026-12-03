@@ -648,3 +648,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：暂停测试受 Music 库无曲目限制，未能构造真实暂停截图；空态 /tmp/empty_no_takeover.png 仍显示播放源列表（符合“没有媒体源才显示”）；编译通过。
 - 版本 0.5.47 / build 62
 
+## 0.5.48 暂停保留最后一帧（2026-12-03 早）
+- 用户 m21857：暂停后歌曲信息不应该消失；应读取正在运行的媒体播放器，有就显示之前的暂停态，一个都检测不到再回到空态；以后 GitHub 上线需先允许。
+- MediaController 不再在无声音时直接 clear：applyPriority 先走 applyPausedFallback，当前源 / 网易云 / 脚本源只要对应播放器仍在运行就保留暂停快照；keepPausedSnapshot 复制 nowPlaying、rate=0，B站顺便补时长。
+- 新增 mediaPlayerBundles 白名单与 isRunningMediaPlayer（只认专用音乐/视频客户端，不认浏览器）；acceptScripted 无播放时用 pausedScriptedTrack 保留暂停曲目；clearNowPlaying 只在所有白名单播放器退出后执行。
+- 实测：网易云 Real Me 暂停后岛仍显示封面 / 歌名 / 歌手 / 2:42 进度和播放按钮；退出网易云后回到「暂未播放」+ 播放源列表。截图 /tmp/paused_stable.png、/tmp/empty_after_pause_fix.png。
+- 版本 0.5.48 / build 63
