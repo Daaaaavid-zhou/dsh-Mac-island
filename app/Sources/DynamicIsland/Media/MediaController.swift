@@ -20,6 +20,10 @@ final class MediaController: ObservableObject {
     private var displayTimer: Timer?
     private var baseElapsed: Double = 0
     private var baseStamp = Date()
+    /// 网易云进度每秒才刷新一次，而且会重复；本地时钟不能被它拽回去。
+    private var lastNeteaseSeekAt: Date?
+    /// 网易云按钮点击可能因为 CDP 短暂断连而丢失；用这个 token 做一次延迟复核。
+    private var neteaseToggleToken = 0
     /// 展开时才算进度；收起态没有进度条，省掉每秒几次的插值刷新。
     private var active = false
     private var neteaseSub: AnyCancellable?
@@ -711,20 +715,40 @@ final class MediaController: ObservableObject {
         }
         placeholderWork?.cancel()
         placeholderWork = nil
+        let wasUsingNetease = usingNetease
+        let wasPlaying = nowPlaying.rate > 0.01
+        let isNewTrack = !wasUsingNetease
+            || nowPlaying.title != state.title
+            || nowPlaying.artist != state.artist
+            || abs(nowPlaying.duration - state.duration) > 0.5
+        let localElapsed = wasUsingNetease
+            ? baseElapsed + Date().timeIntervalSince(baseStamp) * nowPlaying.rate
+            : state.elapsed
+        let seekRecent = lastNeteaseSeekAt.map { Date().timeIntervalSince($0) < 2.0 } ?? false
+        // 暂停时以网易云为准；换歌、第一次接管、外部跳转（超过 1.6 秒）也重新对齐。
+        // 其余情况保留本地时钟，忽略它每秒一次、还可能重复的旧进度，
+        // 否则每轮轮询都会把当前歌词往回拽一次。
+        let shouldSnap = isNewTrack
+            || !wasUsingNetease
+            || (!state.playing && wasPlaying)
+            || (!seekRecent && abs(state.elapsed - localElapsed) > 1.6)
+        if shouldSnap {
+            baseElapsed = state.elapsed
+            baseStamp = Date()
+        }
         usingNetease = true
         usingScripted = false
         stopBiliPolling()
         currentSourceID = "netease"
-        baseElapsed = state.elapsed
-        baseStamp = Date()
         var next = nowPlaying
-        if next.title != state.title || next.artist != state.artist || next.duration != state.duration {
-            next = NowPlaying()
-        }
+        if isNewTrack { next = NowPlaying() }
         next.title = state.title
         next.artist = state.artist
         next.duration = state.duration
-        next.elapsed = state.elapsed
+        let displayElapsed = shouldSnap ? state.elapsed : localElapsed
+        next.elapsed = state.duration > 0
+            ? min(max(displayElapsed, 0), state.duration)
+            : max(displayElapsed, 0)
         next.rate = state.playing ? 1 : 0
         next.artwork = netease.cover
         nowPlaying = next
@@ -805,7 +829,8 @@ final class MediaController: ObservableObject {
     private func tick() {
         guard active, nowPlaying.hasTrack, nowPlaying.rate > 0.01 else { return }
         let elapsed = baseElapsed + Date().timeIntervalSince(baseStamp) * nowPlaying.rate
-        if abs(elapsed - nowPlaying.elapsed) > 0.3 {
+        // 0.12 秒一档，歌词滚动比 0.3 秒一档顺很多；只在展开态跑，开销可接受。
+        if abs(elapsed - nowPlaying.elapsed) > 0.12 {
             nowPlaying.elapsed = nowPlaying.duration > 0 ? min(elapsed, nowPlaying.duration) : elapsed
         }
     }
@@ -877,15 +902,43 @@ final class MediaController: ObservableObject {
             return
         }
         if usingNetease {
+            let expectedPlaying = nowPlaying.rate <= 0
+            baseElapsed = nowPlaying.elapsed
             netease.togglePlayPause()
-            nowPlaying.rate = nowPlaying.rate > 0 ? 0 : 1
+            nowPlaying.rate = expectedPlaying ? 1 : 0
             baseStamp = Date()
+            verifyNeteaseToggle(expectedPlaying: expectedPlaying)
             return
         }
         bridge.send(.togglePlayPause)
         nowPlaying.rate = nowPlaying.rate > 0 ? 0 : 1
         baseStamp = Date()
         scheduleRefresh()
+    }
+
+    /// 网易云按钮是异步点击：CDP 断连或页面重挂载时可能丢一次，UI 却已经翻成相反状态，
+    /// 于是出现「显示在播、其实没声音」。两秒后核对一次，真的丢了就补发一次；
+    /// 还失败就把 UI 拉回实际状态，避免一直骗用户。
+    private func verifyNeteaseToggle(expectedPlaying: Bool) {
+        neteaseToggleToken += 1
+        let token = neteaseToggleToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+            guard let self, token == self.neteaseToggleToken, self.usingNetease else { return }
+            guard self.netease.state.playing != expectedPlaying else { return }
+            DebugLog.line("netease toggle lost; retry expected=\(expectedPlaying)")
+            self.baseElapsed = self.nowPlaying.elapsed
+            self.netease.togglePlayPause()
+            self.nowPlaying.rate = expectedPlaying ? 1 : 0
+            self.baseStamp = Date()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                guard let self, token == self.neteaseToggleToken else { return }
+                guard self.netease.state.playing != expectedPlaying else { return }
+                DebugLog.line("netease toggle still mismatched; sync UI to actual")
+                self.nowPlaying.rate = self.netease.state.playing ? 1 : 0
+                self.baseElapsed = self.nowPlaying.elapsed
+                self.baseStamp = Date()
+            }
+        }
     }
 
     func next() {
@@ -930,6 +983,8 @@ final class MediaController: ObservableObject {
         baseElapsed = seconds
         baseStamp = Date()
         if usingNetease {
+            // 网易云进度条 1 秒后才回传新位置；这段时间先信本地目标，不然歌词会先跳回旧位置。
+            lastNeteaseSeekAt = Date()
             netease.seek(to: seconds)
             return
         }

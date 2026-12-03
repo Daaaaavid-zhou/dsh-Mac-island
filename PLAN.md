@@ -751,3 +751,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：/tmp/vpn_real_060.png 空态无小字；/tmp/vpn_demo_060.png 演示节点；临时 ISLAND_VPN_NWI 注入 ipsec0 + VPN server 后 /tmp/vpn_synth_060.png 显示「系统 VPN / 已连接 / 设置」，证明 --nwi 解析链路可用，测试 hook 已删除；/tmp/settings_060b.png 三开关 + 右组 任务/VPN/设置 + 导航电量环；/tmp/nav_battery_060.png 媒体页 4 个右耳图标不拥挤；/tmp/ring100_060.png 100% 不贴环；/tmp/battery49_060.png 左耳 5 格。
 - 限制：真实系统 VPN 当前未连接，scutil --nwi 只有 en0，无法真机验证第三方隧道；pmset 当前 AC attached 90% 且 not charging，充电仅 ISLAND_CHARGING_DEMO 模拟。
 - 版本 0.5.60 / build 75；本地 commit/tag，不 push。
+
+## 0.5.61 歌词平滑与网易云切换复核（2026-12-03 傍晚）
+- 用户 m24739：网易云歌词有时候会乱跳，是否音乐类软件共通 bug；另有播放无声音 bug。
+- 根因：网易云进度条每秒只回传一次且会重复（CDP 采样 6.076/6.076/6.076/7.056…，每值重复 3–4 次）。旧 applyNetease 每次状态变化都把 baseElapsed/baseStamp 重置为回传值，本地时钟每秒被拽回旧位置，歌词索引来回跳；属于岛侧通用实现，不是歌词文件。
+- MediaController 修复：applyNetease 保留本地时钟，只有换歌、首次接管、暂停、2 秒内无手动跳转且偏差 >1.6 秒时才对齐；tick 从 0.3 秒改 0.12 秒；seek 先记 lastNeteaseSeekAt；toggle 先锚定 baseElapsed，并在 2.2 秒后复核、必要时补发一次，再 2.0 秒仍不一致就回滚 UI 到实际播放状态。
+- 验证：debug 播放「玩世不恭」，日志 index 25(53.28) → 33(69.45) 单调递增，间隔 1.9–2.2 秒，无回跳；截图 /tmp/lyrics_smooth_1.png。
+- 无声：系统输出音量 0（output muted=false）；CoreAudio 显示网易云进程 IsRunningOutput=true。把系统音量临时调到 30 能正常验证，随后恢复 0。结论是系统音量导致，不是岛或网易云播放链路；岛不修改系统音量。
+- 版本 0.5.61 / build 76；本地 commit/tag，不 push。
