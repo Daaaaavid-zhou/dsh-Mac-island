@@ -838,3 +838,12 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：codesign --verify --strict --deep 通过，DMG 挂载后 app 版本 0.5.71/86；从 DMG 直接 open 启动成功；npm pack dry-run 含 9 个文件；node --check index.js 通过；二进制无测试钩子。
 - 独立 DMG 与插件共用同一 app，AI 任务面板保留；HarnessService 读 ~/.dsh 会话缓存，ChatGPTActivity 读本地日志，不再把 DSH 当启动前提。
 - 文档：README 增加两种安装方式与 DMG 构建；market yml 改为 0.5.71；演示图沿用 0.5.70 重拍的 14 张。
+
+## 0.5.72 网易云恢复播放的无声窗口（2026-12-03 晚）
+- 用户 m28079：网易云偶现「显示在播放、过一会才有声」，同一段时间歌词跳。
+- 根因：网易云恢复后 UI 先显示 playing，但进度约 3 秒不动；旧实现用本地墙钟先走，1.6 秒偏差又反复对齐，歌词因此先跑后回跳。
+- MediaController 新增 neteaseAwaitingStart：点播放后冻结进度和歌词，直到网易云进度比点击位置前进 0.2 秒，或 3.5 秒超时；tick 在冻结期间不推进。
+- shouldSnap 改为非对称：只在换歌、播放状态变化、或用户拖动/外部大幅跳转（落后 5 秒或超前 2 秒）时对齐，普通重复旧值不再回拉。
+- verifyNeteaseToggle 延迟 2.2→3.0 秒，并先看进度：已前进 0.25 秒就视为已播放/已暂停，避免 UI 慢半拍时二次点击。
+- 验证：暂停 3 秒截图 sha256 相同，歌词索引不变；恢复后歌词 13→16 单调，无回跳；正常播放 15 次采样单调；实测恢复后网易云进度停约 3 秒，岛内在 `netease start confirmed` 前冻结，之后继续。
+- 版本 0.5.72 / build 87；本地构建通过，DMG 1.5 MB（app/build/DynamicIsland-0.5.72.dmg，SHA-256 7b224d13c80df0f152a9bc3a816b0dd0aa8b1b714cbfc592006f713c8d3466f1），未 push。
