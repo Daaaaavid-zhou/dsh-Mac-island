@@ -50,6 +50,13 @@ struct ExpandedIslandView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 10)
                 .frame(maxHeight: .infinity)
+            } else if model.section == .vpn {
+                // VPN 面板同样需要整行宽度
+                VPNPanelView()
+                    .padding(.horizontal, 18)
+                    .padding(.top, 3)
+                    .padding(.bottom, 6)
+                    .frame(maxHeight: .infinity)
             } else if model.section == .tasks {
                 // 任务面板需要整行宽度，不分左右两栏
                 TaskBoardView()

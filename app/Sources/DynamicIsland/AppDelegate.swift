@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         PowerService.shared.start()
+        VPNService.shared.start()
         let controller = IslandWindowController()
         controller.show()
         island = controller

@@ -33,6 +33,8 @@ enum IslandSection: String {
     case weather
     /// 导航最右侧：DSH 正在跑的任务与进度。
     case tasks
+    /// 系统 VPN 最近节点。
+    case vpn
     /// 岛内设置页。
     case settings
 }

@@ -1,7 +1,6 @@
 import SwiftUI
 
 private let chargingGreen = Color(red: 0.30, green: 0.85, blue: 0.52)
-private let chargingMint = Color(red: 0.62, green: 0.96, blue: 0.72)
 private let chargingYellow = Color(red: 0.98, green: 0.74, blue: 0.22)
 private let chargingRed = Color(red: 0.97, green: 0.32, blue: 0.34)
 
@@ -104,31 +103,17 @@ struct ChargingEarsView: View {
         .shadow(color: color.opacity(0.22), radius: 2.4)
     }
 
-    /// 环形电量：粗弧 + 实心圆心，视觉上更接近 Apple 的充电环。
+    /// 环形电量：复用 RingBattery，保持和展开态一致的弧线与配色。
     private var ringBattery: some View {
         HStack(spacing: 4) {
-            ZStack {
-                Circle()
-                    .fill(Color.white.opacity(0.055))
-                Circle()
-                    .stroke(Color.white.opacity(0.13), lineWidth: 3)
-                Circle()
-                    .trim(from: 0, to: max(0.03, level))
-                    .stroke(
-                        AngularGradient(
-                            colors: [color.opacity(0.55), color, chargingMint, color],
-                            center: .center
-                        ),
-                        style: StrokeStyle(lineWidth: 3, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: color.opacity(0.35), radius: 2.5)
-                Image(systemName: power.isFull ? "checkmark" : "bolt.fill")
-                    .font(.system(size: 8, weight: .black))
-                    .foregroundStyle(.white.opacity(0.95))
-                    .shadow(color: color.opacity(0.4), radius: 2)
-            }
-            .frame(width: 21, height: 21)
+            RingBattery(
+                value: Double(power.percentage),
+                size: .compact,
+                charging: !power.isFull,
+                animateOnAppear: false,
+                full: power.isFull
+            )
+            .frame(width: 22, height: 22)
 
             if showPercentage {
                 Text("\(power.percentage)%")
@@ -146,9 +131,6 @@ struct ChargingFlashView: View {
     @ObservedObject var power: PowerService = PowerService.shared
     @AppStorage("island.charging.showPercentage") private var showPercentage = true
 
-    private var level: Double { Double(power.percentage) / 100.0 }
-    private var tint: Color { chargingColor(power.levelColor) }
-
     private var status: String {
         if power.isFull { return "已充满" }
         return power.isCharging ? "正在充电" : "已接通电源"
@@ -156,36 +138,15 @@ struct ChargingFlashView: View {
 
     var body: some View {
         HStack(spacing: 20) {
-            ZStack {
-                Circle()
-                    .fill(Color.white.opacity(0.045))
-                Circle()
-                    .stroke(Color.white.opacity(0.10), lineWidth: 8)
-                Circle()
-                    .trim(from: 0, to: max(0.02, level))
-                    .stroke(
-                        AngularGradient(
-                            colors: [tint.opacity(0.55), tint, chargingMint, tint],
-                            center: .center
-                        ),
-                        style: StrokeStyle(lineWidth: 8, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: tint.opacity(0.45), radius: 7)
-                    .animation(.easeInOut(duration: 0.8), value: level)
-
-                VStack(spacing: 1) {
-                    Image(systemName: power.isFull ? "checkmark" : "bolt.fill")
-                        .font(.system(size: 15, weight: .black))
-                        .foregroundStyle(.white)
-                    if showPercentage {
-                        Text("\(power.percentage)%")
-                            .font(.system(size: 21, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.96))
-                            .monospacedDigit()
-                    }
-                }
-            }
+            RingBattery(
+                value: Double(power.percentage),
+                size: .expanded,
+                charging: !power.isFull,
+                animateOnAppear: false,
+                showsDigits: showPercentage,
+                full: power.isFull
+            )
+            .scaleEffect(92.0 / 52.0)
             .frame(width: 92, height: 92)
 
             VStack(alignment: .leading, spacing: 7) {
@@ -206,8 +167,6 @@ struct ChargingPanelView: View {
     @ObservedObject var power: PowerService = PowerService.shared
     @AppStorage("island.charging.showPercentage") private var showPercentage = true
 
-    private var level: Double { Double(power.percentage) / 100.0 }
-    private var tint: Color { chargingColor(power.levelColor) }
     private var status: String {
         if power.isFull { return "已充满" }
         return power.isCharging ? "正在充电" : "已接通电源"
@@ -215,37 +174,15 @@ struct ChargingPanelView: View {
 
     var body: some View {
         HStack(spacing: 15) {
-            ZStack {
-                Circle()
-                    .fill(Color.white.opacity(0.045))
-                Circle()
-                    .stroke(Color.white.opacity(0.10), lineWidth: 7)
-                Circle()
-                    .trim(from: 0, to: max(0.02, level))
-                    .stroke(
-                        AngularGradient(
-                            colors: [tint.opacity(0.55), tint, chargingMint, tint],
-                            center: .center
-                        ),
-                        style: StrokeStyle(lineWidth: 7, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: tint.opacity(0.5), radius: 6)
-                    .animation(.easeInOut(duration: 0.8), value: level)
-
-                VStack(spacing: 0) {
-                    Image(systemName: power.isFull ? "checkmark" : "bolt.fill")
-                        .font(.system(size: 11, weight: .black))
-                        .foregroundStyle(.white)
-                    if showPercentage {
-                        Text("\(power.percentage)%")
-                            .font(.system(size: 15, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.96))
-                            .monospacedDigit()
-                    }
-                }
-                .shadow(color: .black.opacity(0.18), radius: 2)
-            }
+            RingBattery(
+                value: Double(power.percentage),
+                size: .expanded,
+                charging: !power.isFull,
+                animateOnAppear: false,
+                showsDigits: showPercentage,
+                full: power.isFull
+            )
+            .scaleEffect(62.0 / 52.0)
             .frame(width: 62, height: 62)
 
             VStack(alignment: .leading, spacing: 4) {

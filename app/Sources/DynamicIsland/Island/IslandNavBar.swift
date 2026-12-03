@@ -31,9 +31,19 @@ struct IslandNavBar: View {
             Color.clear.frame(width: notchWidth)
 
             HStack(spacing: 5) {
-                ForEach(navigation.rightItems) { item in
+                ForEach(navigation.rightFeatures) { item in
                     button(for: item)
                 }
+                NavIconButton(
+                    icon: "lock.shield.fill",
+                    help: "VPN 与最近节点",
+                    selected: section == .vpn
+                ) {
+                    section = .vpn
+                    pickerOpen = false
+                    VPNService.shared.start()
+                }
+                button(for: .settings)
             }
             .frame(width: earWidth, alignment: .trailing)
         }

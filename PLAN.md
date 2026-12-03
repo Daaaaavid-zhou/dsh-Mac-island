@@ -732,3 +732,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - IslandViewModel 的 tasks 高度从 180 改为 expandedHeight 126；TaskBoardView 压缩间距：外层 7→3、组间 9→5、组内 5→3、任务行 5→3，去掉组头 1pt 垂直内边距；ExpandedIslandView 的 tasks 内边距从 top 6 / bottom 12 改为 top 3 / bottom 6。
 - 验证：任务面板窗口 224（内容 126），DeepSeek Harness（运行中 + 空闲）与 ChatGPT「暂无会话」同屏完整显示；截图 /tmp/tasks_126b.png。会话更多时列表仍可上下滚动。
 - 版本 0.5.58 / build 73；本地 commit/tag，不 push。
+
+## 0.5.59 VPN 快捷入口与 RingBattery 电量（2026-12-03 傍晚）
+- 用户 m24367：导航加 VPN 快捷方式，直接调度系统 VPN，显示最近 3 个配置、点击自动连接、显示使用时长；用 /Users/Admin/Documents/deepseek-harness/default-workspace/RingBattery.swift 做电量显示，>75% 绿色。
+- 新增 IslandSection.vpn 和导航右侧固定盾牌（rightFeatures 之后、设置之前），VPNPanelView 全宽 126pt。VPNService 用 scutil --nc list/start/stop 读取系统 VPN 配置，UserDefaults 记录最近使用并排序，TimelineView + 3 秒轮询更新状态和连接时长；无配置时空态并提供「打开 VPN 设置」；ISLAND_VPN_DEMO=1 可演示 3 个节点和点击切换。
+- 新增 Island/RingBattery.swift（移除 Xcode Preview，@State 改为 @StateObject，增加 showsDigits/full），替换收起态右耳环、展开态充电面板和 3 秒充电 flash；PowerService 阈值改为 >75% 绿色。
+- 验证：VPN 空态 /tmp/vpn_empty2.png、演示 /tmp/vpn_demo2.png、点击切换 /tmp/vpn_demo_click.png；电量 49/75/80/100 截图 /tmp/ring_49_collapsed2.png、/tmp/ring_75.png、/tmp/ring_80.png、/tmp/ring_100_final.png。
+- 限制：本机 scutil --nc list 当前没有系统 VPN 配置，真实连接/时长未测，只验证空态和演示；第三方客户端节点不在系统列表。
+- 版本 0.5.59 / build 74；本地 commit/tag，不 push。

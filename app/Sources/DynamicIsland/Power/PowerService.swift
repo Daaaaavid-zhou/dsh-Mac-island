@@ -112,7 +112,7 @@ final class PowerService: ObservableObject {
     /// 收起/展开两种状态共用的电量配色：20% 以下红，80% 以下黄，其余绿。
     var levelColor: ChargingColor {
         if percentage <= 20 { return .red }
-        if percentage < 80 { return .yellow }
+        if percentage <= 75 { return .yellow }
         return .green
     }
 }
