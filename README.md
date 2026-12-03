@@ -4,7 +4,7 @@ mac 的灵动岛：贴在刘海上一颗常驻胶囊，左耳是圆形专辑封�
 
 ![dsh-Mac-island](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-music.png)
 
-> A Dynamic Island for macOS, packaged as a DSH plugin: music control, scrolling lyrics, drag-and-drop AirDrop, and today's calendar — living in the notch.
+> A Dynamic Island for the macOS notch: NetEase / Apple Music / Spotify / Bilibili playback with scrolling lyrics, calendar and reminders, five-day weather, DSH / ChatGPT task progress, a charging ring with 80/90/100% reminders, drag-to-reorder settings, VPN/proxy status, and drag-and-drop AirDrop.
 
 ## 功能
 
