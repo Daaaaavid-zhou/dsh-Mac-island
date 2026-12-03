@@ -5,14 +5,14 @@ import UniformTypeIdentifiers
 /// 不再单独开系统窗口，避免设置和岛本身分家。
 struct SettingsView: View {
     @ObservedObject var settings: NavigationSettings
-    var onClose: () -> Void = {}
 
-    /// 一行里先放已选功能，再放未选功能，设置键永远收在最后。
-    private var rowItems: [IslandNavItem] {
+    @ObservedObject private var drag = SettingsDragState.shared
+
+    private var selectedItems: [IslandNavItem] {
         settings.items.filter { !$0.isSettings }
-            + settings.availableItems
-            + [.settings]
     }
+
+    private var unselectedItems: [IslandNavItem] { settings.availableItems }
 
     private var footerText: String {
         settings.canAdd ? "拖动排序 · 自动保存" : "已满 5 个 · 拖入未选项可替换"
@@ -27,16 +27,7 @@ struct SettingsView: View {
                 Text("灵动岛设置")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.92))
-                Spacer(minLength: 8)
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .frame(width: 21, height: 21)
-                        .background(Circle().fill(Color.white.opacity(0.07)))
-                }
-                .buttonStyle(.plain)
-                .help("关闭设置")
+                Spacer(minLength: 0)
             }
 
             HStack(spacing: 5) {
@@ -50,11 +41,22 @@ struct SettingsView: View {
             }
 
             HStack(spacing: 4) {
-                ForEach(rowItems) { item in
+                ForEach(selectedItems) { item in
                     pill(item)
                 }
+                if !unselectedItems.isEmpty {
+                    RoundedRectangle(cornerRadius: 0.5)
+                        .fill(Color.white.opacity(0.14))
+                        .frame(width: 1, height: 18)
+                        .padding(.horizontal, 1)
+                }
+                ForEach(unselectedItems) { item in
+                    pill(item)
+                }
+                pill(.settings)
             }
             .frame(height: 30)
+            .animation(.spring(response: 0.32, dampingFraction: 0.86), value: settings.items)
 
             Divider().overlay(Color.white.opacity(0.07))
 
@@ -105,6 +107,8 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .preferredColorScheme(.dark)
+        .onAppear { drag.reset() }
+        .onDisappear { drag.reset() }
     }
 
     @ViewBuilder
@@ -115,12 +119,19 @@ struct SettingsView: View {
         } else {
             let selected = settings.items.contains(item)
             pillBody(item, selected: selected)
+                .opacity(drag.dragging == item ? 0.42 : 1)
                 .onDrag {
-                    NSItemProvider(object: item.rawValue as NSString)
+                    drag.dragging = item
+                    drag.liveDropApplied = false
+                    return NSItemProvider(object: item.rawValue as NSString)
                 }
                 .onDrop(
                     of: [UTType.text],
-                    delegate: NavPillDropDelegate(target: item, settings: settings)
+                    delegate: NavPillDropDelegate(
+                        target: item,
+                        settings: settings,
+                        drag: drag
+                    )
                 )
                 .help(selected ? "拖动排序；拖到虚线按钮上可移除" : "拖到已选按钮上加入导航栏")
         }
@@ -153,20 +164,48 @@ struct SettingsView: View {
 
 }
 
+@MainActor
+final class SettingsDragState: ObservableObject {
+    static let shared = SettingsDragState()
+    @Published var dragging: IslandNavItem?
+    @Published var liveDropApplied = false
+    private init() {}
+
+    func reset() {
+        dragging = nil
+        liveDropApplied = false
+    }
+}
+
 /// 每个胶囊自己的投放目标。SwiftUI 在这个 macOS SDK 上只暴露 delegate 版本。
 private struct NavPillDropDelegate: DropDelegate {
     let target: IslandNavItem
     let settings: NavigationSettings
+    let drag: SettingsDragState
+
+    func dropEntered(info: DropInfo) {
+        guard let dragged = drag.dragging, dragged != .settings,
+              target != .settings, dragged != target,
+              settings.items.contains(target) else { return }
+        let before = settings.items
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            settings.drop(dragged, onto: target)
+        }
+        if settings.items != before { drag.liveDropApplied = true }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
 
     func performDrop(info: DropInfo) -> Bool {
-        guard let provider = info.itemProviders(for: [UTType.text]).first else { return false }
-        provider.loadObject(ofClass: NSString.self) { object, _ in
-            guard let text = object as? NSString,
-                  let item = IslandNavItem(rawValue: text as String) else { return }
-            Task { @MainActor in
-                settings.drop(item, onto: target)
+        guard let dragged = drag.dragging else { return false }
+        if !drag.liveDropApplied {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                settings.drop(dragged, onto: target)
             }
         }
+        drag.reset()
         return true
     }
 }

@@ -662,3 +662,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - MediaController 新增按固定顺序的 `mediaPlayerOrder`（B站排第一）并由它构造白名单；`rebuildSources` 在「当前出声的源」之后追加所有正在运行的专用播放器，再补最近播放源，按最多 4 个截断。
 - 验证：debug 空态截图 /tmp/bili_source_list2.png 右栏显示「哔哩哔哩 / 音乐 / Chrome」，B站排第一；点击走 activateSourceApp 打开对应应用。
 - 版本 0.5.49 / build 64
+
+## 0.5.50 设置页拖动实时让位与竖线分隔（2026-12-03 早）
+- 用户：设置页拖动动画丝滑一点，一旦拖动就自动补齐；未装配和已装配导航中间加竖线；删掉灵动岛设置右侧的叉键。
+- SettingsView 用 `SettingsDragState`（ObservableObject）保存 dragging / liveDropApplied；本机只有 CLT，没有 SwiftUI 宏，`@State` / `@Binding` 编译不过，所以状态放在单例对象里。
+- DropDelegate.dropEntered 时用 spring 动画直接调用 NavigationSettings.drop 做实时预览，行内其余按钮立刻让位；drop 完成后重置状态；HStack 同时按 items 变化加 spring 动画。
+- 已选按钮和虚线未选按钮之间加 1pt 竖线（没有未选项时不显示）；标题栏删除 xmark 和 onClose。
+- 验证：慢速拖动「投送」到「媒体」，导航实时变成 投送 / 媒体 / 日历 / 天气（自动补齐到 4 个）；把「天气」拖到未选「投送」会移除天气；截图 /tmp/settings_after_drag2.png、/tmp/settings_reset_crop.png。
+- 版本 0.5.50 / build 65
