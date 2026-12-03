@@ -119,24 +119,9 @@ struct ExpandedIslandView: View {
                     media.seek(to: min(max(0, seconds), track.duration))
                 }
             )
-        } else if media.hasPausedSource {
-            pausedColumn
         } else {
             sourceListColumn
         }
-    }
-
-    /// 只是暂停时右栏不再顶出「播放源」列表；列表只给完全没有媒体源时用。
-    private var pausedColumn: some View {
-        VStack(spacing: 7) {
-            Image(systemName: "pause.fill")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.2))
-            Text("播放已暂停")
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.28))
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// 外部音源（视频 / 播客 / 别的播放器）拿不到歌词，右栏只留一句说明。

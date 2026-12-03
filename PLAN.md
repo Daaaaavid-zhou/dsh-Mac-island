@@ -654,3 +654,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 新增 mediaPlayerBundles 白名单与 isRunningMediaPlayer（只认专用音乐/视频客户端，不认浏览器）；acceptScripted 无播放时用 pausedScriptedTrack 保留暂停曲目；clearNowPlaying 只在所有白名单播放器退出后执行。
 - 实测：网易云 Real Me 暂停后岛仍显示封面 / 歌名 / 歌手 / 2:42 进度和播放按钮；退出网易云后回到「暂未播放」+ 播放源列表。截图 /tmp/paused_stable.png、/tmp/empty_after_pause_fix.png。
 - 版本 0.5.48 / build 63
+
+## 0.5.49 空态播放源列表补上已打开的播放器（2026-12-03 早）
+- 用户 m22156：打开 B站后媒体源列表没有 B站。
+- 两个原因：0.5.47 的 `hasPausedSource` 在无曲目时把右栏换成「播放已暂停」，把播放源列表挡住了；`rebuildSources` 只收「正在播放 / 最近出声」的应用，B站开着但还没播放时不在 `recent` 里。
+- ExpandedIslandView 右栏在 `track.hasTrack == false` 时直接显示 `sourceListColumn`；删除不再需要的 `pausedColumn` 和 `MediaController.hasPausedSource`。
+- MediaController 新增按固定顺序的 `mediaPlayerOrder`（B站排第一）并由它构造白名单；`rebuildSources` 在「当前出声的源」之后追加所有正在运行的专用播放器，再补最近播放源，按最多 4 个截断。
+- 验证：debug 空态截图 /tmp/bili_source_list2.png 右栏显示「哔哩哔哩 / 音乐 / Chrome」，B站排第一；点击走 activateSourceApp 打开对应应用。
+- 版本 0.5.49 / build 64

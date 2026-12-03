@@ -14,9 +14,6 @@ final class MediaController: ObservableObject {
     @Published private(set) var sources: [PlaybackSource] = []
     /// 当前显示的是哪个源：netease / 应用的 bundleID / 空。
     @Published private(set) var currentSourceID = ""
-    /// 有播放器载着歌但处于暂停：这时不能把「播放源」列表顶上来，列表只给完全没有媒体源时用。
-    @Published private(set) var hasPausedSource = false
-
     private let bridge = MediaRemoteBridge.shared
     private let netease = NeteaseBridge.shared
     private var pollTimer: Timer?
@@ -52,11 +49,11 @@ final class MediaController: ObservableObject {
     private var artworkKey = ""
     private var artworkTask: URLSessionDataTask?
     /// 暂停后仍然算「播放器还在」的应用：只认专门的音乐 / 视频客户端，浏览器不算。
-    private static let mediaPlayerBundles: Set<String> = [
-        "com.netease.163music",
+    /// 顺序也是播放源列表里「已经打开的播放器」的展示顺序，B站排在最前。
+    private static let mediaPlayerOrder: [String] = [
+        "com.bilibili.bilibiliPC",
         "com.apple.Music",
         "com.spotify.client",
-        "com.bilibili.bilibiliPC",
         "com.apple.QuickTimePlayerX",
         "com.apple.TV",
         "com.apple.podcasts",
@@ -66,6 +63,7 @@ final class MediaController: ObservableObject {
         "com.tencent.kugou",
         "com.kuwo.mac"
     ]
+    private static let mediaPlayerBundles = Set(mediaPlayerOrder)
 
     private init() {}
 
@@ -365,10 +363,6 @@ final class MediaController: ObservableObject {
 
     /// 数据源选择：手动选过的源优先；其次谁在出声用谁；都安静时保留暂停画面，播放器退出后才清空。
     private func recompute() {
-        let paused = (latestNetease?.hasTrack == true && latestNetease?.playing == false)
-            || (latestAppleMusic?.hasTrack == true && latestAppleMusic?.playing == false)
-            || (latestSpotify?.hasTrack == true && latestSpotify?.playing == false)
-        if hasPausedSource != paused { hasPausedSource = paused }
         applyPriority()
         rebuildSources()
     }
@@ -584,6 +578,22 @@ final class MediaController: ObservableObject {
                     isCurrent: current == id
                 ))
             }
+        }
+        // 已经打开、但还没出声的播放器也要出现在列表里：B站、音乐等应用开着
+        // 就能在空态直接点它，不用先播一遍让它进入 recent。
+        for bundleID in Self.mediaPlayerOrder {
+            guard bundleID != NeteaseBridge.bundleID,
+                  isRunningMediaPlayer(bundleID) else { continue }
+            let id = AudioActivity.normalizedBundleID(bundleID)
+            guard seen.insert(id).inserted else { continue }
+            let name = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+                .first?.localizedName ?? id
+            list.append(PlaybackSource(
+                id: id,
+                name: name,
+                icon: AudioActivity.shared.icon(forBundleID: id),
+                isCurrent: current == id
+            ))
         }
         for known in AudioActivity.shared.recent {
             // 旧的 UserDefaults 里可能同时有宿主和 Helper；这里再按宿主 id 去一次重。
