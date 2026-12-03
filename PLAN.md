@@ -706,3 +706,8 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - `ChargingViews.swift` 的电池仓底色从白色 13% 改为电量色渐变（顶部 55% / 底部 30%），电量条高度从 7.4 提到 9、宽度从 18 提到 19.2、左内边距从 1.2 收到 0.6；空余部分也是同色系，不再露出灰黑底。
 - 验证：/tmp/battery_full49_zoom.png（加强底色前）、/tmp/battery_tint49_zoom.png（最终 49% 特写）。
 - 版本 0.5.54 / build 69；只做本地 commit/tag，不 push GitHub 或市场。
+## 0.5.55 展开高度恢复按板块伸缩（2026-12-03 下午）
+- 用户 m23694：展开后默认高度做得和之前一样矮一点，展开后再延伸，切到其他板块依旧保持矮状。
+- `IslandViewModel` 恢复分板块高度：`expandedHeight = 126`（媒体 / 天气），`settingsHeight = 196`（设置），日历 196，任务 180；`contentHeight` 按 section 返回，窗口的 fullHeight / targetFrame 都走它。`IslandWindowController` 原有的 `model.$section` 订阅在展开态调用 `animateFrame(expanded:true, notice:false)`，切板块时窗口高度跟着动画。
+- 验证：临时 `ISLAND_SECTION_SWITCH=media` 钩子从设置页切到媒体，CGWindowList 窗口高度 294 → 224pt（内容 196 → 126pt），截图 /tmp/height_settings196.png、/tmp/height_media126.png；媒体页 126pt 仍能完整显示三行播放源并滚动。临时钩子验证后已删除。
+- 版本 0.5.55 / build 70；只做本地 commit/tag，不 push GitHub 或市场。
