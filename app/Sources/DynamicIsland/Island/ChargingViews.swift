@@ -67,20 +67,35 @@ struct ChargingEarsView: View {
         .animation(.easeOut(duration: 0.22), value: power.isCharging)
     }
 
-    /// 只用系统电池图标，不再自己画电池仓；闪电叠在图标中心。
+    /// 无描边的实心电池：深色电池仓 + 彩色电量条 + 小凸点，整体比 SF Symbol 小一圈。
     private var batteryIcon: some View {
-        ZStack {
-            Image(systemName: batterySymbol)
-                .font(.system(size: 25, weight: .regular))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(color)
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 9, weight: .black))
-                .foregroundStyle(.white.opacity(0.96))
-                .shadow(color: .black.opacity(0.45), radius: 0.7)
+        HStack(spacing: 1.2) {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2.8, style: .continuous)
+                    .fill(Color.white.opacity(0.13))
+                RoundedRectangle(cornerRadius: 2.2, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [color.opacity(0.82), color],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: max(2.2, 18 * level), height: 7.4)
+                    .padding(.leading, 1.2)
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 6.8, weight: .black))
+                    .foregroundStyle(.white.opacity(0.96))
+                    .shadow(color: .black.opacity(0.5), radius: 0.6)
+                    .offset(x: 0.4)
+            }
+            .frame(width: 20.4, height: 10.2)
+
+            Capsule()
+                .fill(color.opacity(0.75))
+                .frame(width: 1.6, height: 4.2)
         }
-        .frame(width: 34, height: 14)
-        .shadow(color: color.opacity(0.28), radius: 3)
+        .shadow(color: color.opacity(0.22), radius: 2.4)
     }
 
     /// 环形电量：粗弧 + 实心圆心，视觉上更接近 Apple 的充电环。

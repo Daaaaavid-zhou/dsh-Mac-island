@@ -696,3 +696,8 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - TaskBoardView 删掉顶部右侧的整板收起箭头，只保留运行数；保留单个软件行的收起箭头。
 - 验证：settings_clean.png、calendar_180.png、tasks_180.png、media_180.png 四个板块同高；charge_ears49_new.png 新电池图标；charge_flash_settings.png 设置页覆盖充电画面；flash_exp_1s.png / flash_exp_4s.png 证明 3 秒后回到设置；charge_3s_at1.png / charge_3s_at4.png 证明收起态 3 秒后回到媒体；charge_pct_off.png 证明关闭数字电量后右耳不显示百分比；agenda_expanded_new2.png 证明 5 条提醒折叠/展开；settings_snapback2.png 证明拖回后恢复。
 - 本机当前电池供电，真实插电未测；充电态仍用 ISLAND_CHARGING_DEMO=49/100 模拟。版本 0.5.52 / build 67；只做本地 commit/tag，未 push GitHub 或市场。
+## 0.5.53 左耳电池收小去描边（2026-12-03 下午）
+- 用户 m23553：左耳电池图标不要线条，小一点。
+- `ChargingViews.swift` 的 `batteryIcon` 从 SF Symbol `battery.*percent` 叠闪电改为自绘无描边实心电池：20.4×10.2pt 深色电池仓（white 13%）、彩色渐变电量条、1.6×4.2pt 凸点、6.8pt 白色闪电；去掉 symbol 描边，整体比原 25pt SF Symbol 小一圈。
+- 验证：/tmp/battery_small49.png（49% 收起态），/tmp/battery_zoom.png 特写确认无描边。
+- 版本 0.5.53 / build 68；只做本地 commit/tag，不 push GitHub 或市场。
