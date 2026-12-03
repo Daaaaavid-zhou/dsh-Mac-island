@@ -158,14 +158,14 @@ struct TaskBoardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 3) {
             header
 
             if board.boardCollapsed {
                 collapsedSummary
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 9) {
+                    VStack(alignment: .leading, spacing: 5) {
                         ForEach(apps) { app in
                             appGroup(app)
                         }
@@ -253,7 +253,7 @@ struct TaskBoardView: View {
     private func appGroup(_ app: AIBoardApp) -> some View {
         let tasks = visibleTasks(for: app.source)
         let collapsed = board.isCollapsed(app.id)
-        return VStack(alignment: .leading, spacing: 5) {
+        return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 // 只有软件名/图标这一小块跳转；整行其余区域是展开/收起。
                 Button {
@@ -288,7 +288,6 @@ struct TaskBoardView: View {
                 .buttonStyle(.plain)
                 .help(collapsed ? "展开\(app.name)会话" : "收起\(app.name)会话")
             }
-            .padding(.vertical, 1)
             .contentShape(Rectangle())
             .background(
                 Color.clear
@@ -335,7 +334,7 @@ struct TaskBoardView: View {
         Button {
             HarnessLink.open(task: task)
         } label: {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 7) {
                     Circle()
                         .fill(task.running

@@ -83,7 +83,7 @@ final class IslandViewModel: ObservableObject {
         if section == .calendar {
             return agendaExpanded ? IslandMetrics.calendarExpandedHeight : IslandMetrics.expandedHeight
         }
-        if section == .tasks { return 180 }
+        if section == .tasks { return IslandMetrics.expandedHeight }
         return IslandMetrics.expandedHeight
     }
 }

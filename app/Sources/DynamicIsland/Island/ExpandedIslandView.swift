@@ -54,8 +54,8 @@ struct ExpandedIslandView: View {
                 // 任务面板需要整行宽度，不分左右两栏
                 TaskBoardView()
                     .padding(.horizontal, 18)
-                    .padding(.top, 6)
-                    .padding(.bottom, 12)
+                    .padding(.top, 3)
+                    .padding(.bottom, 6)
                     .frame(maxHeight: .infinity)
             } else {
                 HStack(alignment: .top, spacing: 14) {

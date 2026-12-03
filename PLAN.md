@@ -726,3 +726,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - SettingsView 左右组之间的竖线从 1×28pt、white 12% 改为 1.5×30pt、white 26%，圆角 0.75；其他间距和 126pt 高度不变。
 - 截图 /tmp/settings_separator.png。
 - 版本 0.5.57 / build 72；本地 commit/tag，不 push。
+
+## 0.5.58 AI 任务面板恢复 126pt（2026-12-03 下午）
+- 用户 m24281：AI 任务面板平时也要 126pt。
+- IslandViewModel 的 tasks 高度从 180 改为 expandedHeight 126；TaskBoardView 压缩间距：外层 7→3、组间 9→5、组内 5→3、任务行 5→3，去掉组头 1pt 垂直内边距；ExpandedIslandView 的 tasks 内边距从 top 6 / bottom 12 改为 top 3 / bottom 6。
+- 验证：任务面板窗口 224（内容 126），DeepSeek Harness（运行中 + 空闲）与 ChatGPT「暂无会话」同屏完整显示；截图 /tmp/tasks_126b.png。会话更多时列表仍可上下滚动。
+- 版本 0.5.58 / build 73；本地 commit/tag，不 push。
