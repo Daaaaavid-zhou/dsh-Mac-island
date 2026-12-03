@@ -62,7 +62,11 @@ struct VPNPanelView: View {
             Text("VPN")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.9))
-            if vpn.isConnected {
+            if vpn.proxyActive {
+                Text("代理已开启")
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundStyle(Color(red: 0.40, green: 0.86, blue: 0.56))
+            } else if vpn.isConnected {
                 Text("已连接")
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundStyle(Color(red: 0.40, green: 0.86, blue: 0.56))
@@ -197,22 +201,29 @@ struct VPNPanelView: View {
         }
         .buttonStyle(.plain)
         .disabled(vpn.isWorking)
-        .help(node.isHistorical ? "最近使用过，当前系统配置里已移除" : "\(action) \(node.name)")
+        .help(node.isSystemProxy
+              ? "系统设置里开启的代理；点「设置」打开网络设置"
+              : (node.isHistorical ? "最近使用过，当前系统配置里已移除" : "\(action) \(node.name)"))
     }
 
     private func statusText(for node: VPNNode, connected: Bool, now: Date) -> String {
+        if node.isSystemProxy {
+            return "已开启 · \(node.detail ?? "系统代理")"
+        }
         if connected { return "已连接 · \(vpn.durationText(at: now))" }
         if node.isHistorical { return "最近使用 · 不可用" }
         return node.status.title
     }
 
     private func actionTitle(for node: VPNNode, connected: Bool) -> String {
+        if node.isSystemProxy { return "设置" }
         if connected { return node.controllable ? "断开" : "设置" }
         return node.isHistorical ? "设置" : "连接"
     }
 
     /// 从节点名生成稳定的两字母标识：Tokyo → TO、Los Angeles → LA、Singapore → SI。
     private func shortCode(for name: String) -> String {
+        if name == "系统代理" { return "PX" }
         if name.contains("系统") { return "SYS" }
         let cleaned = name.replacingOccurrences(of: "·", with: " ")
         let words = cleaned.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" })

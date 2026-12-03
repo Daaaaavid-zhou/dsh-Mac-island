@@ -109,10 +109,16 @@ struct IslandRootView: View {
                     .zIndex(5)
                 }
 
-                // 任务完成提示：直接画在岛里；展开时先淡出内容，收起时把岛往下撑高一点
+                // 任务完成 / 充电提醒：直接画在岛里；展开时先淡出内容，收起时把岛往下撑高一点
                 if let notice = model.notice {
-                    TaskNoticeView(title: notice.title) {
-                        HarnessLink.open(title: notice.title, lastActive: notice.lastActive, source: notice.source)
+                    Group {
+                        if notice.kind == .charge {
+                            ChargeNoticeView(title: notice.title)
+                        } else {
+                            TaskNoticeView(title: notice.title) {
+                                HarnessLink.open(title: notice.title, lastActive: notice.lastActive, source: notice.source)
+                            }
+                        }
                     }
                     .frame(width: geo.size.width, height: 56)
                     .contentShape(Rectangle())

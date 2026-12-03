@@ -39,18 +39,31 @@ enum IslandSection: String {
     case settings
 }
 
-/// 任务完成提示：显示在岛内部，不再另开一个系统窗口。
+/// 岛内提示的类型：任务完成 / 充电到设定容量。
+enum IslandNoticeKind: Equatable {
+    case task
+    case charge
+}
+
+/// 任务完成或充电提醒：显示在岛内部，不再另开一个系统窗口。
 struct IslandNotice: Equatable {
     let title: String
     /// 完成时间，用来在同名会话里挑最近活跃的那一行。
     let lastActive: Date
     /// 完成的任务来自哪个 AI 软件，点击提示时按来源打开。
     let source: HarnessTaskSource
+    let kind: IslandNoticeKind
 
-    init(title: String, lastActive: Date, source: HarnessTaskSource = .dsh) {
+    init(
+        title: String,
+        lastActive: Date,
+        source: HarnessTaskSource = .dsh,
+        kind: IslandNoticeKind = .task
+    ) {
         self.title = title
         self.lastActive = lastActive
         self.source = source
+        self.kind = kind
     }
 }
 

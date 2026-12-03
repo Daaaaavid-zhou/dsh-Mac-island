@@ -12,7 +12,12 @@ final class PowerService: ObservableObject {
     @Published private(set) var percentage = 0
     /// 接入电源后短暂显示充电动画；3 秒后岛回到原来的内容。
     @Published private(set) var showsCharging = false
+    /// 充到设定容量时回调（每个插电周期只触发一次）。
+    var onChargeTargetReached: ((Int) -> Void)?
 
+    private static let reminderLevelKey = "island.charging.reminderLevel"
+    private var lastPercentage: Int?
+    private var remindedTarget: Int?
     private var timer: Timer?
     private var runLoopSource: CFRunLoopSource?
     private var started = false
@@ -51,6 +56,7 @@ final class PowerService: ObservableObject {
             isCharging = value < 100
             isFull = value >= 100
             applyPlugged(true, demo: true)
+            evaluateChargeReminder()
             return
         }
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
@@ -72,6 +78,7 @@ final class PowerService: ObservableObject {
             isCharging = plugged && charging
             isFull = plugged && (charged || percentage >= 100)
             applyPlugged(plugged, demo: false)
+            evaluateChargeReminder()
             return
         }
     }
@@ -85,12 +92,32 @@ final class PowerService: ObservableObject {
         if !plugged {
             flashGeneration += 1
             showsCharging = false
+            lastPercentage = nil
+            remindedTarget = nil
             return
         }
 
         let firstObservation = was == nil
         guard was == false || (firstObservation && demo) else { return }
         beginChargingMoment()
+    }
+
+    /// 越过设定容量时提醒一次。即使系统在目标容量停止充电（isCharging=false）也能触发。
+    private func evaluateChargeReminder() {
+        let target = UserDefaults.standard.object(forKey: Self.reminderLevelKey) as? Int ?? 80
+        guard isPluggedIn, target > 0, target <= 100 else {
+            lastPercentage = percentage
+            return
+        }
+
+        defer { lastPercentage = percentage }
+        guard let previous = lastPercentage,
+              previous < target,
+              percentage >= target,
+              remindedTarget != target else { return }
+
+        remindedTarget = target
+        onChargeTargetReached?(target)
     }
 
     private func beginChargingMoment() {

@@ -788,3 +788,13 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 用逐帧 Task 循环（140ms 延迟 + 1.45s easeOutCubic）推进 sweepProgress，而不是 withAnimation；原因：充电覆盖层可能先在收起态窗口构建，SwiftUI 事务会在窗口展开前提交终值，实测看不到条子移动。charging 变 false 或重新触发时用 sweepGeneration 取消旧循环并复位。
 - 验证：临时重复触发钩子录屏 /tmp/sweep_timer.mov，帧序列 /tmp/sweep_timer_contact.png 可见条子从顶部沿弧走到 49% 位置；49% 终态 /tmp/final_sweep49_big.png；100% 充满 /tmp/final_sweep100_big.png 显示勾且无白色条。临时钩子已删除。
 - 版本 0.5.65 / build 80；本地 commit/tag，不 push。
+
+## 0.5.66 充电提醒、灰闪电与系统代理（2026-12-03 晚）
+- 用户 m25083：白色条子整体沿弧移动；充到设定容量时岛内提醒；系统设置开启的网络配置要能收到；环心闪电改灰；删掉充满勾。
+- RingBattery 的白色电量条改为固定长度 Capsule 作为一个整体沿弧移动（不再用 trim 逐渐变长）；中心两处 checkmark 删除，数字旁和 compact 中心的闪电改为灰色（Color(white: 0.64)），full 展开只显示 100%。
+- 设置页标题行右侧新增充电提醒目标：80% / 90% / 100% / 关，存在 UserDefaults island.charging.reminderLevel，默认 80，不增加设置页高度（仍 126pt）。
+- PowerService 新增 onChargeTargetReached；evaluateChargeReminder 在 isPluggedIn 且 previous < target <= percentage 时触发一次，不要求 isCharging；拔电重置 lastPercentage/remindedTarget。IslandNoticeKind 增加 charge，ChargeNoticeView 显示「已充到 N%」+「充电提醒」，复用 56pt 岛内提示 4.6 秒。
+- VPN 增加只读系统代理检测：refresh 执行 scutil --proxy，解析 PAC / SOCKS / HTTPS / HTTP；命中时插入「系统代理」行（PX、detail、已开启），点「设置」打开网络设置。当前系统里 scutil --nc 为空，Wi-Fi 的 PAC URL 未启用，所以真实网络配置仍未定位；这部分是代理/PAC 的兜底。
+- 验证：/tmp/charge_066_big_check.png 展开 49% 环 + 灰色闪电 + 无勾 + 白色胶囊；/tmp/charge_066_notice80_settled.png 岛内「已充到 80%」；/tmp/vpn_proxy_066.png 系统代理行（当时 badge 仍 SYS，之后代码改为 PX）。真实插电未测。
+- 临时测试钩子 ISLAND_CHARGE_REMINDER_TEST、ISLAND_VPN_PROXY_TEST 已删除，发布前需 strings 确认无残留。
+- 版本 0.5.66 / build 81；本地 commit/tag，不 push。

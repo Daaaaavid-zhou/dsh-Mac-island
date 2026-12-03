@@ -27,11 +27,21 @@ struct VPNNode: Identifiable, Equatable, Sendable {
     var controllable = true
     /// 曾经用过、但当前 scutil 列表里已经没有的节点；只作为历史入口展示。
     var isHistorical = false
+    /// 由系统代理/PAC 合成的只读节点，不能走 scutil --nc start/stop。
+    var isSystemProxy = false
+    /// 系统代理的明细，例如“PAC · 127.0.0.1:51081”。
+    var detail: String?
 }
 
 /// scutil --nwi 里的一条 VPN 隧道信息。
 struct VPNTunnelInfo: Sendable {
     let server: String
+}
+
+/// 系统设置里开启的代理（HTTP/HTTPS/SOCKS/PAC）。第三方代理客户端常常只改这里，
+/// 不会在 scutil --nc 里留下 VPN 服务，所以在 VPN 面板里补一条只读状态。
+struct VPNProxyInfo: Sendable, Equatable {
+    let detail: String
 }
 
 /// 直接调度 macOS 系统 VPN：scutil --nc list/start/stop。
@@ -77,6 +87,7 @@ final class VPNService: ObservableObject {
     }
 
     var isConnected: Bool { connectedName != nil }
+    var proxyActive: Bool { nodes.contains { $0.isSystemProxy } }
 
     func durationText(at date: Date = Date()) -> String {
         guard let since = connectedSince else { return "" }
@@ -151,11 +162,13 @@ final class VPNService: ObservableObject {
         Task.detached { [weak self] in
             let listResult = Self.run(["--nc", "list"])
             let nwiResult = Self.run(["--nwi"])
+            let proxyResult = Self.run(["--proxy"])
             let parsed = Self.parse(listResult.output)
             let tunnel = Self.parseTunnel(nwiResult.output)
+            let proxy = Self.parseProxy(proxyResult.output)
             await MainActor.run {
                 guard let self else { return }
-                self.apply(parsed, tunnel: tunnel)
+                self.apply(parsed, tunnel: tunnel, proxy: proxy)
                 self.refreshing = false
                 if delay > 0 { self.scheduleRefresh(after: delay) }
             }
@@ -169,8 +182,23 @@ final class VPNService: ObservableObject {
         }
     }
 
-    private func apply(_ parsed: [VPNNode], tunnel: VPNTunnelInfo?) {
+    private func apply(_ parsed: [VPNNode], tunnel: VPNTunnelInfo?, proxy: VPNProxyInfo?) {
         var all = parsed
+        // 系统代理不是 VPN 服务，但它是“系统设置里已开启的网络配置”；
+        // 放在最前面，让只开代理的机器也有可见状态。
+        if let proxy {
+            all.insert(
+                VPNNode(
+                    id: "system-proxy",
+                    name: "系统代理",
+                    status: .connected,
+                    controllable: false,
+                    isSystemProxy: true,
+                    detail: proxy.detail
+                ),
+                at: 0
+            )
+        }
         // 第三方 IPsec 客户端（例如盘古）不会出现在 scutil --nc list 里，
         // 但 scutil --nwi 会显示 ipsec 隧道和 VPN server，这里补一个只读节点。
         let hasTunnel = tunnel?.server.isEmpty == false
@@ -188,7 +216,7 @@ final class VPNService: ObservableObject {
 
         let connected = all.first { $0.status == .connected }
         // 在系统设置里连上的节点也要进入最近使用，而不是只在岛内点连接时才记。
-        if let connected, !recentNames().contains(connected.name) {
+        if let connected, !connected.isSystemProxy, !recentNames().contains(connected.name) {
             remember(connected.name)
         }
         let recent = recentNames()
@@ -320,6 +348,48 @@ final class VPNService: ObservableObject {
             }
         }
         return result
+    }
+
+    /// 解析 scutil --proxy 的字典。第三方代理客户端通常只改系统代理（PAC/HTTP/SOCKS），
+    /// 不会注册 VPN 服务；这里把它们当作只读的“系统代理”节点。
+    nonisolated private static func parseProxy(_ output: String) -> VPNProxyInfo? {
+        var values: [String: String] = [:]
+        for raw in output.split(separator: "\n") {
+            let line = String(raw).trimmingCharacters(in: .whitespaces)
+            guard !line.hasPrefix("<"), !line.hasPrefix("}"), !line.isEmpty else { continue }
+            let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2 else { continue }
+            let key = String(parts[0]).trimmingCharacters(in: .whitespaces)
+            let value = String(parts[1]).trimmingCharacters(in: .whitespaces)
+            guard !key.isEmpty, !value.isEmpty else { continue }
+            values[key] = value
+        }
+
+        func enabled(_ key: String) -> Bool { values[key] == "1" }
+        func endpoint(_ hostKey: String, _ portKey: String) -> String? {
+            guard let host = values[hostKey], !host.isEmpty,
+                  let port = values[portKey], !port.isEmpty else { return nil }
+            return "\(host):\(port)"
+        }
+
+        if enabled("ProxyAutoConfigEnable") {
+            let raw = values["ProxyAutoConfigURLString"] ?? ""
+            if let url = URL(string: raw), let host = url.host {
+                let port = url.port.map { ":\($0)" } ?? ""
+                return VPNProxyInfo(detail: "PAC · \(host)\(port)")
+            }
+            return VPNProxyInfo(detail: "PAC 已开启")
+        }
+        if enabled("SOCKSEnable"), let address = endpoint("SOCKSProxy", "SOCKSPort") {
+            return VPNProxyInfo(detail: "SOCKS · \(address)")
+        }
+        if enabled("HTTPSEnable"), let address = endpoint("HTTPSProxy", "HTTPSPort") {
+            return VPNProxyInfo(detail: "HTTPS · \(address)")
+        }
+        if enabled("HTTPEnable"), let address = endpoint("HTTPProxy", "HTTPPort") {
+            return VPNProxyInfo(detail: "HTTP · \(address)")
+        }
+        return nil
     }
 
     /// 解析 scutil --nwi 的 ipsec0 段：VPN 客户端建立的隧道不在 --nc 里，但这里会有

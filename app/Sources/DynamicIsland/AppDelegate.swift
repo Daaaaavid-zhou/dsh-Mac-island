@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         VPNService.shared.start()
         let controller = IslandWindowController()
         controller.show()
+        PowerService.shared.onChargeTargetReached = { [weak controller] level in
+            controller?.showChargeNotice(level: level)
+        }
         island = controller
     }
 }

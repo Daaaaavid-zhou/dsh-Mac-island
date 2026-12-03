@@ -59,7 +59,7 @@ public struct RingBattery: View {
     public var charging: Bool
     /// 是否显示数字；默认跟随 size。
     public var showsDigits: Bool
-    /// 电量已充满时用勾替代闪电。
+    /// 是否已充满。中心不再画勾，充满时只显示 100%。
     public var full: Bool
     /// 首次出现时是否从 0 扫到当前值（2s）。放在会反复重建的容器里建议关掉
     public var animateOnAppear: Bool
@@ -146,17 +146,10 @@ public struct RingBattery: View {
                 .padding(inset)
                 .rotationEffect(.degrees(-90))
 
-            // 充电动画：一小段纯白“条子”沿弧线滑到当前电量位置。
+            // 充电动画：固定长度的纯白“条子”沿弧线整体滑到当前电量位置。
+            // 用 Capsule + 极坐标定位，不再用 trim 从 0 渐长，条子始终是完整的一段。
             if charging, size.pointSize >= 52, animator.sweepProgress > 0.001 {
-                Circle()
-                    .trim(from: max(0, animator.sweepProgress - 0.085), to: animator.sweepProgress)
-                    .stroke(
-                        Color.white,
-                        style: StrokeStyle(lineWidth: stroke * 0.60, lineCap: .round)
-                    )
-                    .padding(inset)
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: Color.white.opacity(0.65), radius: side * 0.04)
+                sweepBar(side: side, stroke: stroke, inset: inset)
             }
         }
     }
@@ -166,49 +159,45 @@ public struct RingBattery: View {
     @ViewBuilder
     private func center(_ side: CGFloat) -> some View {
         if showsDigits {
-            if full {
-                VStack(spacing: side * 0.006) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: side * 0.145, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.92))
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        CountingNumber(value: animator.progress * 100, side: side)
-                        if size.showsPercentSign {
-                            Text("%")
-                                .font(.system(size: side * 0.098, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.5))
-                                .minimumScaleFactor(0.7)
-                        }
-                    }
+            HStack(alignment: .firstTextBaseline, spacing: side * 0.010) {
+                CountingNumber(value: animator.progress * 100, side: side)
+                if charging {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: side * 0.145, weight: .semibold))
+                        .foregroundStyle(Color(white: 0.64))
+                } else if size.showsPercentSign {
+                    Text("%")
+                        .font(.system(size: side * 0.098, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .minimumScaleFactor(0.7)
                 }
-                .frame(width: side * 0.58)
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: side * 0.010) {
-                    CountingNumber(value: animator.progress * 100, side: side)
-                    if charging {
-                        Image(systemName: "bolt.fill")
-                            .font(.system(size: side * 0.145, weight: .semibold))
-                            .foregroundStyle(.white)
-                    } else if size.showsPercentSign {
-                        Text("%")
-                            .font(.system(size: side * 0.098, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.5))
-                            .minimumScaleFactor(0.7)
-                    }
-                }
-                // 尾部挂着 % 或闪电时，整组重心右偏，把组合回拨半个字形宽，
-                // 让数字本身落在圆环正中心（数字才是视觉锚点）
-                .offset(x: (size.showsPercentSign || charging) ? side * 0.022 : 0)
             }
-        } else if full {
-            Image(systemName: "checkmark")
-                .font(.system(size: side * 0.4, weight: .bold))
-                .foregroundStyle(.white)
+            // 尾部挂着 % 或闪电时，整组重心右偏，把组合回拨半个字形宽，
+            // 让数字本身落在圆环正中心（数字才是视觉锚点）
+            .offset(x: (size.showsPercentSign || charging) ? side * 0.022 : 0)
         } else if charging {
             Image(systemName: "bolt.fill")
                 .font(.system(size: side * 0.4, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color(white: 0.64))
         }
+    }
+
+    /// 固定在圆环路径上的白色条子。用极坐标算中心点，整条 Capsule 随进度平移/旋转。
+    private func sweepBar(side: CGFloat, stroke: CGFloat, inset: CGFloat) -> some View {
+        let radius = side / 2 - inset
+        let angle = Angle.degrees(animator.sweepProgress * 360 - 90)
+        let center = CGPoint(x: side / 2, y: side / 2)
+        let point = CGPoint(
+            x: center.x + radius * CGFloat(cos(angle.radians)),
+            y: center.y + radius * CGFloat(sin(angle.radians))
+        )
+        let barLength = 2 * CGFloat.pi * radius * 0.085
+        return Capsule(style: .continuous)
+            .fill(Color.white)
+            .frame(width: barLength, height: stroke * 0.60)
+            .rotationEffect(.degrees(animator.sweepProgress * 360))
+            .position(point)
+            .shadow(color: Color.white.opacity(0.65), radius: side * 0.04)
     }
 
     // MARK: 视觉

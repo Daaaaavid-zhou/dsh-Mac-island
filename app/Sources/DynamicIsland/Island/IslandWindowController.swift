@@ -671,11 +671,16 @@ final class IslandWindowController {
 
     /// 收起态收到提示：岛先长成「展开宽 + 提示条高」的临时尺寸，4.6 秒后收回去。
     /// 已经展开时就保持展开尺寸，提示条压在内容上方，看完自动消失。
-    func showNotice(title: String, lastActive: Date = Date(), source: HarnessTaskSource = .dsh) {
+    func showNotice(
+        title: String,
+        lastActive: Date = Date(),
+        source: HarnessTaskSource = .dsh,
+        kind: IslandNoticeKind = .task
+    ) {
         taskBar.alphaValue = 0
         taskBar.isHidden = true
         taskHit.isHidden = true
-        model.notice = IslandNotice(title: title, lastActive: lastActive, source: source)
+        model.notice = IslandNotice(title: title, lastActive: lastActive, source: source, kind: kind)
         expandWork?.cancel()
         expandWork = nil
         collapseWork?.cancel()
@@ -692,6 +697,11 @@ final class IslandWindowController {
         }
         noticeWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.6, execute: work)
+    }
+
+    /// 充到设定容量时由 PowerService 触发，复用任务提示的临时窗口高度与 4.6 秒自动消失。
+    func showChargeNotice(level: Int) {
+        showNotice(title: "已充到 \(level)%", kind: .charge)
     }
 
     private func hideNotice() {
