@@ -31,9 +31,9 @@ struct SettingsView: View {
 
             HStack(alignment: .center, spacing: 9) {
                 groupBlock(group: .left, items: settings.leftFeatures, withSettings: false)
-                Rectangle()
-                    .fill(Color.white.opacity(0.12))
-                    .frame(width: 1, height: 28)
+                RoundedRectangle(cornerRadius: 0.75, style: .continuous)
+                    .fill(Color.white.opacity(0.26))
+                    .frame(width: 1.5, height: 30)
                 groupBlock(group: .right, items: settings.rightFeatures, withSettings: true)
             }
             .frame(height: 28)

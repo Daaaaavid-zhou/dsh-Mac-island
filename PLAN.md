@@ -720,3 +720,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - MonthCalendarView 增加 compact：126 时日期行 13.2、数字 8.5、圆 12；展开后恢复 17 / 14。
 - 验证：设置窗口 224（内容 126）、日历折叠 224、点「展开全部 5 条」后 258（内容 160），再点收起回 224；截图 /tmp/settings_126.png、/tmp/calendar_126.png、/tmp/calendar_expanded_160.png、/tmp/calendar_collapsed_again.png。
 - 版本 0.5.56 / build 71；本地 commit/tag，不 push。
+
+## 0.5.57 设置左右组间隔条增强（2026-12-03 下午）
+- 用户 m24237：中间的间隔条明显一点。
+- SettingsView 左右组之间的竖线从 1×28pt、white 12% 改为 1.5×30pt、white 26%，圆角 0.75；其他间距和 126pt 高度不变。
+- 截图 /tmp/settings_separator.png。
+- 版本 0.5.57 / build 72；本地 commit/tag，不 push。
