@@ -384,7 +384,9 @@ final class MediaController: ObservableObject {
                     applyNetease(state)
                     return
                 }
-                if activity == nil, let state, state.hasTrack,
+                // 手动点网易云时，即使 B站/别的源还在出声，也应切到网易云的歌曲；
+                // 之前要求 activity == nil，B站暂停但音频活动还在时点了会没反应。
+                if let state, state.hasTrack,
                    isRunningMediaPlayer("com.netease.163music") {
                     applyNetease(state)
                     return
@@ -649,7 +651,9 @@ final class MediaController: ObservableObject {
             && nowPlaying.artwork != nil
 
         // 同一个 B站视频：保留播放/暂停状态，只把 AX 读到的时间写进去。
-        if sameContent, nowPlaying.rate > 0 || (isBili && !hasAudio) {
+        // B站暂停后系统音频活动可能还会短暂保留，不能因为 hasAudio 就把 rate 又改回 1；
+        // 同一个视频的播放/暂停交给 refreshBili 的位移判断，这里只更新 AX 时间。
+        if sameContent, nowPlaying.rate > 0 || isBili {
             if isBili, let snapshot {
                 var next = nowPlaying
                 next.duration = snapshot.duration

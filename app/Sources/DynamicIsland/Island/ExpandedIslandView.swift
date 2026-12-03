@@ -338,6 +338,9 @@ struct ExpandedIslandView: View {
     private var secondaryMediaTitle: String {
         if track.isExternal {
             if track.title.isEmpty || track.title == track.appName {
+                // B站暂停后音频活动可能还会滞留，主标题仍是应用名；这时不要把
+                // 旧的「正在播放声音」继续显示出来，状态以 rate 为准。
+                if !track.isPlaying { return "已暂停" }
                 return track.artist.isEmpty ? "正在播放媒体" : track.artist
             }
             return track.title

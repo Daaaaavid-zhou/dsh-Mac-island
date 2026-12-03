@@ -812,3 +812,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - rebuildSources / applyPreferredPlaceholder 注释同步改为「只切岛内显示」，占位仍是「已切换 · 播放后显示内容」，6 秒无声自动撤掉；真正播放仍由用户在播放器里点播放。
 - 验证：grep 确认 activateSourceApp 与 activate 调用已从 selectSource 移除；构建通过。未做双播放器真实点击测试。
 - 版本 0.5.68 / build 83；本地 commit/tag，不 push。
+
+## 0.5.69 修复 B站暂停状态与网易云手动切换（2026-12-03 晚）
+- 用户反馈：B站暂停后岛内仍显示正在播放；点网易云岛内没反应。
+- MediaController.applyActivity：同一 B站视频不再因为 hasAudio 把 rate 改回 1；改为 if sameContent, nowPlaying.rate > 0 || isBili，播放/暂停交给 refreshBili 的进度位移判断，这里只更新 AX 时间。
+- ExpandedIslandView.secondaryMediaTitle：外部源没有内容标题、且 track.isPlaying 为 false 时显示「已暂停」，不再显示缓存的「正在播放声音」。
+- applyPriority 手动选网易云：去掉 activity == nil 条件；只要网易云有曲目且进程在，就 applyNetease，即使 B站/别的声音还在。B站暂停但音频活动滞留时点网易云也能切过去。
+- 验证：B站暂停时岛内按钮是播放三角（rate=0），修复前副标题仍是「正在播放声音」，截图 /tmp/bug_expanded.png 定位；0.5.69 构建安装后点网易云，/tmp/bili_selected_069.png 显示暂停曲目「等一朵云减速」。未做完整真实双播放器回归。
+- 版本 0.5.69 / build 84；本地 commit/tag，不 push。
