@@ -773,3 +773,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 删除「数字电量」开关，设置页只保留「开机自启」「显示电量」两个开关；百分比继续由 island.charging.showPercentage 控制（默认开），只去掉入口。
 - 验证：debug 窗口 126pt，右组只剩 任务 / VPN，两个开关；截图 /tmp/settings_no_settings_pill_063.png。
 - 版本 0.5.63 / build 78；本地 commit/tag，不 push。
+
+## 0.5.64 VPN 历史/节点区分与接电闪电（2026-12-03 晚）
+- 用户 m25363：VPN 保留历史使用的最近 3 条，在岛内不打开设置就能打开/关闭，各个节点做区分；接电时环形电池中间加一个纯白闪电图标。
+- VPNService 新增 isHistorical；apply 合并当前 scutil 节点与最近使用历史，补到最多 3 条；无当前配置时也保留历史，header 显示「未配置」；连接状态即使来自系统设置也写进最近使用（内部最多存 10，展示 3）。
+- VPNPanelView 每行增加稳定的双字母标识（Tokyo → TO、Los Angeles → LA）和不撞色的强调色；已连接行高亮；行内「连接 / 断开」直接调 scutil，历史不可用节点显示「设置」跳系统 VPN 设置。
+- IslandNavBar 的 BatteryNavIcon 改为 isPluggedIn && !isFull 时传 charging，接电但未充电也显示环心闪电；RingBattery 闪电改为纯白。
+- 验证：demo 点 Singapore 连接后行状态切到已连接、按钮变「断开」；历史模式 /tmp/vpn_history_064b.png；接电 90% 设置页环心白闪电 /tmp/settings_battery_bolt_064.png。测试用的 island.vpn.recent 已清空。
+- 版本 0.5.64 / build 79；本地 commit/tag，不 push。

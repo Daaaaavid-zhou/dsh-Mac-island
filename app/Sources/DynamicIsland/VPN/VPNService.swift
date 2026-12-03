@@ -25,6 +25,8 @@ struct VPNNode: Identifiable, Equatable, Sendable {
     var status: Status
     /// 只读节点（例如第三方 IPsec 隧道）不能在 scutil --nc 里 start/stop。
     var controllable = true
+    /// 曾经用过、但当前 scutil 列表里已经没有的节点；只作为历史入口展示。
+    var isHistorical = false
 }
 
 /// scutil --nwi 里的一条 VPN 隧道信息。
@@ -183,8 +185,31 @@ final class VPNService: ObservableObject {
                 at: 0
             )
         }
-        let recent = recentNames()
+
         let connected = all.first { $0.status == .connected }
+        // 在系统设置里连上的节点也要进入最近使用，而不是只在岛内点连接时才记。
+        if let connected, !recentNames().contains(connected.name) {
+            remember(connected.name)
+        }
+        let recent = recentNames()
+        let currentNames = Set(all.map(\.name))
+        // 保留最近使用、但系统列表里已经消失的节点，最多补到 3 条。
+        let room = max(0, 3 - all.count)
+        if room > 0 {
+            all.append(contentsOf: recent
+                .filter { !currentNames.contains($0) }
+                .prefix(room)
+                .map {
+                    VPNNode(
+                        id: "history:\($0)",
+                        name: $0,
+                        status: .unknown,
+                        controllable: false,
+                        isHistorical: true
+                    )
+                })
+        }
+
         let ordered = all.enumerated().sorted { lhs, rhs in
             let lConnected = lhs.element.name == connected?.name
             let rConnected = rhs.element.name == connected?.name

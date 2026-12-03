@@ -66,6 +66,10 @@ struct VPNPanelView: View {
                 Text("已连接")
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundStyle(Color(red: 0.40, green: 0.86, blue: 0.56))
+            } else if !vpn.recentNodes.isEmpty && vpn.recentNodes.allSatisfy({ $0.isHistorical }) {
+                Text("未配置")
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.3))
             }
             Spacer(minLength: 4)
             if let error = vpn.errorMessage, !error.isEmpty {
@@ -110,6 +114,11 @@ struct VPNPanelView: View {
 
     private func row(_ node: VPNNode, now: Date) -> some View {
         let connected = node.status == .connected
+        let accent = nodeAccents[node.id] ?? accentPalette[0]
+        let action = actionTitle(for: node, connected: connected)
+        let actionFill: Color = connected
+            ? Color.white.opacity(0.10)
+            : (node.isHistorical ? Color.white.opacity(0.07) : accent.opacity(0.24))
         return Button {
             if node.controllable {
                 vpn.toggle(node)
@@ -118,20 +127,36 @@ struct VPNPanelView: View {
             }
         } label: {
             HStack(spacing: 7) {
-                Circle()
-                    .fill(dotColor(node.status))
-                    .frame(width: 5, height: 5)
+                Text(shortCode(for: node.name))
+                    .font(.system(size: 7.8, weight: .bold, design: .rounded))
+                    .foregroundStyle(connected ? Color.white : accent.opacity(0.95))
+                    .minimumScaleFactor(0.7)
+                    .frame(width: 20, height: 20)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(accent.opacity(connected ? 0.92 : 0.16))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(accent.opacity(connected ? 0 : 0.18), lineWidth: 0.5)
+                    )
+
                 VStack(alignment: .leading, spacing: 1) {
                     Text(node.name)
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.86))
+                        .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(1)
-                    Text(connected ? "已连接 · \(vpn.durationText(at: now))" : node.status.title)
-                        .font(.system(size: 8.3, weight: .regular))
-                        .foregroundStyle(connected
-                            ? Color(red: 0.40, green: 0.86, blue: 0.56)
-                            : .white.opacity(0.38))
-                        .monospacedDigit()
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(dotColor(node.status))
+                            .frame(width: 4.5, height: 4.5)
+                        Text(statusText(for: node, connected: connected, now: now))
+                            .font(.system(size: 8.3, weight: .regular))
+                            .foregroundStyle(connected
+                                ? Color(red: 0.40, green: 0.86, blue: 0.56)
+                                : .white.opacity(node.isHistorical ? 0.3 : 0.38))
+                            .monospacedDigit()
+                    }
                 }
                 Spacer(minLength: 4)
                 if node.status == .connecting || node.status == .disconnecting {
@@ -140,27 +165,100 @@ struct VPNPanelView: View {
                         .scaleEffect(0.55)
                         .frame(width: 22, height: 18)
                 } else {
-                    Text(connected ? (node.controllable ? "断开" : "设置") : "连接")
+                    Text(action)
                         .font(.system(size: 8.8, weight: .semibold))
-                        .foregroundStyle(connected ? .white.opacity(0.72) : .white.opacity(0.88))
+                        .foregroundStyle(connected
+                            ? .white.opacity(0.76)
+                            : .white.opacity(node.isHistorical ? 0.48 : 0.95))
                         .padding(.horizontal, 7)
                         .frame(height: 18)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.white.opacity(connected ? 0.08 : 0.12))
+                                .fill(actionFill)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(connected ? Color.white.opacity(0.06) : Color.clear,
+                                              lineWidth: 0.5)
                         )
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 7)
             .frame(height: 24)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.white.opacity(connected ? 0.075 : 0.045))
+                    .fill(connected ? accent.opacity(0.11) : Color.white.opacity(0.045))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(connected ? accent.opacity(0.28) : Color.clear, lineWidth: 0.6)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(vpn.isWorking)
+        .help(node.isHistorical ? "最近使用过，当前系统配置里已移除" : "\(action) \(node.name)")
+    }
+
+    private func statusText(for node: VPNNode, connected: Bool, now: Date) -> String {
+        if connected { return "已连接 · \(vpn.durationText(at: now))" }
+        if node.isHistorical { return "最近使用 · 不可用" }
+        return node.status.title
+    }
+
+    private func actionTitle(for node: VPNNode, connected: Bool) -> String {
+        if connected { return node.controllable ? "断开" : "设置" }
+        return node.isHistorical ? "设置" : "连接"
+    }
+
+    /// 从节点名生成稳定的两字母标识：Tokyo → TO、Los Angeles → LA、Singapore → SI。
+    private func shortCode(for name: String) -> String {
+        if name.contains("系统") { return "SYS" }
+        let cleaned = name.replacingOccurrences(of: "·", with: " ")
+        let words = cleaned.split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" })
+            .filter { word in !word.allSatisfy { $0.isNumber } }
+        guard let first = words.first else { return "VPN" }
+        if words.count > 1 {
+            return (String(first.prefix(1)) + String(words[1].prefix(1))).uppercased()
+        }
+        return String(first.prefix(2)).uppercased()
+    }
+
+    private var accentPalette: [Color] {
+        [
+            Color(red: 0.36, green: 0.67, blue: 1.00),
+            Color(red: 0.69, green: 0.55, blue: 1.00),
+            Color(red: 1.00, green: 0.65, blue: 0.34),
+            Color(red: 0.33, green: 0.82, blue: 0.75),
+            Color(red: 1.00, green: 0.53, blue: 0.72),
+            Color(red: 0.45, green: 0.84, blue: 0.55)
+        ]
+    }
+
+    /// 每个节点一个稳定色；同一屏内的 3 个节点保证不撞色。
+    private var nodeAccents: [String: Color] {
+        let palette = accentPalette
+        var used = Set<Int>()
+        var result: [String: Color] = [:]
+        for node in vpn.recentNodes {
+            var index = accentIndex(for: node.name, count: palette.count)
+            for _ in 0..<palette.count {
+                if !used.contains(index) { break }
+                index = (index + 1) % palette.count
+            }
+            used.insert(index)
+            result[node.id] = palette[index]
+        }
+        return result
+    }
+
+    private func accentIndex(for name: String, count: Int) -> Int {
+        var hash: UInt32 = 2_166_136_261
+        for scalar in name.unicodeScalars {
+            hash ^= UInt32(scalar.value)
+            hash = hash &* 16_777_619
+        }
+        return Int(hash % UInt32(count))
     }
 
     private func dotColor(_ status: VPNNode.Status) -> Color {

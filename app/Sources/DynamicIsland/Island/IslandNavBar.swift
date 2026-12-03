@@ -146,7 +146,7 @@ struct BatteryNavIcon: View {
         RingBattery(
             value: Double(power.percentage),
             size: .compact,
-            charging: power.isCharging,
+            charging: power.isPluggedIn && !power.isFull,
             animateOnAppear: false,
             showsDigits: false,
             full: power.isFull

@@ -159,7 +159,7 @@ public struct RingBattery: View {
                     if charging {
                         Image(systemName: "bolt.fill")
                             .font(.system(size: side * 0.145, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.92))
+                            .foregroundStyle(.white)
                     } else if size.showsPercentSign {
                         Text("%")
                             .font(.system(size: side * 0.098, weight: .medium))
