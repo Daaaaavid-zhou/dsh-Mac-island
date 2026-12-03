@@ -766,3 +766,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - WeatherPanelView 的 WeatherDetailView 在 now 为空时不再显示“系统天气读到后这里显示实况”，只保留低透明度 location.slash 占位图标。
 - 验证：debug 设置页 /tmp/settings_no_footer_062.png 无页脚；天气加载后 /tmp/weather_load_3.png 正常。
 - 版本 0.5.62 / build 77；本地 commit/tag，不 push。
+
+## 0.5.63 设置导航精简（2026-12-03 晚）
+- 用户 m25256：设置的导航胶囊不要列在胶囊行里；数字显示那个胶囊删掉。
+- SettingsView 移除右组固定的「设置」胶囊，右组只列实际装载的导航键；设置仍由顶部齿轮进入。groupBlock 去掉 withSettings 参数。
+- 删除「数字电量」开关，设置页只保留「开机自启」「显示电量」两个开关；百分比继续由 island.charging.showPercentage 控制（默认开），只去掉入口。
+- 验证：debug 窗口 126pt，右组只剩 任务 / VPN，两个开关；截图 /tmp/settings_no_settings_pill_063.png。
+- 版本 0.5.63 / build 78；本地 commit/tag，不 push。

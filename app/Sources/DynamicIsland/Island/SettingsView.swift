@@ -6,7 +6,6 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @ObservedObject var settings: NavigationSettings
     @ObservedObject private var drag = SettingsDragState.shared
-    @AppStorage("island.charging.showPercentage") private var showPercentage = true
     @AppStorage("island.navigation.showBattery") private var showBattery = true
 
     private var unselectedItems: [IslandNavItem] { settings.availableItems }
@@ -24,11 +23,11 @@ struct SettingsView: View {
             }
 
             HStack(alignment: .center, spacing: 9) {
-                groupBlock(group: .left, items: settings.leftFeatures, withSettings: false)
+                groupBlock(group: .left, items: settings.leftFeatures)
                 RoundedRectangle(cornerRadius: 0.75, style: .continuous)
                     .fill(Color.white.opacity(0.26))
                     .frame(width: 1.5, height: 30)
-                groupBlock(group: .right, items: settings.rightFeatures, withSettings: true)
+                groupBlock(group: .right, items: settings.rightFeatures)
             }
             .frame(height: 28)
             .animation(.spring(response: 0.34, dampingFraction: 0.82), value: settings.items)
@@ -70,13 +69,6 @@ struct SettingsView: View {
                     settings.setLaunchAtLogin(!settings.launchAtLogin)
                 }
                 toggleRow(
-                    icon: "battery.100percent",
-                    title: "数字电量",
-                    isOn: showPercentage
-                ) {
-                    showPercentage.toggle()
-                }
-                toggleRow(
                     icon: "battery.50percent",
                     title: "显示电量",
                     isOn: showBattery
@@ -104,8 +96,7 @@ struct SettingsView: View {
 
     private func groupBlock(
         group: IslandNavGroup,
-        items: [IslandNavItem],
-        withSettings: Bool
+        items: [IslandNavItem]
     ) -> some View {
         HStack(spacing: 4) {
             if items.isEmpty {
@@ -114,9 +105,6 @@ struct SettingsView: View {
                 ForEach(items) { item in
                     pill(item, group: group)
                 }
-            }
-            if withSettings {
-                pill(.settings, group: .right)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
