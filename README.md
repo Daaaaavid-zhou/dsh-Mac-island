@@ -28,6 +28,20 @@ mac 的灵动岛：贴在刘海上一颗常驻胶囊，左耳是圆形专辑封�
 | 充电 | 收起态：接入电源后左耳显示 5 格电池图标 3 秒，右耳环形电量（复用 RingBattery）+ 百分比 + 环心灰色闪电，>75% 绿色；电量 ≤20% 红、其余黄。展开态：无论在哪个板块，接入电源都会覆盖 3 秒灰色底圈 + 彩色进度弧，彩色进度弧从起点沿弧线长到当前电量位置，圆头就是移动中的彩色条，然后回到原内容；达到系统充满容量显示「已充满」，不画勾。充电提醒直接跟随系统「电池」里的充电上限，越过上限时岛内弹一次「已充到 N%」提示，4.6 秒后消失。「显示电量」控制导航栏右侧是否常驻环形电量，接电时环心显示灰色闪电；插拔电源和电量变化实时更新 |
 | 隔空投送 | 从 Finder 把文件拖到岛上 → 出现「松开后隔空投送 N 个文件」→ 松手弹系统 AirDrop 面板；也可以点右上角图标选文件 |
 
+## 演示
+
+以下为各板块的实际画面，背景统一使用 macOS 桌面壁纸。
+
+| | |
+|---|---|
+| ![收起态：B站播放中](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-collapsed.png)<br>收起态：B站播放中 | ![收起态：任务运行中](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-taskbar.png)<br>收起态：任务运行中 |
+| ![网易云：封面、进度与滚动歌词](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-music.png)<br>网易云：封面、进度与滚动歌词 | ![Apple Music：完整曲目](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-apple-music.png)<br>Apple Music：完整曲目 |
+| ![哔哩哔哩：标题与进度](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-bili.png)<br>哔哩哔哩：标题与进度 | ![QuickTime：外部播放器](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-external.png)<br>QuickTime：外部播放器 |
+| ![播放源选择](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-picker.png)<br>播放源选择 | ![日历与今日日程](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-calendar.png)<br>日历与今日日程 |
+| ![展开全部日程](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-agenda.png)<br>展开全部日程 | ![未来 5 天天气](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-weather.png)<br>未来 5 天天气 |
+| ![接入电源：环形电量与充电动画](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-charging.png)<br>接入电源：环形电量与充电动画 | ![AI 任务面板](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-tasks.png)<br>AI 任务面板 |
+| ![任务完成提示](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-toast.png)<br>任务完成提示 | ![隔空投送](https://raw.githubusercontent.com/Daaaaavid-zhou/dsh-Mac-island/main/assets/island-drop.png)<br>隔空投送 |
+
 ## 要求
 
 - macOS 14+，Apple Silicon

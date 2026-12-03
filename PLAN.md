@@ -827,4 +827,5 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - PowerService 新增 @Published systemChargeLimit 与 effectiveChargeLimit（读不到时仍按 80 兜底）；update() 每次读 CFPreferencesCopyAppValue；evaluateChargeReminder 改为使用 effectiveChargeLimit。删除旧的 island.charging.reminderLevel 读写。
 - SettingsView 删除 80/90/100/关 胶囊控件，标题行右侧改为只读「系统上限 90%」，直接显示系统值；不再在岛里维护第二套容量。
 - 验证：安装 0.5.70 后设置页显示「系统上限 90%」，截图 /tmp/settings_070_crop.png。真实充电到 90 的提醒仍未实测（当前电池 90% 且系统已停止充电）。
-- 版本 0.5.70 / build 85；本地 commit/tag，不 push。演示图需要重拍。
+- 版本 0.5.70 / build 85；本地 commit/tag，不 push。
+- 演示图已用 0.5.70 重拍 14 张（新增 island-charging.png），统一桌面壁纸背景；README 增加「演示」gallery。
