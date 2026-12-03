@@ -154,15 +154,10 @@ struct WeatherDetailView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                VStack(spacing: 7) {
-                    Image(systemName: "location.slash")
-                        .font(.system(size: 13, weight: .light))
-                        .foregroundStyle(.white.opacity(0.22))
-                    Text("系统天气读到后这里显示实况")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.32))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Image(systemName: "location.slash")
+                    .font(.system(size: 13, weight: .light))
+                    .foregroundStyle(.white.opacity(0.22))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }

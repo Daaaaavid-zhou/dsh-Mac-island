@@ -759,3 +759,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：debug 播放「玩世不恭」，日志 index 25(53.28) → 33(69.45) 单调递增，间隔 1.9–2.2 秒，无回跳；截图 /tmp/lyrics_smooth_1.png。
 - 无声：系统输出音量 0（output muted=false）；CoreAudio 显示网易云进程 IsRunningOutput=true。把系统音量临时调到 30 能正常验证，随后恢复 0。结论是系统音量导致，不是岛或网易云播放链路；岛不修改系统音量。
 - 版本 0.5.61 / build 76；本地 commit/tag，不 push。
+
+## 0.5.62 设置页脚与天气占位清理（2026-12-03 晚）
+- 用户 m25142：设置页最下行小字删掉；天气没加载出来时右边板块的小字删掉。
+- SettingsView 删除动态页脚（“已满 N 个 · 拖到已装载按钮上直接替换” / “同组拖动排序 · 拖到已装载按钮上替换”），仅保留出错时才出现的错误行；126pt 高度与三个开关布局不变。
+- WeatherPanelView 的 WeatherDetailView 在 now 为空时不再显示“系统天气读到后这里显示实况”，只保留低透明度 location.slash 占位图标。
+- 验证：debug 设置页 /tmp/settings_no_footer_062.png 无页脚；天气加载后 /tmp/weather_load_3.png 正常。
+- 版本 0.5.62 / build 77；本地 commit/tag，不 push。

@@ -11,13 +11,6 @@ struct SettingsView: View {
 
     private var unselectedItems: [IslandNavItem] { settings.availableItems }
 
-    private var footerText: String {
-        if settings.canAdd {
-            return "同组拖动排序 · 拖到已装载按钮上替换"
-        }
-        return "已满 \(settings.items.count) 个 · 拖到已装载按钮上直接替换"
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
@@ -93,17 +86,11 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
             }
 
-            HStack(spacing: 8) {
-                Text(footerText)
-                    .font(.system(size: 8.5))
-                    .foregroundStyle(.white.opacity(0.24))
-                Spacer(minLength: 0)
-                if let error = settings.errorMessage {
-                    Text(error)
-                        .font(.system(size: 9))
-                        .foregroundStyle(Color.orange.opacity(0.9))
-                        .lineLimit(1)
-                }
+            if let error = settings.errorMessage {
+                Text(error)
+                    .font(.system(size: 9))
+                    .foregroundStyle(Color.orange.opacity(0.9))
+                    .lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
