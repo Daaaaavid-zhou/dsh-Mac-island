@@ -781,3 +781,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - IslandNavBar 的 BatteryNavIcon 改为 isPluggedIn && !isFull 时传 charging，接电但未充电也显示环心闪电；RingBattery 闪电改为纯白。
 - 验证：demo 点 Singapore 连接后行状态切到已连接、按钮变「断开」；历史模式 /tmp/vpn_history_064b.png；接电 90% 设置页环心白闪电 /tmp/settings_battery_bolt_064.png。测试用的 island.vpn.recent 已清空。
 - 版本 0.5.64 / build 79；本地 commit/tag，不 push。
+
+## 0.5.65 充电条沿弧滑动（2026-12-03 晚）
+- 用户 m25561：显示充电动画时，做一个条子沿弧度环绕走到对应位置的动效。
+- RingBatteryAnimator 新增 sweepProgress / sweepGeneration / didSweep；RingBattery 只在 expanded（pointSize >= 52）且 charging 时绘制一段白色圆头条，沿与进度环相同的路径从 0 滑到当前电量，端点带白色光晕；compact 耳朵不画。
+- 用逐帧 Task 循环（140ms 延迟 + 1.45s easeOutCubic）推进 sweepProgress，而不是 withAnimation；原因：充电覆盖层可能先在收起态窗口构建，SwiftUI 事务会在窗口展开前提交终值，实测看不到条子移动。charging 变 false 或重新触发时用 sweepGeneration 取消旧循环并复位。
+- 验证：临时重复触发钩子录屏 /tmp/sweep_timer.mov，帧序列 /tmp/sweep_timer_contact.png 可见条子从顶部沿弧走到 49% 位置；49% 终态 /tmp/final_sweep49_big.png；100% 充满 /tmp/final_sweep100_big.png 显示勾且无白色条。临时钩子已删除。
+- 版本 0.5.65 / build 80；本地 commit/tag，不 push。

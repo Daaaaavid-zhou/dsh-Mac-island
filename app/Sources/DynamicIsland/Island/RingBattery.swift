@@ -46,6 +46,9 @@ public enum RingBatterySize {
 /// 用 ObservableObject 保存动画进度，避开 Command Line Tools 缺少 SwiftUI 宏插件的问题。
 final class RingBatteryAnimator: ObservableObject {
     @Published var progress: Double = 0
+    @Published var sweepProgress: Double = 0
+    var sweepGeneration = 0
+    var didSweep = false
     var didAppear = false
 }
 
@@ -87,9 +90,22 @@ public struct RingBattery: View {
             center(side)
         }
         .frame(width: side, height: side)
-        .task { await entryAnimation() }
+        .task {
+            await entryAnimation()
+            beginSweep()
+        }
         .onChange(of: clamped) { _, newValue in
             transition(to: newValue)
+        }
+        .onChange(of: charging) { _, isCharging in
+            if isCharging {
+                animator.didSweep = false
+                beginSweep()
+            } else {
+                animator.didSweep = false
+                animator.sweepGeneration += 1
+                animator.sweepProgress = 0
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(charging ? "电量（充电中）" : "电量")
@@ -129,6 +145,19 @@ public struct RingBattery: View {
                 .stroke(gradient, style: cap)
                 .padding(inset)
                 .rotationEffect(.degrees(-90))
+
+            // 充电动画：一小段纯白“条子”沿弧线滑到当前电量位置。
+            if charging, size.pointSize >= 52, animator.sweepProgress > 0.001 {
+                Circle()
+                    .trim(from: max(0, animator.sweepProgress - 0.085), to: animator.sweepProgress)
+                    .stroke(
+                        Color.white,
+                        style: StrokeStyle(lineWidth: stroke * 0.60, lineCap: .round)
+                    )
+                    .padding(inset)
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: Color.white.opacity(0.65), radius: side * 0.04)
+            }
         }
     }
 
@@ -238,6 +267,32 @@ public struct RingBattery: View {
 
         withAnimation(.easeOut(duration: 0.6)) {
             animator.progress = target
+        }
+    }
+
+    /// 充电画面出现时，让白色条子从 0 沿弧线滑到当前电量；只在大环上做。
+    private func beginSweep() {
+        guard charging, size.pointSize >= 52, !animator.didSweep else { return }
+        animator.didSweep = true
+        animator.sweepGeneration += 1
+        let generation = animator.sweepGeneration
+        animator.sweepProgress = 0
+        let target = min(clamped / 100, 0.999)
+        // 用逐帧推进而不是 withAnimation：这个视图可能先在收起态的窗口里构建，
+        // SwiftUI 事务会在窗口展开前就把终值提交掉，看不到条子移动。
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 140_000_000)
+            guard charging, generation == animator.sweepGeneration else { return }
+            let started = Date()
+            let duration = 1.45
+            while generation == animator.sweepGeneration {
+                let elapsed = Date().timeIntervalSince(started)
+                let raw = min(1, max(0, elapsed / duration))
+                let eased = 1 - pow(1 - raw, 3)
+                animator.sweepProgress = target * eased
+                if raw >= 1 { break }
+                try? await Task.sleep(nanoseconds: 16_000_000)
+            }
         }
     }
 }
