@@ -13,9 +13,10 @@ private func chargingColor(_ color: ChargingColor) -> Color {
     }
 }
 
-/// 收起态的两只耳朵：左耳实心电池，右耳粗环 + 百分比 + 中心闪电。
+/// 收起态的两只耳朵：左耳只留充电电池图标，右耳粗环 + 可选百分比 + 中心闪电。
 struct ChargingEarsView: View {
     @ObservedObject var power: PowerService = PowerService.shared
+    @AppStorage("island.charging.showPercentage") private var showPercentage = true
     var topInset: CGFloat
     var notchWidth: CGFloat
     var hostWidth: CGFloat
@@ -43,9 +44,19 @@ struct ChargingEarsView: View {
     private var color: Color { chargingColor(power.levelColor) }
     private var level: Double { Double(power.percentage) / 100.0 }
 
+    private var batterySymbol: String {
+        switch power.percentage {
+        case ..<13: return "battery.0percent"
+        case ..<38: return "battery.25percent"
+        case ..<63: return "battery.50percent"
+        case ..<88: return "battery.75percent"
+        default: return "battery.100percent"
+        }
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
-            solidBattery
+            batteryIcon
                 .position(leftCenter)
             ringBattery
                 .position(rightCenter)
@@ -56,43 +67,20 @@ struct ChargingEarsView: View {
         .animation(.easeOut(duration: 0.22), value: power.isCharging)
     }
 
-    /// 实心电池：没有描边，只有深色电池仓 + 彩色电量 + 一层很淡的高光。
-    private var solidBattery: some View {
-        ZStack(alignment: .leading) {
-            Capsule(style: .continuous)
-                .fill(Color.white.opacity(0.11))
-                .frame(width: 27, height: 13)
-
-            RoundedRectangle(cornerRadius: 2.2, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [color.opacity(0.62), color],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .frame(width: max(3.5, 23 * level), height: 9)
-                .padding(.leading, 2)
-
-            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                .fill(Color.white.opacity(0.16))
-                .frame(width: max(2.5, 19 * level), height: 2)
-                .padding(.leading, 4)
-                .offset(y: -3)
-
-            Image(systemName: power.isFull ? "checkmark" : "bolt.fill")
-                .font(.system(size: 6.8, weight: .black))
+    /// 只用系统电池图标，不再自己画电池仓；闪电叠在图标中心。
+    private var batteryIcon: some View {
+        ZStack {
+            Image(systemName: batterySymbol)
+                .font(.system(size: 25, weight: .regular))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(color)
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 9, weight: .black))
                 .foregroundStyle(.white.opacity(0.96))
-                .shadow(color: .black.opacity(0.25), radius: 1)
-                .padding(.leading, 4)
-
-            Capsule(style: .continuous)
-                .fill(color.opacity(0.55))
-                .frame(width: 2, height: 5)
-                .offset(x: 28)
+                .shadow(color: .black.opacity(0.45), radius: 0.7)
         }
-        .frame(width: 31, height: 13)
-        .shadow(color: color.opacity(power.isCharging ? 0.28 : 0), radius: 3)
+        .frame(width: 34, height: 14)
+        .shadow(color: color.opacity(0.28), radius: 3)
     }
 
     /// 环形电量：粗弧 + 实心圆心，视觉上更接近 Apple 的充电环。
@@ -121,20 +109,84 @@ struct ChargingEarsView: View {
             }
             .frame(width: 21, height: 21)
 
-            Text("\(power.percentage)%")
-                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.9))
-                .monospacedDigit()
+            if showPercentage {
+                Text("\(power.percentage)%")
+                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .monospacedDigit()
+            }
         }
         .frame(height: 22)
     }
 }
 
-/// 展开态媒体页的充电面板：灰色底圈 + 粗绿色渐变弧，充满后保留环形电量并显示「已充满」。
-struct ChargingPanelView: View {
+/// 展开态任意板块接入电源时覆盖 3 秒的大号充电画面。
+struct ChargingFlashView: View {
     @ObservedObject var power: PowerService = PowerService.shared
+    @AppStorage("island.charging.showPercentage") private var showPercentage = true
 
     private var level: Double { Double(power.percentage) / 100.0 }
+    private var tint: Color { chargingColor(power.levelColor) }
+
+    private var status: String {
+        if power.isFull { return "已充满" }
+        return power.isCharging ? "正在充电" : "已接通电源"
+    }
+
+    var body: some View {
+        HStack(spacing: 20) {
+            ZStack {
+                Circle()
+                    .fill(Color.white.opacity(0.045))
+                Circle()
+                    .stroke(Color.white.opacity(0.10), lineWidth: 8)
+                Circle()
+                    .trim(from: 0, to: max(0.02, level))
+                    .stroke(
+                        AngularGradient(
+                            colors: [tint.opacity(0.55), tint, chargingMint, tint],
+                            center: .center
+                        ),
+                        style: StrokeStyle(lineWidth: 8, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: tint.opacity(0.45), radius: 7)
+                    .animation(.easeInOut(duration: 0.8), value: level)
+
+                VStack(spacing: 1) {
+                    Image(systemName: power.isFull ? "checkmark" : "bolt.fill")
+                        .font(.system(size: 15, weight: .black))
+                        .foregroundStyle(.white)
+                    if showPercentage {
+                        Text("\(power.percentage)%")
+                            .font(.system(size: 21, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.96))
+                            .monospacedDigit()
+                    }
+                }
+            }
+            .frame(width: 92, height: 92)
+
+            VStack(alignment: .leading, spacing: 7) {
+                Text(status)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.96))
+
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+        .animation(.easeInOut(duration: 0.3), value: power.isFull)
+    }
+}
+
+/// 展开态媒体页的充电面板：灰色底圈 + 粗绿弧，充满后保留环形电量。
+struct ChargingPanelView: View {
+    @ObservedObject var power: PowerService = PowerService.shared
+    @AppStorage("island.charging.showPercentage") private var showPercentage = true
+
+    private var level: Double { Double(power.percentage) / 100.0 }
+    private var tint: Color { chargingColor(power.levelColor) }
     private var status: String {
         if power.isFull { return "已充满" }
         return power.isCharging ? "正在充电" : "已接通电源"
@@ -151,28 +203,25 @@ struct ChargingPanelView: View {
                     .trim(from: 0, to: max(0.02, level))
                     .stroke(
                         AngularGradient(
-                            colors: [
-                                chargingGreen.opacity(0.55),
-                                chargingGreen,
-                                chargingMint,
-                                chargingGreen
-                            ],
+                            colors: [tint.opacity(0.55), tint, chargingMint, tint],
                             center: .center
                         ),
                         style: StrokeStyle(lineWidth: 7, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
-                    .shadow(color: chargingGreen.opacity(0.5), radius: 6)
+                    .shadow(color: tint.opacity(0.5), radius: 6)
                     .animation(.easeInOut(duration: 0.8), value: level)
 
                 VStack(spacing: 0) {
                     Image(systemName: power.isFull ? "checkmark" : "bolt.fill")
                         .font(.system(size: 11, weight: .black))
                         .foregroundStyle(.white)
-                    Text("\(power.percentage)%")
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.96))
-                        .monospacedDigit()
+                    if showPercentage {
+                        Text("\(power.percentage)%")
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.96))
+                            .monospacedDigit()
+                    }
                 }
                 .shadow(color: .black.opacity(0.18), radius: 2)
             }
@@ -182,12 +231,7 @@ struct ChargingPanelView: View {
                 Text(status)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.94))
-                Text(power.isFull ? "已连接电源，电池已充满" : "连接电源，电量正在回升")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.white.opacity(0.34))
-                Text("电池 \(power.percentage)%")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.58))
+
             }
             Spacer(minLength: 0)
         }

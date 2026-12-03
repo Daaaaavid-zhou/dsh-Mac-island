@@ -684,3 +684,15 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 充电：新增 `Power/PowerService.swift`，用 IOKit.ps 读 `isPluggedIn` / `isCharging` / `isFull` / `percentage`，注册 `IOPSNotificationCreateRunLoopSource` 并加 20 秒 timer；`levelColor` ≤20% 红、<80% 黄、其余绿。新增 `Island/ChargingViews.swift`：收起态 `ChargingEarsView` 左耳横向实心电池仓（无描边、彩色电量条、高光、小凸点），右耳粗弧环形电量 + 百分比 + 中心闪电；展开态 `ChargingPanelView` 灰色底圈 + 绿色 `AngularGradient` 进度弧 + 」正在充电 / 已充满「文案，充满保留 100% 环。`IslandRootView` 在接入电源时隐藏媒体 hero、显示充电耳朵；`ExpandedIslandView` 媒体页显示充电面板；`AppDelegate` 启动 PowerService。`ISLAND_CHARGING_DEMO=<pct>` 可模拟电量截图。
 - 验证：49% 面板 /tmp/charge_panel_clean49.png，100% 面板 /tmp/charge_panel_100_final.png（文案「已连接电源，电池已充满」），收起态 49 / 15 / 100 截图 /tmp/charge_ears_final49.png、/tmp/charge_ears_final15.png、/tmp/charge_ears_final100.png，左耳电池特写 /tmp/charge_battery_crop.png；颜色红 / 黄 / 绿和充满对勾都符合。当前机器 39% 电池供电，真实插拔未测，只能靠 demo 环境变量验证动画。
 - 版本 0.5.51 / build 66；本地 commit / tag，不 push GitHub，不推市场 PR。
+## 0.5.52 充电 3 秒、电池图标与设置/日历收口（2026-12-03 下午）
+- 用户 m23187 一次性要求：收起态左耳换成只保留电池图标；所有充电动画 3 秒后回到正常；设置里加「数字电量」；删掉「正在充电」下面一行小字；展开态在任何板块接入电源都先显示充电动画；删掉 AI 面板左上角收起图标；删掉导航栏左边及左耳/右耳小字；导航拖上去再移回来自动弹回；设置页与日历页高度和其他板块一致；提醒超过 3 条只显示 3 条并做列表折叠。
+- Power/PowerService.swift 新增 showsCharging：只在「拔掉 → 接入」时触发一次，3 秒后自动收起；启动时已经插着电不打扰；ISLAND_CHARGING_HOLD=1 可保持画面截图。isPluggedIn 继续保留给内部状态。
+- Island/ChargingViews.swift 左耳改用 SF Symbol battery.0/25/50/75/100percent 叠白色闪电，只留图标；右耳仍为环 + 可选百分比；新增展开态任意板块使用的大号 ChargingFlashView；删掉「连接电源，电量正在回升」/「已连接电源，电池已充满」小字；新增 @AppStorage("island.charging.showPercentage")，收起耳朵和展开充电画面都受「数字电量」开关控制。
+- Island/ExpandedIslandView.swift 外层改成 ZStack：power.showsCharging 时在导航和所有板块之上盖一层 ChargingFlashView，3 秒后自动回到当前板块；IslandRootView 的耳朵/封面/任务条也改用 showsCharging，充电时不再和任务条、封面叠在一起。
+- IslandViewModel 展开高度统一为 180pt（settings/calendar/tasks/media/weather 全部一样），窗口、设置和日历不再单独变高；设置页压缩为标题 + 已装载行 + 未装载行 + 两个开关 + 说明，删掉「导航栏」左边的说明、左耳/右耳小字和「已装载/未装载」左侧小字。
+- 设置页新增「数字电量」开关（默认开），点开关立即写 UserDefaults，右耳百分比和展开充电画面同步显示/隐藏。
+- SettingsDragState 改成「预览 + 弹回」：第一次进入已装载胶囊时拍下左右两组快照并实时替换；离开目标 0.12 秒内没落到目标就恢复快照；拖回未装载区立即恢复；真正松手才提交。NavigationSettings 新增 restore(left:right:)。实测把「投送」拖到「媒体」后移回，defaults 仍为 left=[media,calendar,weather]、right=[tasks]；直接松手则变为 left=[airdrop,calendar,weather]。
+- AgendaView 默认只取前 3 条，超过 3 条显示「展开全部 N 条 / 收起」；展开后列表仍可在 82pt 高度内滚动；日历面板统一 180 高。
+- TaskBoardView 删掉顶部右侧的整板收起箭头，只保留运行数；保留单个软件行的收起箭头。
+- 验证：settings_clean.png、calendar_180.png、tasks_180.png、media_180.png 四个板块同高；charge_ears49_new.png 新电池图标；charge_flash_settings.png 设置页覆盖充电画面；flash_exp_1s.png / flash_exp_4s.png 证明 3 秒后回到设置；charge_3s_at1.png / charge_3s_at4.png 证明收起态 3 秒后回到媒体；charge_pct_off.png 证明关闭数字电量后右耳不显示百分比；agenda_expanded_new2.png 证明 5 条提醒折叠/展开；settings_snapback2.png 证明拖回后恢复。
+- 本机当前电池供电，真实插电未测；充电态仍用 ISLAND_CHARGING_DEMO=49/100 模拟。版本 0.5.52 / build 67；只做本地 commit/tag，未 push GitHub 或市场。

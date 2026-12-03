@@ -20,6 +20,18 @@ struct ExpandedIslandView: View {
     private var isBilibili: Bool { media.currentSourceID == BiliRemote.bundleID }
 
     var body: some View {
+        ZStack {
+            content
+            if power.showsCharging {
+                ChargingFlashView()
+                    .transition(.opacity)
+                    .zIndex(20)
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: power.showsCharging)
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             // 导航条占据刘海高度的左右两块"耳朵"，不额外增加面板高度
             IslandNavBar(
@@ -52,7 +64,7 @@ struct ExpandedIslandView: View {
                             MonthCalendarView()
                         } else if model.section == .weather {
                             WeatherPanelView()
-                        } else if model.section == .media && power.isPluggedIn {
+                        } else if model.section == .media && power.showsCharging {
                             ChargingPanelView()
                         } else if track.hasTrack {
                             mediaColumn
@@ -86,7 +98,7 @@ struct ExpandedIslandView: View {
 
     /// 左列内容身份：换音源（网易云 ↔ 外部应用）或从空到有歌时整块淡入淡出，不硬切。
     private var mediaIdentity: String {
-        if model.section == .media && power.isPluggedIn { return "charging" }
+        if model.section == .media && power.showsCharging { return "charging" }
         if track.isExternal { return "external:" + track.appName }
         return track.hasTrack ? "track" : "empty"
     }

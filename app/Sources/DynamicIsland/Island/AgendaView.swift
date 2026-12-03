@@ -2,8 +2,16 @@ import AppKit
 import SwiftUI
 
 /// 无媒体播放时，右半边显示今日日程。
+@MainActor
+final class AgendaDisclosure: ObservableObject {
+    static let shared = AgendaDisclosure()
+    @Published var expanded = false
+    private init() {}
+}
+
 struct AgendaView: View {
     @ObservedObject var calendar: CalendarService = CalendarService.shared
+    @ObservedObject private var disclosure = AgendaDisclosure.shared
 
     private static let clock: DateFormatter = {
         let f = DateFormatter()
@@ -88,53 +96,78 @@ struct AgendaView: View {
     }
 
     private var existingItems: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-        VStack(alignment: .leading, spacing: 7) {
-            ForEach(calendar.items) { item in
-                HStack(alignment: .center, spacing: 6) {
-                    Text(timeLabel(for: item))
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.35))
-                        .frame(width: 32, alignment: .leading)
-
-                    if item.kind == .reminder {
-                        Image(systemName: "bell.fill")
-                            .font(.system(size: 7.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.28))
-                    }
-
-                    Text(item.title)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.82))
-                        .lineLimit(1)
-                        .layoutPriority(1)
-
-                    Spacer(minLength: 2)
-
-                    if calendar.hoveredAgendaID == item.id {
-                        Button {
-                            calendar.delete(item)
-                        } label: {
-                            Image(systemName: "trash")
-                                .font(.system(size: 9.5, weight: .medium))
-                                .frame(width: 13, height: 13)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.white.opacity(0.48))
-                        .help(item.kind == .reminder ? "删除提醒（同步到提醒事项）" : "删除日程")
+        let visible = disclosure.expanded ? calendar.items : Array(calendar.items.prefix(3))
+        return VStack(alignment: .leading, spacing: 3) {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(visible) { item in
+                        agendaRow(item)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onHover { hovering in
-                    calendar.setHoveredAgenda(hovering ? item.id : nil)
+                .padding(.top, calendar.isComposing ? 9 : 2)
+            }
+            .frame(maxWidth: .infinity, maxHeight: 82, alignment: .topLeading)
+
+            if calendar.items.count > 3 {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        disclosure.expanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(disclosure.expanded ? "收起" : "展开全部 \(calendar.items.count) 条")
+                            .font(.system(size: 9, weight: .medium))
+                        Image(systemName: disclosure.expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 7.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white.opacity(0.36))
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
-        .padding(.top, calendar.isComposing ? 9 : 2)
+    }
+
+    private func agendaRow(_ item: AgendaItem) -> some View {
+        HStack(alignment: .center, spacing: 6) {
+            Text(timeLabel(for: item))
+                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.35))
+                .frame(width: 32, alignment: .leading)
+
+            if item.kind == .reminder {
+                Image(systemName: "bell.fill")
+                    .font(.system(size: 7.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.28))
+            }
+
+            Text(item.title)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.white.opacity(0.82))
+                .lineLimit(1)
+                .layoutPriority(1)
+
+            Spacer(minLength: 2)
+
+            if calendar.hoveredAgendaID == item.id {
+                Button {
+                    calendar.delete(item)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .frame(width: 13, height: 13)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white.opacity(0.48))
+                .help(item.kind == .reminder ? "删除提醒（同步到提醒事项）" : "删除日程")
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: 120, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            calendar.setHoveredAgenda(hovering ? item.id : nil)
+        }
     }
 
     private var composer: some View {

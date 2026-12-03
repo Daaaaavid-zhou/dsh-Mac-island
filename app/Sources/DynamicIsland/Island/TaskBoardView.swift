@@ -179,26 +179,13 @@ struct TaskBoardView: View {
         .onAppear { HarnessService.shared.refresh() }
     }
 
-    /// 第一行只留运行数和收起箭头，不再写「AI 任务」，也不带 sparkles。
+    /// 第一行只留运行数，不再放收起箭头。
     private var header: some View {
         HStack(spacing: 6) {
             Spacer(minLength: 0)
             Text(runningCount > 0 ? "\(runningCount) 个运行中" : "空闲")
                 .font(.system(size: 9.5))
                 .foregroundStyle(.white.opacity(0.32))
-            Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    board.boardCollapsed.toggle()
-                }
-            } label: {
-                Image(systemName: board.boardCollapsed ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.45))
-                    .frame(width: 20, height: 18)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(board.boardCollapsed ? "展开 AI 任务" : "收起 AI 任务")
         }
         .contentShape(Rectangle())
         .gesture(

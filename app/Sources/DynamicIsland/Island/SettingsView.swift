@@ -2,10 +2,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// 灵动岛内的设置页：导航分上下两行，上行已装载（再分左右两组），下行未装载。
-/// 拖动未装载按钮到已装载按钮上会直接替换；左右两组互不搬动对方的内容。
+/// 拖动未装载按钮到已装载按钮上会实时预览替换；没松手就移开会自动弹回。
 struct SettingsView: View {
     @ObservedObject var settings: NavigationSettings
     @ObservedObject private var drag = SettingsDragState.shared
+    @AppStorage("island.charging.showPercentage") private var showPercentage = true
 
     private var unselectedItems: [IslandNavItem] { settings.availableItems }
 
@@ -17,7 +18,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 12, weight: .medium))
@@ -28,89 +29,60 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
             }
 
-            HStack(spacing: 5) {
-                Text("导航栏")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.65))
-                Text("左耳与右耳分组独立，拖到对应按钮上替换")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.white.opacity(0.25))
-                Spacer(minLength: 0)
+            HStack(alignment: .center, spacing: 9) {
+                groupBlock(group: .left, items: settings.leftFeatures, withSettings: false)
+                Rectangle()
+                    .fill(Color.white.opacity(0.12))
+                    .frame(width: 1, height: 34)
+                groupBlock(group: .right, items: settings.rightFeatures, withSettings: true)
             }
+            .frame(height: 34)
+            .animation(.spring(response: 0.34, dampingFraction: 0.82), value: settings.items)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("已装载")
-                    .font(.system(size: 8.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.3))
-
-                HStack(alignment: .top, spacing: 9) {
-                    groupBlock(title: "左耳", group: .left, items: settings.leftFeatures, withSettings: false)
-                    Rectangle()
-                        .fill(Color.white.opacity(0.12))
-                        .frame(width: 1, height: 40)
-                    groupBlock(title: "右耳", group: .right, items: settings.rightFeatures, withSettings: true)
-                }
-                .frame(height: 46)
-                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: settings.items)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("未装载")
-                    .font(.system(size: 8.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.3))
-                HStack(spacing: 8) {
-                    if unselectedItems.isEmpty {
-                        Text("全部导航键都已装载")
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(.white.opacity(0.22))
-                            .frame(height: 28)
-                    } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 4) {
-                                ForEach(unselectedItems) { item in
-                                    pill(item, group: nil)
-                                        .frame(width: 64)
-                                }
+            HStack(alignment: .center, spacing: 9) {
+                if unselectedItems.isEmpty {
+                    Text("全部导航键都已装载")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.white.opacity(0.22))
+                        .frame(height: 28)
+                    Spacer(minLength: 0)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ForEach(unselectedItems) { item in
+                                pill(item, group: nil)
+                                    .frame(width: 64)
                             }
                         }
-                        .frame(height: 28)
                     }
+                    .frame(height: 28)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onDrop(
+                of: [UTType.text],
+                delegate: NavTrayDropDelegate(settings: settings, drag: drag)
+            )
 
             Divider().overlay(Color.white.opacity(0.07))
 
-            HStack(spacing: 8) {
-                Image(systemName: "power")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.48))
-                Text("开机自启")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.78))
-                Spacer(minLength: 8)
-                Button {
+            HStack(spacing: 20) {
+                toggleRow(
+                    icon: "power",
+                    title: "开机自启",
+                    isOn: settings.launchAtLogin
+                ) {
                     settings.setLaunchAtLogin(!settings.launchAtLogin)
-                } label: {
-                    HStack(spacing: 0) {
-                        if settings.launchAtLogin { Spacer(minLength: 0) }
-                        Circle()
-                            .fill(Color.white.opacity(0.92))
-                            .frame(width: 13, height: 13)
-                            .padding(2)
-                        if !settings.launchAtLogin { Spacer(minLength: 0) }
-                    }
-                    .frame(width: 32, height: 17)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(settings.launchAtLogin
-                                ? Color(red: 0.32, green: 0.58, blue: 0.96)
-                                : Color.white.opacity(0.12))
-                    )
-                    .contentShape(Capsule(style: .continuous))
                 }
-                .buttonStyle(.plain)
-                .help(settings.launchAtLogin ? "关闭开机自启" : "开启开机自启")
+                toggleRow(
+                    icon: "battery.100percent",
+                    title: "数字电量",
+                    isOn: showPercentage
+                ) {
+                    showPercentage.toggle()
+                }
+                Spacer(minLength: 0)
             }
 
             HStack(spacing: 8) {
@@ -129,30 +101,27 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .preferredColorScheme(.dark)
         .onAppear { drag.reset() }
-        .onDisappear { drag.reset() }
+        .onDisappear {
+            drag.restoreNow(settings)
+            drag.reset()
+        }
     }
 
     private func groupBlock(
-        title: String,
         group: IslandNavGroup,
         items: [IslandNavItem],
         withSettings: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.system(size: 8.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.26))
-            HStack(spacing: 4) {
-                if items.isEmpty {
-                    emptyGroupSlot(group)
-                } else {
-                    ForEach(items) { item in
-                        pill(item, group: group)
-                    }
+        HStack(spacing: 4) {
+            if items.isEmpty {
+                emptyGroupSlot(group)
+            } else {
+                ForEach(items) { item in
+                    pill(item, group: group)
                 }
-                if withSettings {
-                    pill(.settings, group: .right)
-                }
+            }
+            if withSettings {
+                pill(.settings, group: .right)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -192,8 +161,10 @@ struct SettingsView: View {
                 .opacity(drag.dragging == item ? 0.42 : 1)
                 .scaleEffect(drag.dragging == item ? 1.04 : 1)
                 .onDrag {
+                    drag.restoreNow(settings)
+                    drag.reset()
+                    drag.startedUnselected = !settings.items.contains(item)
                     drag.dragging = item
-                    drag.liveDropApplied = false
                     return NSItemProvider(object: item.rawValue as NSString)
                 }
                 .onDrop(
@@ -234,6 +205,42 @@ struct SettingsView: View {
         )
         .contentShape(Capsule(style: .continuous))
     }
+
+    private func toggleRow(
+        icon: String,
+        title: String,
+        isOn: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.48))
+            Text(title)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.76))
+            Button(action: action) {
+                HStack(spacing: 0) {
+                    if isOn { Spacer(minLength: 0) }
+                    Circle()
+                        .fill(Color.white.opacity(0.92))
+                        .frame(width: 13, height: 13)
+                        .padding(2)
+                    if !isOn { Spacer(minLength: 0) }
+                }
+                .frame(width: 32, height: 17)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(isOn
+                            ? Color(red: 0.32, green: 0.58, blue: 0.96)
+                            : Color.white.opacity(0.12))
+                )
+                .contentShape(Capsule(style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help(isOn ? "关闭\(title)" : "开启\(title)")
+        }
+    }
 }
 
 @MainActor
@@ -241,11 +248,67 @@ final class SettingsDragState: ObservableObject {
     static let shared = SettingsDragState()
     @Published var dragging: IslandNavItem?
     @Published var liveDropApplied = false
+    /// 这次拖动是不是从「未装载」区开始的；回到未装载区时要弹回预览。
+    var startedUnselected = false
+
+    private(set) var previewing = false
+    private(set) var previewLeft: [IslandNavItem] = []
+    private(set) var previewRight: [IslandNavItem] = []
+    private var restoreWork: DispatchWorkItem?
+
     private init() {}
 
-    func reset() {
+    /// 第一次进入投放目标时记住原始排列；后续换目标都基于这份原始排列预演。
+    func capture(_ settings: NavigationSettings) {
+        guard !previewing else { return }
+        previewLeft = settings.leftFeatures
+        previewRight = settings.rightFeatures
+        previewing = true
+    }
+
+    /// 离开投放目标后延迟弹回，给“从一个胶囊滑到隔壁”留一点缓冲。
+    func scheduleRestore(_ settings: NavigationSettings) {
+        cancelRestore()
+        let work = DispatchWorkItem { [weak self, weak settings] in
+            guard let self, let settings, self.previewing, self.dragging != nil else { return }
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                settings.restore(left: self.previewLeft, right: self.previewRight)
+            }
+            self.previewing = false
+        }
+        restoreWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
+    func cancelRestore() {
+        restoreWork?.cancel()
+        restoreWork = nil
+    }
+
+    /// 拖到未装载区域时立即恢复，不留中间态。
+    func restoreNow(_ settings: NavigationSettings) {
+        cancelRestore()
+        guard previewing else { return }
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+            settings.restore(left: previewLeft, right: previewRight)
+        }
+        previewing = false
+    }
+
+    func finish() {
+        cancelRestore()
         dragging = nil
         liveDropApplied = false
+        startedUnselected = false
+        previewing = false
+    }
+
+    func reset() {
+        cancelRestore()
+        dragging = nil
+        liveDropApplied = false
+        startedUnselected = false
+        previewing = false
     }
 }
 
@@ -258,6 +321,15 @@ private struct NavPillDropDelegate: DropDelegate {
     func dropEntered(info: DropInfo) {
         guard let dragged = drag.dragging, dragged != .settings,
               target != .settings, dragged != target else { return }
+
+        // 从「未装载」拖上来做了替换预览，又移回未装载区：先弹回，不要当成移除。
+        if drag.previewing, drag.startedUnselected, !settings.items.contains(target) {
+            drag.restoreNow(settings)
+            return
+        }
+
+        drag.cancelRestore()
+        drag.capture(settings)
         let before = settings.items
         withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
             settings.drop(dragged, onto: target)
@@ -265,18 +337,24 @@ private struct NavPillDropDelegate: DropDelegate {
         if settings.items != before { drag.liveDropApplied = true }
     }
 
+    func dropExited(info: DropInfo) {
+        guard drag.dragging != nil else { return }
+        drag.scheduleRestore(settings)
+    }
+
     func dropUpdated(info: DropInfo) -> DropProposal? {
         DropProposal(operation: .move)
     }
 
     func performDrop(info: DropInfo) -> Bool {
+        drag.cancelRestore()
         guard let dragged = drag.dragging else { return false }
         if !drag.liveDropApplied {
             withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
                 settings.drop(dragged, onto: target)
             }
         }
-        drag.reset()
+        drag.finish()
         return true
     }
 }
@@ -290,11 +368,44 @@ private struct NavGroupDropDelegate: DropDelegate {
     func dropEntered(info: DropInfo) {
         guard let dragged = drag.dragging, dragged != .settings,
               settings.group(of: dragged) == nil else { return }
+        drag.cancelRestore()
+        drag.capture(settings)
         let before = settings.items
         withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
             settings.add(dragged, to: group)
         }
         if settings.items != before { drag.liveDropApplied = true }
+    }
+
+    func dropExited(info: DropInfo) {
+        guard drag.dragging != nil else { return }
+        drag.scheduleRestore(settings)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        drag.cancelRestore()
+        guard let dragged = drag.dragging else { return false }
+        if !drag.liveDropApplied {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                settings.add(dragged, to: group)
+            }
+        }
+        drag.finish()
+        return true
+    }
+}
+
+/// 未装载区域：拖回来立即把预览的替换弹回；在这里松手则把一个已装载项移除。
+private struct NavTrayDropDelegate: DropDelegate {
+    let settings: NavigationSettings
+    let drag: SettingsDragState
+
+    func dropEntered(info: DropInfo) {
+        drag.restoreNow(settings)
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
@@ -303,9 +414,9 @@ private struct NavGroupDropDelegate: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         guard let dragged = drag.dragging else { return false }
-        if !drag.liveDropApplied {
+        if settings.items.contains(dragged) {
             withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                settings.add(dragged, to: group)
+                settings.remove(dragged)
             }
         }
         drag.reset()

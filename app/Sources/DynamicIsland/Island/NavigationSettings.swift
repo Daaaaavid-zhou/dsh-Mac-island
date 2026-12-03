@@ -249,6 +249,13 @@ final class NavigationSettings: ObservableObject {
         persist()
     }
 
+    /// 拖拽预览回滚：恢复拖动开始前的左右两组，两组都按各自容量清理。
+    func restore(left: [IslandNavItem], right: [IslandNavItem]) {
+        leftFeatures = Array(Self.unique(left).filter { $0 != .settings }.prefix(Self.leftCapacity))
+        rightFeatures = Array(Self.unique(right).filter { $0 != .settings }.prefix(Self.rightCapacity))
+        persist()
+    }
+
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {

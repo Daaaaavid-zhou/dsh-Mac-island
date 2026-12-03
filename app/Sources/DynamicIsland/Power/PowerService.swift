@@ -10,10 +10,14 @@ final class PowerService: ObservableObject {
     @Published private(set) var isCharging = false
     @Published private(set) var isFull = false
     @Published private(set) var percentage = 0
+    /// 接入电源后短暂显示充电动画；3 秒后岛回到原来的内容。
+    @Published private(set) var showsCharging = false
 
     private var timer: Timer?
     private var runLoopSource: CFRunLoopSource?
     private var started = false
+    private var lastPluggedIn: Bool?
+    private var flashGeneration = 0
 
     private init() {}
 
@@ -44,9 +48,9 @@ final class PowerService: ObservableObject {
         if let demo = ProcessInfo.processInfo.environment["ISLAND_CHARGING_DEMO"],
            let value = Int(demo) {
             percentage = min(100, max(0, value))
-            isPluggedIn = true
             isCharging = value < 100
             isFull = value >= 100
+            applyPlugged(true, demo: true)
             return
         }
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
@@ -65,10 +69,43 @@ final class PowerService: ObservableObject {
             if maximum > 0 {
                 percentage = min(100, max(0, Int((Double(current) / Double(maximum) * 100).rounded())))
             }
-            isPluggedIn = plugged
             isCharging = plugged && charging
             isFull = plugged && (charged || percentage >= 100)
+            applyPlugged(plugged, demo: false)
             return
+        }
+    }
+
+    /// 只在“拔掉 -> 接入”时触发一次 3 秒动画；启动时已经插着电不打扰。
+    private func applyPlugged(_ plugged: Bool, demo: Bool) {
+        let was = lastPluggedIn
+        lastPluggedIn = plugged
+        isPluggedIn = plugged
+
+        if !plugged {
+            flashGeneration += 1
+            showsCharging = false
+            return
+        }
+
+        let firstObservation = was == nil
+        guard was == false || (firstObservation && demo) else { return }
+        beginChargingMoment()
+    }
+
+    private func beginChargingMoment() {
+        flashGeneration += 1
+        let generation = flashGeneration
+        showsCharging = true
+
+        // 调试：ISLAND_CHARGING_HOLD=1 时保持充电画面，方便截图。
+        guard ProcessInfo.processInfo.environment["ISLAND_CHARGING_HOLD"] != "1" else {
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard self.flashGeneration == generation, self.isPluggedIn else { return }
+            self.showsCharging = false
         }
     }
 

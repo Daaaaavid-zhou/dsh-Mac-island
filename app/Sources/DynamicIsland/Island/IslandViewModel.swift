@@ -9,10 +9,8 @@ enum IslandMetrics {
     static let surfaceOverhang: CGFloat = 60
     /// 展开态窗口宽度：岛体 + 左右外扩。
     static let expandedWindowWidth: CGFloat = expandedWidth + surfaceBleed * 2
-    /// 展开态内容区高度（不含刘海 inset）。
-    static let expandedHeight: CGFloat = 126
-    /// 设置页内容区高度：上下两行导航按钮加开机自启。
-    static let settingsHeight: CGFloat = 220
+    /// 展开态内容区高度（不含刘海 inset）。所有板块统一高度。
+    static let expandedHeight: CGFloat = 180
     /// 收起态在刘海两侧多出来的总宽度（左边封面，右边音波）。
     static let collapsedExtraWidth: CGFloat = 92
     /// 收起态底部有任务进度条时的高度（刘海 38 + 任务名一行 + 进度条）。
@@ -73,11 +71,8 @@ final class IslandViewModel: ObservableObject {
     /// 当前轮播下标，从 0 开始。
     @Published var taskCycleIndex = 0
 
-    /// 展开态内容区高度；设置页比媒体/任务面板高一点。
+    /// 展开态内容区高度；设置页、日历、任务和媒体保持同一高度。
     var contentHeight: CGFloat {
-        if section == .settings { return IslandMetrics.settingsHeight }
-        if section == .calendar { return 196 }
-        if section == .tasks { return 180 }
-        return IslandMetrics.expandedHeight
+        IslandMetrics.expandedHeight
     }
 }

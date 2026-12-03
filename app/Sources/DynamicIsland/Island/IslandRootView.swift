@@ -31,7 +31,7 @@ struct IslandRootView: View {
     /// 收起态且 DSH 有任务在跑时，底部多出来的一行任务名与进度条。
     /// 多任务时显示控制器轮播到的那一条。
     private var collapsedTask: HarnessTask? {
-        guard !model.expanded, model.notice == nil, model.taskActive else { return nil }
+        guard !model.expanded, model.notice == nil, model.taskActive, !power.showsCharging else { return nil }
         return model.displayedTask ?? harness.primaryRunning
     }
 
@@ -71,7 +71,7 @@ struct IslandRootView: View {
 
                 // 封面与音波只画一次：展开时在左列，收起时滑到刘海两侧的耳朵里。
                 // 接入电源时让位给电池耳朵/充电面板，拔掉后自动恢复。
-                if media.nowPlaying.hasTrack && !power.isPluggedIn {
+                if media.nowPlaying.hasTrack && !power.showsCharging {
                     IslandHeroView(
                         track: media.nowPlaying,
                         accent: media.accent,
@@ -89,7 +89,7 @@ struct IslandRootView: View {
                     .animation(.easeOut(duration: 0.2), value: media.nowPlaying.hasTrack)
                 }
 
-                if !model.expanded && power.isPluggedIn {
+                if !model.expanded && power.showsCharging {
                     ChargingEarsView(
                         topInset: model.topInset,
                         notchWidth: model.notchWidth,
@@ -152,7 +152,7 @@ struct IslandRootView: View {
         .animation(.easeOut(duration: 0.2), value: model.taskActive)
         .animation(.easeOut(duration: 0.2), value: model.taskExtraCount)
         .animation(.easeInOut(duration: 0.24), value: model.displayedTask?.id)
-        .animation(.easeOut(duration: 0.24), value: power.isPluggedIn)
+        .animation(.easeOut(duration: 0.24), value: power.showsCharging)
         .contextMenu {
             Button("退出灵动岛") { NSApp.terminate(nil) }
         }
