@@ -2,16 +2,10 @@ import AppKit
 import SwiftUI
 
 /// 无媒体播放时，右半边显示今日日程。
-@MainActor
-final class AgendaDisclosure: ObservableObject {
-    static let shared = AgendaDisclosure()
-    @Published var expanded = false
-    private init() {}
-}
-
 struct AgendaView: View {
     @ObservedObject var calendar: CalendarService = CalendarService.shared
-    @ObservedObject private var disclosure = AgendaDisclosure.shared
+    /// 由 IslandViewModel 持有；切换后窗口高度也跟着变。
+    @Binding var expanded: Bool
 
     private static let clock: DateFormatter = {
         let f = DateFormatter()
@@ -96,7 +90,7 @@ struct AgendaView: View {
     }
 
     private var existingItems: some View {
-        let visible = disclosure.expanded ? calendar.items : Array(calendar.items.prefix(3))
+        let visible = expanded ? calendar.items : Array(calendar.items.prefix(3))
         return VStack(alignment: .leading, spacing: 3) {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 7) {
@@ -106,18 +100,18 @@ struct AgendaView: View {
                 }
                 .padding(.top, calendar.isComposing ? 9 : 2)
             }
-            .frame(maxWidth: .infinity, maxHeight: 82, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: expanded ? 100 : 82, alignment: .topLeading)
 
             if calendar.items.count > 3 {
                 Button {
                     withAnimation(.easeInOut(duration: 0.18)) {
-                        disclosure.expanded.toggle()
+                        expanded.toggle()
                     }
                 } label: {
                     HStack(spacing: 3) {
-                        Text(disclosure.expanded ? "收起" : "展开全部 \(calendar.items.count) 条")
+                        Text(expanded ? "收起" : "展开全部 \(calendar.items.count) 条")
                             .font(.system(size: 9, weight: .medium))
-                        Image(systemName: disclosure.expanded ? "chevron.up" : "chevron.down")
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 7.5, weight: .semibold))
                     }
                     .foregroundStyle(.white.opacity(0.36))

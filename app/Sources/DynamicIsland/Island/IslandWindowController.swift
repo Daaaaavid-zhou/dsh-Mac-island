@@ -29,6 +29,8 @@ final class IslandWindowController {
     private var harnessSub: AnyCancellable?
     /// 设置页比普通面板高，切分区时窗口要跟着改高度。
     private var sectionSub: AnyCancellable?
+    /// 日历展开全部日程时窗口再长高。
+    private var agendaHeightSub: AnyCancellable?
     /// 收起态任务行的屏幕矩形：非激活面板的首击偶尔落到宿主上，用本地事件兜一层。
     private var taskRowScreenRect: CGRect?
     private var clickMonitor: Any?
@@ -224,6 +226,19 @@ final class IslandWindowController {
             .sink { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, self.model.expanded, !self.noticeActive else { return }
+                    if self.model.section != .calendar { self.model.agendaExpanded = false }
+                    self.animateFrame(expanded: true, notice: false)
+                }
+            }
+
+        agendaHeightSub = model.$agendaExpanded
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.model.expanded,
+                          self.model.section == .calendar, !self.noticeActive else { return }
                     self.animateFrame(expanded: true, notice: false)
                 }
             }
@@ -633,7 +648,10 @@ final class IslandWindowController {
         syncTaskBar()
         media.setActive(expanded)
         // 收起时把播放源选择器也收掉，下次展开还是干净的单曲视图
-        if !expanded { model.sourcePickerOpen = false }
+        if !expanded {
+            model.sourcePickerOpen = false
+            model.agendaExpanded = false
+        }
         animateFrame(expanded: expanded, notice: noticeActive)
         if expanded {
             media.refresh()

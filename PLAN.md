@@ -711,3 +711,12 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - `IslandViewModel` 恢复分板块高度：`expandedHeight = 126`（媒体 / 天气），`settingsHeight = 196`（设置），日历 196，任务 180；`contentHeight` 按 section 返回，窗口的 fullHeight / targetFrame 都走它。`IslandWindowController` 原有的 `model.$section` 订阅在展开态调用 `animateFrame(expanded:true, notice:false)`，切板块时窗口高度跟着动画。
 - 验证：临时 `ISLAND_SECTION_SWITCH=media` 钩子从设置页切到媒体，CGWindowList 窗口高度 294 → 224pt（内容 196 → 126pt），截图 /tmp/height_settings196.png、/tmp/height_media126.png；媒体页 126pt 仍能完整显示三行播放源并滚动。临时钩子验证后已删除。
 - 版本 0.5.55 / build 70；只做本地 commit/tag，不 push GitHub 或市场。
+
+## 0.5.56 设置矮态与日历折叠伸缩（2026-12-03 下午）
+- 用户 m23991：设置页试 126pt，日历未展开保持 126pt，展开后再延长，列表可滚动。
+- SettingsView 压缩：标题 12.5、导航组 28、胶囊 26、未装载 26、VStack 间距 2、页脚 8.5；126pt 下完整显示标题 / 导航 / 未装载 / 两个开关 / 说明，无裁切。
+- IslandViewModel：settingsHeight 126；calendar 未展开走 expandedHeight 126，agendaExpanded 时 160；新增 agendaExpanded。
+- AgendaView 改 @Binding expanded，默认 3 条，展开后显示全部、列表 maxHeight 100 可滚动；IslandWindowController 订阅 $agendaExpanded 动画改窗口高度，收起或切走时复位。
+- MonthCalendarView 增加 compact：126 时日期行 13.2、数字 8.5、圆 12；展开后恢复 17 / 14。
+- 验证：设置窗口 224（内容 126）、日历折叠 224、点「展开全部 5 条」后 258（内容 160），再点收起回 224；截图 /tmp/settings_126.png、/tmp/calendar_126.png、/tmp/calendar_expanded_160.png、/tmp/calendar_collapsed_again.png。
+- 版本 0.5.56 / build 71；本地 commit/tag，不 push。

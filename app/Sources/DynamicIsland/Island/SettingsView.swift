@@ -18,13 +18,13 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
                 Image(systemName: "gearshape.fill")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.white.opacity(0.62))
                 Text("灵动岛设置")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.92))
                 Spacer(minLength: 0)
             }
@@ -33,18 +33,18 @@ struct SettingsView: View {
                 groupBlock(group: .left, items: settings.leftFeatures, withSettings: false)
                 Rectangle()
                     .fill(Color.white.opacity(0.12))
-                    .frame(width: 1, height: 34)
+                    .frame(width: 1, height: 28)
                 groupBlock(group: .right, items: settings.rightFeatures, withSettings: true)
             }
-            .frame(height: 34)
+            .frame(height: 28)
             .animation(.spring(response: 0.34, dampingFraction: 0.82), value: settings.items)
 
             HStack(alignment: .center, spacing: 9) {
                 if unselectedItems.isEmpty {
                     Text("全部导航键都已装载")
-                        .font(.system(size: 9.5))
+                        .font(.system(size: 9))
                         .foregroundStyle(.white.opacity(0.22))
-                        .frame(height: 28)
+                        .frame(height: 26)
                     Spacer(minLength: 0)
                 } else {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -55,7 +55,7 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    .frame(height: 28)
+                    .frame(height: 26)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,7 +87,7 @@ struct SettingsView: View {
 
             HStack(spacing: 8) {
                 Text(footerText)
-                    .font(.system(size: 9))
+                    .font(.system(size: 8.5))
                     .foregroundStyle(.white.opacity(0.24))
                 Spacer(minLength: 0)
                 if let error = settings.errorMessage {
@@ -132,7 +132,7 @@ struct SettingsView: View {
             .font(.system(size: 9))
             .foregroundStyle(.white.opacity(0.22))
             .frame(maxWidth: .infinity)
-            .frame(height: 30)
+            .frame(height: 26)
             .background(
                 Capsule(style: .continuous)
                     .fill(Color.white.opacity(0.02))
@@ -191,7 +191,7 @@ struct SettingsView: View {
         }
         .foregroundStyle(.white.opacity(selected ? 0.88 : 0.36))
         .frame(maxWidth: .infinity)
-        .frame(height: 30)
+        .frame(height: 26)
         .background(
             Capsule(style: .continuous)
                 .fill(Color.white.opacity(selected ? 0.1 : 0.025))

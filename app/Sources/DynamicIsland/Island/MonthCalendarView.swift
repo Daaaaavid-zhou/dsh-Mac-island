@@ -3,6 +3,8 @@ import SwiftUI
 /// 日历板块的左栏：月历。今天带描边，选中日反白，点一天右栏就列那天的日程；左右箭头翻月份。
 struct MonthCalendarView: View {
     @ObservedObject var calendar: CalendarService = CalendarService.shared
+    /// 日历收起态只有 126pt，月历用更矮的行高塞进面板。
+    var compact: Bool = false
 
     private static let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
     private static let monthFormat: DateFormatter = {
@@ -40,7 +42,7 @@ struct MonthCalendarView: View {
                 navButton("chevron.right", delta: 1, help: "下个月")
             }
             .foregroundStyle(.white.opacity(0.32))
-            .padding(.bottom, 4)
+            .padding(.bottom, compact ? 2 : 4)
 
             HStack(spacing: 0) {
                 ForEach(Self.weekdays, id: \.self) { name in
@@ -50,7 +52,7 @@ struct MonthCalendarView: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.bottom, 2)
+            .padding(.bottom, compact ? 1 : 2)
 
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -59,7 +61,7 @@ struct MonthCalendarView: View {
                             if let day {
                                 dayCell(day)
                             } else {
-                                Color.clear.frame(height: 17)
+                                Color.clear.frame(height: cellHeight)
                             }
                         }
                     }
@@ -70,6 +72,10 @@ struct MonthCalendarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+
+    private var cellHeight: CGFloat { compact ? 13.2 : 17 }
+    private var numberHeight: CGFloat { compact ? 11 : 14 }
+    private var circleSize: CGFloat { compact ? 12 : 14 }
 
     private var monthTitle: String {
         let cal = Calendar.current
@@ -107,28 +113,28 @@ struct MonthCalendarView: View {
         } label: {
             VStack(spacing: 0) {
                 Text("\(cal.component(.day, from: day))")
-                    .font(.system(size: 9, weight: isSelected ? .semibold : .regular))
+                    .font(.system(size: compact ? 8.5 : 9, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? Color.black : (isToday ? Color.white : (markTint ?? Color.white.opacity(0.62))))
                     .frame(maxWidth: .infinity)
-                    .frame(height: 14)
+                    .frame(height: numberHeight)
                     .background(
                         Circle()
                             .fill(Color.white.opacity(isSelected ? 0.92 : 0))
-                            .frame(width: 14, height: 14)
+                            .frame(width: circleSize, height: circleSize)
                     )
                     .overlay(
                         Circle()
                             .stroke(Color.white.opacity(isToday && !isSelected ? 0.45 : 0), lineWidth: 1)
-                            .frame(width: 14, height: 14)
+                            .frame(width: circleSize, height: circleSize)
                     )
                 // 日程点单独占一行，往下挪开数字的基线。
                 Circle()
                     .fill(Self.agendaTint)
-                    .frame(width: 3, height: 3)
-                    .frame(height: 3)
+                    .frame(width: 3, height: compact ? 2.2 : 3)
+                    .frame(height: compact ? 2.2 : 3)
                     .opacity(hasAgenda ? 1 : 0)
             }
-            .frame(height: 17)
+            .frame(height: cellHeight)
             .contentShape(Rectangle())
             .help(help)
         }

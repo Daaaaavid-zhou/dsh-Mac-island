@@ -11,8 +11,10 @@ enum IslandMetrics {
     static let expandedWindowWidth: CGFloat = expandedWidth + surfaceBleed * 2
     /// 展开态内容区默认高度（不含刘海 inset）：媒体和天气保持矮状。
     static let expandedHeight: CGFloat = 126
-    /// 设置页内容区高度：和日历一样延伸，但不留过多底部空白。
-    static let settingsHeight: CGFloat = 196
+    /// 设置页内容区高度：和媒体 / 天气一样保持矮态。
+    static let settingsHeight: CGFloat = 126
+    /// 日历展开全部日程后的内容区高度。
+    static let calendarExpandedHeight: CGFloat = 160
     /// 收起态在刘海两侧多出来的总宽度（左边封面，右边音波）。
     static let collapsedExtraWidth: CGFloat = 92
     /// 收起态底部有任务进度条时的高度（刘海 38 + 任务名一行 + 进度条）。
@@ -54,6 +56,8 @@ final class IslandViewModel: ObservableObject {
     @Published var expanded = false
     /// 顶部导航当前选中的分区：媒体播放 / 日历日程。
     @Published var section: IslandSection = .media
+    /// 日历右栏是否展开全部日程；展开时窗口跟着变高。
+    @Published var agendaExpanded = false
     @Published var topInset: CGFloat = 0
     /// 刘海宽度，收起态内容要绕开中间被遮住的部分。
     @Published var notchWidth: CGFloat = 208
@@ -73,10 +77,12 @@ final class IslandViewModel: ObservableObject {
     /// 当前轮播下标，从 0 开始。
     @Published var taskCycleIndex = 0
 
-    /// 展开态内容区高度：默认矮状，切到设置 / 日历 / 任务时再延伸。
+    /// 展开态内容区高度：默认矮状；日历展开全部或切到任务时再延伸。
     var contentHeight: CGFloat {
         if section == .settings { return IslandMetrics.settingsHeight }
-        if section == .calendar { return 196 }
+        if section == .calendar {
+            return agendaExpanded ? IslandMetrics.calendarExpandedHeight : IslandMetrics.expandedHeight
+        }
         if section == .tasks { return 180 }
         return IslandMetrics.expandedHeight
     }

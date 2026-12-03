@@ -61,7 +61,7 @@ struct ExpandedIslandView: View {
                 HStack(alignment: .top, spacing: 14) {
                     Group {
                         if model.section == .calendar {
-                            MonthCalendarView()
+                            MonthCalendarView(compact: !model.agendaExpanded)
                         } else if model.section == .weather {
                             WeatherPanelView()
                         } else if model.section == .media && power.showsCharging {
@@ -119,7 +119,7 @@ struct ExpandedIslandView: View {
         if model.section == .weather {
             WeatherDetailView()
         } else if showAgenda {
-            AgendaView()
+            AgendaView(expanded: $model.agendaExpanded)
         } else if track.isExternal {
             externalColumn
         } else if track.hasTrack {
