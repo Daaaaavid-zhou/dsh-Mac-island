@@ -847,3 +847,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - verifyNeteaseToggle 延迟 2.2→3.0 秒，并先看进度：已前进 0.25 秒就视为已播放/已暂停，避免 UI 慢半拍时二次点击。
 - 验证：暂停 3 秒截图 sha256 相同，歌词索引不变；恢复后歌词 13→16 单调，无回跳；正常播放 15 次采样单调；实测恢复后网易云进度停约 3 秒，岛内在 `netease start confirmed` 前冻结，之后继续。
 - 版本 0.5.72 / build 87；本地构建通过，DMG 1.5 MB（app/build/DynamicIsland-0.5.72.dmg，SHA-256 7b224d13c80df0f152a9bc3a816b0dd0aa8b1b714cbfc592006f713c8d3466f1），未 push。
+
+## 0.5.73 环形电量悬停提示（2026-12-03 晚）
+- 用户：指针悬浮环形电量时显示「剩余电量～%」，按苹果 UI 风格。
+- BatteryNavIcon 增加 200ms 延迟的悬停标签：11pt、白色文字、深灰圆角 5pt、细描边、轻阴影；淡入淡出，不参与点击命中。
+- 悬停状态放在 BatteryHoverModel（ObservableObject）里，因为 Command Line Tools 缺 SwiftUI 宏插件，@State 无法编译。
+- 验证：设置页悬停环形电量显示「剩余电量 79%」，移开指针后立即消失。
+- 版本 0.5.73 / build 88；构建、安装与 vendor 同步更新，DMG 1.5 MB（app/build/DynamicIsland-0.5.73.dmg，SHA-256 45768fcfe3cc00aa33bdc4387175b35322d90508ebb9ac5d12edbcfaa5c16ab2），未 push。

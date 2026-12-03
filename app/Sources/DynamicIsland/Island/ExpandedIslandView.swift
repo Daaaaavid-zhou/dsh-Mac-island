@@ -42,6 +42,7 @@ struct ExpandedIslandView: View {
                 onSettings: onSettings
             )
             .frame(height: topInset)
+            .zIndex(2)
 
             if model.section == .settings {
                 // 设置页直接长在岛里，不再另开系统窗口。

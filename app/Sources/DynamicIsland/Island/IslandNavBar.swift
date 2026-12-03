@@ -138,9 +138,36 @@ struct VPNNavButton: View {
     }
 }
 
+/// 悬停状态放在 ObservableObject 里：Command Line Tools 的 SwiftUI 宏插件不可用，
+/// 这里不能用 @State。
+@MainActor
+final class BatteryHoverModel: ObservableObject {
+    @Published private(set) var showTooltip = false
+    private var hoverTask: Task<Void, Never>?
+
+    func setHovering(_ inside: Bool) {
+        hoverTask?.cancel()
+        if inside {
+            hoverTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard !Task.isCancelled else { return }
+                self?.showTooltip = true
+            }
+        } else {
+            showTooltip = false
+        }
+    }
+
+    func cancel() {
+        hoverTask?.cancel()
+        showTooltip = false
+    }
+}
+
 /// 设置打开后常驻在导航栏里的环形电量；只读，不抢走点击。
 struct BatteryNavIcon: View {
     @ObservedObject var power: PowerService
+    @StateObject private var hover = BatteryHoverModel()
 
     var body: some View {
         RingBattery(
@@ -153,6 +180,41 @@ struct BatteryNavIcon: View {
         )
         .frame(width: 22, height: 22)
         .frame(width: 25, height: 24)
-        .help("电量 \(power.percentage)%")
+        .contentShape(Rectangle())
+        .onHover { hover.setHovering($0) }
+        .onDisappear { hover.cancel() }
+        .overlay(alignment: .topTrailing) {
+            tooltip
+                .offset(y: 26)
+                .opacity(hover.showTooltip ? 1 : 0)
+                .scaleEffect(hover.showTooltip ? 1 : 0.96, anchor: .topTrailing)
+                .animation(.easeOut(duration: 0.12), value: hover.showTooltip)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .zIndex(30)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("剩余电量")
+        .accessibilityValue("\(power.percentage)%")
+    }
+
+    /// 和 macOS 帮助标签同样的克制样式：小字号、圆角、细描边和轻阴影。
+    private var tooltip: some View {
+        Text("剩余电量 \(power.percentage)%")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white.opacity(0.92))
+            .monospacedDigit()
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color(white: 0.16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                    )
+                    .shadow(color: .black.opacity(0.32), radius: 6, y: 2)
+            )
+            .fixedSize()
     }
 }
