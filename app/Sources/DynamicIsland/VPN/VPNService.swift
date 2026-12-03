@@ -1,8 +1,8 @@
 import Foundation
 
 /// 一个系统 VPN 配置。macOS 的 scutil --nc 把配置叫 service，这里在岛上当作“节点”展示。
-struct VPNNode: Identifiable, Equatable {
-    enum Status: String {
+struct VPNNode: Identifiable, Equatable, Sendable {
+    enum Status: String, Sendable {
         case connected
         case connecting
         case disconnecting
@@ -23,6 +23,13 @@ struct VPNNode: Identifiable, Equatable {
     let id: String
     let name: String
     var status: Status
+    /// 只读节点（例如第三方 IPsec 隧道）不能在 scutil --nc 里 start/stop。
+    var controllable = true
+}
+
+/// scutil --nwi 里的一条 VPN 隧道信息。
+struct VPNTunnelInfo: Sendable {
+    let server: String
 }
 
 /// 直接调度 macOS 系统 VPN：scutil --nc list/start/stop。
@@ -80,6 +87,7 @@ final class VPNService: ObservableObject {
     }
 
     func toggle(_ node: VPNNode) {
+        guard node.controllable else { return }
         if demoMode {
             toggleDemo(node)
             return
@@ -92,7 +100,7 @@ final class VPNService: ObservableObject {
     }
 
     func connect(_ node: VPNNode) {
-        guard !isWorking else { return }
+        guard node.controllable, !isWorking else { return }
         remember(node.name)
         isWorking = true
         errorMessage = nil
@@ -110,7 +118,7 @@ final class VPNService: ObservableObject {
     }
 
     func disconnect(_ node: VPNNode) {
-        guard !isWorking else { return }
+        guard node.controllable, !isWorking else { return }
         isWorking = true
         errorMessage = nil
         Task.detached { [weak self] in
@@ -139,11 +147,13 @@ final class VPNService: ObservableObject {
             return
         }
         Task.detached { [weak self] in
-            let result = Self.run(["--nc", "list"])
-            let parsed = Self.parse(result.output)
+            let listResult = Self.run(["--nc", "list"])
+            let nwiResult = Self.run(["--nwi"])
+            let parsed = Self.parse(listResult.output)
+            let tunnel = Self.parseTunnel(nwiResult.output)
             await MainActor.run {
                 guard let self else { return }
-                self.apply(parsed)
+                self.apply(parsed, tunnel: tunnel)
                 self.refreshing = false
                 if delay > 0 { self.scheduleRefresh(after: delay) }
             }
@@ -157,10 +167,25 @@ final class VPNService: ObservableObject {
         }
     }
 
-    private func apply(_ parsed: [VPNNode]) {
+    private func apply(_ parsed: [VPNNode], tunnel: VPNTunnelInfo?) {
+        var all = parsed
+        // 第三方 IPsec 客户端（例如盘古）不会出现在 scutil --nc list 里，
+        // 但 scutil --nwi 会显示 ipsec 隧道和 VPN server，这里补一个只读节点。
+        let hasTunnel = tunnel?.server.isEmpty == false
+        if hasTunnel, !all.contains(where: { $0.status == .connected }) {
+            all.insert(
+                VPNNode(
+                    id: "system-tunnel",
+                    name: "系统 VPN",
+                    status: .connected,
+                    controllable: false
+                ),
+                at: 0
+            )
+        }
         let recent = recentNames()
-        let connected = parsed.first { $0.status == .connected }
-        let ordered = parsed.enumerated().sorted { lhs, rhs in
+        let connected = all.first { $0.status == .connected }
+        let ordered = all.enumerated().sorted { lhs, rhs in
             let lConnected = lhs.element.name == connected?.name
             let rConnected = rhs.element.name == connected?.name
             if lConnected != rConnected { return lConnected }
@@ -270,6 +295,22 @@ final class VPNService: ObservableObject {
             }
         }
         return result
+    }
+
+    /// 解析 scutil --nwi 的 ipsec0 段：VPN 客户端建立的隧道不在 --nc 里，但这里会有
+    /// “VPN server : 1.2.3.4” 和默认路由。
+    nonisolated private static func parseTunnel(_ output: String) -> VPNTunnelInfo? {
+        for raw in output.split(separator: "\n") {
+            let line = String(raw)
+            guard let range = line.range(of: "VPN server :") else { continue }
+            var server = String(line[range.upperBound...])
+                .trimmingCharacters(in: .whitespaces)
+            if let cut = server.firstIndex(where: { $0 == " " || $0 == "\t" }) {
+                server = String(server[..<cut])
+            }
+            if !server.isEmpty { return VPNTunnelInfo(server: server) }
+        }
+        return nil
     }
 
     nonisolated private static func run(_ arguments: [String]) -> (code: Int32, output: String) {

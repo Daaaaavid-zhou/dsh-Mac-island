@@ -7,6 +7,7 @@ struct SettingsView: View {
     @ObservedObject var settings: NavigationSettings
     @ObservedObject private var drag = SettingsDragState.shared
     @AppStorage("island.charging.showPercentage") private var showPercentage = true
+    @AppStorage("island.navigation.showBattery") private var showBattery = true
 
     private var unselectedItems: [IslandNavItem] { settings.availableItems }
 
@@ -14,7 +15,7 @@ struct SettingsView: View {
         if settings.canAdd {
             return "同组拖动排序 · 拖到已装载按钮上替换"
         }
-        return "已满 5 个 · 拖到已装载按钮上直接替换"
+        return "已满 \(settings.items.count) 个 · 拖到已装载按钮上直接替换"
     }
 
     var body: some View {
@@ -67,7 +68,7 @@ struct SettingsView: View {
 
             Divider().overlay(Color.white.opacity(0.07))
 
-            HStack(spacing: 20) {
+            HStack(spacing: 14) {
                 toggleRow(
                     icon: "power",
                     title: "开机自启",
@@ -81,6 +82,13 @@ struct SettingsView: View {
                     isOn: showPercentage
                 ) {
                     showPercentage.toggle()
+                }
+                toggleRow(
+                    icon: "battery.50percent",
+                    title: "显示电量",
+                    isOn: showBattery
+                ) {
+                    showBattery.toggle()
                 }
                 Spacer(minLength: 0)
             }
@@ -183,8 +191,12 @@ struct SettingsView: View {
 
     private func pillBody(_ item: IslandNavItem, selected: Bool) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: item.icon)
-                .font(.system(size: 9.5, weight: .medium))
+            if item == .vpn {
+                VPNGlyph(size: 9.5, opacity: selected ? 0.88 : 0.36)
+            } else {
+                Image(systemName: item.icon)
+                    .font(.system(size: 9.5, weight: .medium))
+            }
             Text(item.shortTitle)
                 .font(.system(size: 9.5, weight: .medium))
                 .lineLimit(1)

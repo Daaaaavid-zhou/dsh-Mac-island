@@ -8,6 +8,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
     case weather
     case airdrop
     case tasks
+    case vpn
     case settings
 
     var id: String { rawValue }
@@ -19,6 +20,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .weather: return "天气"
         case .airdrop: return "隔空投送"
         case .tasks: return "AI 任务"
+        case .vpn: return "VPN"
         case .settings: return "设置"
         }
     }
@@ -30,6 +32,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .weather: return "sun.max.fill"
         case .airdrop: return "dot.radiowaves.left.and.right"
         case .tasks: return "sparkles"
+        case .vpn: return "network"
         case .settings: return "gearshape.fill"
         }
     }
@@ -41,6 +44,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .weather: return "天气"
         case .airdrop: return "隔空投送"
         case .tasks: return "AI 任务进度"
+        case .vpn: return "VPN 与最近节点"
         case .settings: return "灵动岛设置"
         }
     }
@@ -53,6 +57,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .weather: return "天气"
         case .airdrop: return "投送"
         case .tasks: return "任务"
+        case .vpn: return "VPN"
         case .settings: return "设置"
         }
     }
@@ -65,6 +70,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .calendar: return .calendar
         case .weather: return .weather
         case .tasks: return .tasks
+        case .vpn: return .vpn
         case .airdrop, .settings: return nil
         }
     }
@@ -77,13 +83,13 @@ enum IslandNavGroup: String {
 }
 
 /// 导航栏顺序、左右分组、显隐与开机自启。
-/// 设置键始终排在最右；左组最多 3 个，右组最多 1 个功能键，两组互不搬动对方的内容。
+/// 设置键始终排在最右；左组最多 3 个，右组最多 2 个功能键，两组互不搬动对方的内容。
 @MainActor
 final class NavigationSettings: ObservableObject {
     static let shared = NavigationSettings()
-    static let maxItems = 5
+    static let maxItems = 6
     static let leftCapacity = 3
-    static let rightCapacity = 1
+    static let rightCapacity = 2
 
     @Published private(set) var leftFeatures: [IslandNavItem]
     @Published private(set) var rightFeatures: [IslandNavItem]
@@ -120,6 +126,18 @@ final class NavigationSettings: ObservableObject {
         rightFeatures = right
         launchAtLogin = SMAppService.mainApp.status == .enabled
         errorMessage = nil
+
+        // 0.5.60：把 VPN 加进导航；只迁移一次，之后用户移走不会再自动加回。
+        let vpnMigratedKey = "island.navigation.vpnMigrated"
+        if !defaults.bool(forKey: vpnMigratedKey) {
+            defaults.set(true, forKey: vpnMigratedKey)
+            if !leftFeatures.contains(.vpn),
+               !rightFeatures.contains(.vpn),
+               rightFeatures.count < Self.rightCapacity {
+                rightFeatures.append(.vpn)
+                persist()
+            }
+        }
     }
 
     /// 供导航条和设置页统一读取的扁平顺序。

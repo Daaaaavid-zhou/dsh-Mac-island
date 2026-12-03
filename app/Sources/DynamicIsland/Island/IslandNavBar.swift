@@ -12,6 +12,8 @@ struct IslandNavBar: View {
     var onSettings: () -> Void
 
     @ObservedObject private var navigation = NavigationSettings.shared
+    @ObservedObject private var power = PowerService.shared
+    @AppStorage("island.navigation.showBattery") private var showBattery = true
 
     /// 左右两条"耳朵"的可视宽度，导航只允许落在这里面。
     private var earWidth: CGFloat {
@@ -20,7 +22,7 @@ struct IslandNavBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 ForEach(navigation.leftItems) { item in
                     button(for: item)
                 }
@@ -30,18 +32,12 @@ struct IslandNavBar: View {
             // 刘海正下方留空，不摆任何控件
             Color.clear.frame(width: notchWidth)
 
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 ForEach(navigation.rightFeatures) { item in
                     button(for: item)
                 }
-                NavIconButton(
-                    icon: "lock.shield.fill",
-                    help: "VPN 与最近节点",
-                    selected: section == .vpn
-                ) {
-                    section = .vpn
-                    pickerOpen = false
-                    VPNService.shared.start()
+                if showBattery {
+                    BatteryNavIcon(power: power)
                 }
                 button(for: .settings)
             }
@@ -53,6 +49,12 @@ struct IslandNavBar: View {
     @ViewBuilder
     private func button(for item: IslandNavItem) -> some View {
         switch item {
+        case .vpn:
+            VPNNavButton(selected: section == .vpn) {
+                section = .vpn
+                pickerOpen = false
+                VPNService.shared.start()
+            }
         case .airdrop:
             NavIconButton(icon: item.icon, help: item.help) {
                 onAirdrop()
@@ -96,9 +98,9 @@ struct NavIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(.white.opacity(iconOpacity))
-                .frame(width: 28, height: 24)
+                .frame(width: 25, height: 24)
                 .background(
                     Capsule(style: .continuous)
                         .fill(Color.white.opacity(selected ? 0.1 : 0))
@@ -113,5 +115,44 @@ struct NavIconButton: View {
     private var iconOpacity: Double {
         if !enabled { return 0.3 }
         return selected ? 1.0 : 0.45
+    }
+}
+
+/// 导航栏里的 VPN 图标，使用和面板 header 一致的 5 格图标。
+struct VPNNavButton: View {
+    var selected = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VPNGlyph(size: 13, opacity: selected ? 1 : 0.45)
+                .frame(width: 25, height: 24)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(Color.white.opacity(selected ? 0.1 : 0))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("VPN 与最近节点")
+    }
+}
+
+/// 设置打开后常驻在导航栏里的环形电量；只读，不抢走点击。
+struct BatteryNavIcon: View {
+    @ObservedObject var power: PowerService
+
+    var body: some View {
+        RingBattery(
+            value: Double(power.percentage),
+            size: .compact,
+            charging: power.isCharging,
+            animateOnAppear: false,
+            showsDigits: false,
+            full: power.isFull
+        )
+        .frame(width: 22, height: 22)
+        .frame(width: 25, height: 24)
+        .help("电量 \(power.percentage)%")
     }
 }

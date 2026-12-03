@@ -1,6 +1,37 @@
 import AppKit
 import SwiftUI
 
+/// 与参考图一致的 5 格圆角图标：深色胶囊外壳 + 5 条白色竖条。
+struct VPNGlyph: View {
+    var size: CGFloat = 12
+    var opacity: Double = 1
+
+    var body: some View {
+        let shellW = size
+        let shellH = size * 0.62
+        let barW = size * 0.10
+        let barH = shellH * 0.58
+        let gap = size * 0.072
+        HStack(spacing: gap) {
+            ForEach(0..<5, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: barW * 0.4, style: .continuous)
+                    .fill(Color.white.opacity(0.94))
+                    .frame(width: barW, height: barH)
+            }
+        }
+        .frame(width: shellW, height: shellH)
+        .background(
+            RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
+                .fill(Color.white.opacity(0.16))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+        )
+        .opacity(opacity)
+    }
+}
+
 /// 岛内的系统 VPN 面板：最近三个配置、连接状态与使用时长。
 struct VPNPanelView: View {
     @ObservedObject var vpn: VPNService = VPNService.shared
@@ -22,13 +53,12 @@ struct VPNPanelView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { vpn.start() }
     }
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "lock.shield.fill")
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.82))
+            VPNGlyph(size: 12.5, opacity: 0.82)
             Text("VPN")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.9))
@@ -36,10 +66,6 @@ struct VPNPanelView: View {
                 Text("已连接")
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundStyle(Color(red: 0.40, green: 0.86, blue: 0.56))
-            } else {
-                Text("最近使用")
-                    .font(.system(size: 8.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.32))
             }
             Spacer(minLength: 4)
             if let error = vpn.errorMessage, !error.isEmpty {
@@ -62,15 +88,9 @@ struct VPNPanelView: View {
 
     private var empty: some View {
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("系统 VPN 未配置")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.72))
-                Text("先在系统设置里添加 VPN；之后这里会列出最近 3 个")
-                    .font(.system(size: 8.5))
-                    .foregroundStyle(.white.opacity(0.36))
-                    .lineLimit(1)
-            }
+            Text("系统 VPN 未配置")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.white.opacity(0.72))
             Spacer(minLength: 4)
             Button("打开 VPN 设置") {
                 openSettings()
@@ -91,7 +111,11 @@ struct VPNPanelView: View {
     private func row(_ node: VPNNode, now: Date) -> some View {
         let connected = node.status == .connected
         return Button {
-            vpn.toggle(node)
+            if node.controllable {
+                vpn.toggle(node)
+            } else {
+                openSettings()
+            }
         } label: {
             HStack(spacing: 7) {
                 Circle()
@@ -116,7 +140,7 @@ struct VPNPanelView: View {
                         .scaleEffect(0.55)
                         .frame(width: 22, height: 18)
                 } else {
-                    Text(connected ? "断开" : "连接")
+                    Text(connected ? (node.controllable ? "断开" : "设置") : "连接")
                         .font(.system(size: 8.8, weight: .semibold))
                         .foregroundStyle(connected ? .white.opacity(0.72) : .white.opacity(0.88))
                         .padding(.horizontal, 7)

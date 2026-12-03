@@ -740,3 +740,14 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：VPN 空态 /tmp/vpn_empty2.png、演示 /tmp/vpn_demo2.png、点击切换 /tmp/vpn_demo_click.png；电量 49/75/80/100 截图 /tmp/ring_49_collapsed2.png、/tmp/ring_75.png、/tmp/ring_80.png、/tmp/ring_100_final.png。
 - 限制：本机 scutil --nc list 当前没有系统 VPN 配置，真实连接/时长未测，只验证空态和演示；第三方客户端节点不在系统列表。
 - 版本 0.5.59 / build 74；本地 commit/tag，不 push。
+
+## 0.5.60 VPN 兼容、导航电量与图标（2026-12-03 傍晚）
+- 用户 m23835：VPN 打开后岛里不显示；去掉 VPN 空态小字；VPN 图标改成参考图的深色圆角矩形 + 5 条白色竖条；充电数字 + 百分比不要碰环；VPN 加进设置里的导航；新增「显示电量」，导航栏加入电量图标后用环形电量常驻。
+- VPNService 增加 scutil --nwi 兜底：refresh 同时读 --nc list 和 --nwi，parseTunnel 找「VPN server :」；若隧道存在但 --nc list 没有已连接服务，插入只读节点「系统 VPN」（id system-tunnel、controllable=false），点击/按钮改为打开系统 VPN 设置；真实 IPsec 客户端不再漏显示。
+- VPNPanelView 增加 VPNGlyph（深色胶囊 + 5 条白条），header 和设置导航胶囊共用；删掉「最近使用」和空态「先在系统设置里添加…」小字；空态只留「系统 VPN 未配置」+「打开 VPN 设置」。
+- NavigationSettings 增加 .vpn，最大 6 个、左 3 右 2；首次启动用 island.navigation.vpnMigrated 把 VPN 追加到右组（右组未满时），之后不再自动加回。设置页页脚改为动态「已满 N 个」。
+- SettingsView 新增「显示电量」开关（默认开），和开机自启、数字电量同一行；VPN 胶囊用 5 条竖条图标。IslandNavBar 删除固定盾牌，VPN 作为普通 rightFeatures 项；开启显示电量时在设置齿轮前常驻 BatteryNavIcon（RingBattery compact，不显示数字，充电时带闪电）。
+- RingBattery 100% 收紧字号并留白：check 0.145、数字 0.22、百分号 0.098，HStack 宽度 0.58 倍；ChargingViews 左耳改为 5 格电池（20.4×10.2 深色外壳 + 5 条圆角竖条，按电量点亮，未点亮 white 16%），删除小凸点和闪电。
+- 验证：/tmp/vpn_real_060.png 空态无小字；/tmp/vpn_demo_060.png 演示节点；临时 ISLAND_VPN_NWI 注入 ipsec0 + VPN server 后 /tmp/vpn_synth_060.png 显示「系统 VPN / 已连接 / 设置」，证明 --nwi 解析链路可用，测试 hook 已删除；/tmp/settings_060b.png 三开关 + 右组 任务/VPN/设置 + 导航电量环；/tmp/nav_battery_060.png 媒体页 4 个右耳图标不拥挤；/tmp/ring100_060.png 100% 不贴环；/tmp/battery49_060.png 左耳 5 格。
+- 限制：真实系统 VPN 当前未连接，scutil --nwi 只有 en0，无法真机验证第三方隧道；pmset 当前 AC attached 90% 且 not charging，充电仅 ISLAND_CHARGING_DEMO 模拟。
+- 版本 0.5.60 / build 75；本地 commit/tag，不 push。

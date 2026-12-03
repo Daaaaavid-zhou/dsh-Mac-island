@@ -138,21 +138,23 @@ public struct RingBattery: View {
     private func center(_ side: CGFloat) -> some View {
         if showsDigits {
             if full {
-                VStack(spacing: side * 0.012) {
+                VStack(spacing: side * 0.006) {
                     Image(systemName: "checkmark")
-                        .font(.system(size: side * 0.16, weight: .bold))
+                        .font(.system(size: side * 0.145, weight: .bold))
                         .foregroundStyle(.white.opacity(0.92))
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         CountingNumber(value: animator.progress * 100, side: side)
                         if size.showsPercentSign {
                             Text("%")
-                                .font(.system(size: side * 0.112, weight: .medium))
+                                .font(.system(size: side * 0.098, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.5))
+                                .minimumScaleFactor(0.7)
                         }
                     }
                 }
+                .frame(width: side * 0.58)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: side * 0.012) {
+                HStack(alignment: .firstTextBaseline, spacing: side * 0.010) {
                     CountingNumber(value: animator.progress * 100, side: side)
                     if charging {
                         Image(systemName: "bolt.fill")
@@ -160,13 +162,14 @@ public struct RingBattery: View {
                             .foregroundStyle(.white.opacity(0.92))
                     } else if size.showsPercentSign {
                         Text("%")
-                            .font(.system(size: side * 0.112, weight: .medium))
+                            .font(.system(size: side * 0.098, weight: .medium))
                             .foregroundStyle(.white.opacity(0.5))
+                            .minimumScaleFactor(0.7)
                     }
                 }
                 // 尾部挂着 % 或闪电时，整组重心右偏，把组合回拨半个字形宽，
                 // 让数字本身落在圆环正中心（数字才是视觉锚点）
-                .offset(x: (size.showsPercentSign || charging) ? side * 0.028 : 0)
+                .offset(x: (size.showsPercentSign || charging) ? side * 0.022 : 0)
             }
         } else if full {
             Image(systemName: "checkmark")
@@ -255,7 +258,7 @@ private struct CountingNumber: View, Animatable {
         Text("\(Int(value.rounded()))")
             // SF Pro（苹果系统字体）+ 等宽数字：滚动时字宽恒定，数字不会左右跳
             // 想换成系统圆体，把 weight 后加上 design: .rounded
-            .font(.system(size: side * 0.24, weight: .semibold).monospacedDigit())
+            .font(.system(size: side * 0.22, weight: .semibold).monospacedDigit())
             .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.5)

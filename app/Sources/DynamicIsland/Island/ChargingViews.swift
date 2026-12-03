@@ -43,16 +43,6 @@ struct ChargingEarsView: View {
     private var color: Color { chargingColor(power.levelColor) }
     private var level: Double { Double(power.percentage) / 100.0 }
 
-    private var batterySymbol: String {
-        switch power.percentage {
-        case ..<13: return "battery.0percent"
-        case ..<38: return "battery.25percent"
-        case ..<63: return "battery.50percent"
-        case ..<88: return "battery.75percent"
-        default: return "battery.100percent"
-        }
-    }
-
     var body: some View {
         ZStack(alignment: .topLeading) {
             batteryIcon
@@ -66,40 +56,42 @@ struct ChargingEarsView: View {
         .animation(.easeOut(duration: 0.22), value: power.isCharging)
     }
 
-    /// 无描边的实心电池：深色电池仓 + 彩色电量条 + 小凸点，整体比 SF Symbol 小一圈。
-    private var batteryIcon: some View {
-        HStack(spacing: 1.2) {
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2.8, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [color.opacity(0.55), color.opacity(0.30)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                RoundedRectangle(cornerRadius: 2.2, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [color.opacity(0.86), color],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: max(2.2, 19.2 * level), height: 9)
-                    .padding(.leading, 0.6)
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 6.8, weight: .black))
-                    .foregroundStyle(.white.opacity(0.96))
-                    .shadow(color: .black.opacity(0.5), radius: 0.6)
-                    .offset(x: 0.4)
-            }
-            .frame(width: 20.4, height: 10.2)
+    private var litSegments: Int {
+        max(1, min(5, Int(ceil(level * 5))))
+    }
 
-            Capsule()
-                .fill(color.opacity(0.75))
-                .frame(width: 1.6, height: 4.2)
+    /// 参考图的 5 格电池：圆角外壳 + 5 条竖条，按电量点亮，不再画描边和小凸点。
+    private var batteryIcon: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 2.8, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.16), Color.white.opacity(0.08)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            HStack(spacing: 1.2) {
+                ForEach(0..<5, id: \.self) { index in
+                    if index < litSegments {
+                        RoundedRectangle(cornerRadius: 0.65, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [color.opacity(0.98), color],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .frame(width: 2.1, height: 5.8)
+                    } else {
+                        RoundedRectangle(cornerRadius: 0.65, style: .continuous)
+                            .fill(Color.white.opacity(0.16))
+                            .frame(width: 2.1, height: 5.8)
+                    }
+                }
+            }
         }
+        .frame(width: 20.4, height: 10.2)
         .shadow(color: color.opacity(0.22), radius: 2.4)
     }
 
