@@ -72,17 +72,23 @@ struct ChargingEarsView: View {
         HStack(spacing: 1.2) {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 2.8, style: .continuous)
-                    .fill(Color.white.opacity(0.13))
-                RoundedRectangle(cornerRadius: 2.2, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [color.opacity(0.82), color],
+                            colors: [color.opacity(0.55), color.opacity(0.30)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
-                    .frame(width: max(2.2, 18 * level), height: 7.4)
-                    .padding(.leading, 1.2)
+                RoundedRectangle(cornerRadius: 2.2, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [color.opacity(0.86), color],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: max(2.2, 19.2 * level), height: 9)
+                    .padding(.leading, 0.6)
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 6.8, weight: .black))
                     .foregroundStyle(.white.opacity(0.96))

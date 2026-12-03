@@ -701,3 +701,8 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - `ChargingViews.swift` 的 `batteryIcon` 从 SF Symbol `battery.*percent` 叠闪电改为自绘无描边实心电池：20.4×10.2pt 深色电池仓（white 13%）、彩色渐变电量条、1.6×4.2pt 凸点、6.8pt 白色闪电；去掉 symbol 描边，整体比原 25pt SF Symbol 小一圈。
 - 验证：/tmp/battery_small49.png（49% 收起态），/tmp/battery_zoom.png 特写确认无描边。
 - 版本 0.5.53 / build 68；只做本地 commit/tag，不 push GitHub 或市场。
+## 0.5.54 左耳电池底色填充（2026-12-03 下午）
+- 用户 m23625：彩色电量条要塞满底色，留白少一点。
+- `ChargingViews.swift` 的电池仓底色从白色 13% 改为电量色渐变（顶部 55% / 底部 30%），电量条高度从 7.4 提到 9、宽度从 18 提到 19.2、左内边距从 1.2 收到 0.6；空余部分也是同色系，不再露出灰黑底。
+- 验证：/tmp/battery_full49_zoom.png（加强底色前）、/tmp/battery_tint49_zoom.png（最终 49% 特写）。
+- 版本 0.5.54 / build 69；只做本地 commit/tag，不 push GitHub 或市场。
