@@ -45,7 +45,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 设置页一行里用的短名，避免六个按钮把 440pt 的岛撑开。
+    /// 设置页里用的短名，避免按钮把 440pt 的岛撑开。
     var shortTitle: String {
         switch self {
         case .media: return "媒体"
@@ -70,38 +70,65 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
     }
 }
 
-/// 导航栏顺序、显隐与开机自启。设置键始终排在最后，最多 5 个（含设置）。
+/// 导航按钮的左右两组，对应岛顶部导航条的两只耳朵。
+enum IslandNavGroup: String {
+    case left
+    case right
+}
+
+/// 导航栏顺序、左右分组、显隐与开机自启。
+/// 设置键始终排在最右；左组最多 3 个，右组最多 1 个功能键，两组互不搬动对方的内容。
 @MainActor
 final class NavigationSettings: ObservableObject {
     static let shared = NavigationSettings()
     static let maxItems = 5
+    static let leftCapacity = 3
+    static let rightCapacity = 1
 
-    @Published private(set) var items: [IslandNavItem]
+    @Published private(set) var leftFeatures: [IslandNavItem]
+    @Published private(set) var rightFeatures: [IslandNavItem]
     @Published private(set) var launchAtLogin: Bool
     @Published private(set) var errorMessage: String?
 
-    private let storageKey = "island.navigation.items"
+    private let legacyKey = "island.navigation.items"
+    private let leftKey = "island.navigation.left"
+    private let rightKey = "island.navigation.right"
 
     private init() {
-        let saved = (UserDefaults.standard.array(forKey: storageKey) as? [String]) ?? []
-        var loaded = saved.compactMap(IslandNavItem.init(rawValue:))
-        loaded.removeAll { $0 == .settings }
-        loaded = Array(loaded.prefix(Self.maxItems - 1))
-        if loaded.isEmpty {
-            loaded = [.media, .calendar, .weather, .tasks]
+        let defaults = UserDefaults.standard
+        var left: [IslandNavItem]
+        var right: [IslandNavItem]
+        if let savedLeft = defaults.array(forKey: leftKey) as? [String],
+           let savedRight = defaults.array(forKey: rightKey) as? [String] {
+            left = Self.sanitize(savedLeft, capacity: Self.leftCapacity)
+            right = Self.sanitize(savedRight, capacity: Self.rightCapacity)
+        } else {
+            // 兼容 0.5.50 的单行存储：前 3 个进左耳，其余进右耳。
+            let saved = (defaults.array(forKey: legacyKey) as? [String]) ?? []
+            let loaded = saved.compactMap(IslandNavItem.init(rawValue:))
+                .filter { $0 != .settings }
+            let unique = Self.unique(loaded)
+            left = Array(unique.prefix(Self.leftCapacity))
+            right = Array(unique.dropFirst(Self.leftCapacity).prefix(Self.rightCapacity))
         }
-        items = loaded + [.settings]
+        // 两组都丢失时回到默认值，避免导航条只剩设置键。
+        if left.isEmpty && right.isEmpty {
+            left = [.media, .calendar, .weather]
+            right = [.tasks]
+        }
+        leftFeatures = left
+        rightFeatures = right
         launchAtLogin = SMAppService.mainApp.status == .enabled
         errorMessage = nil
     }
 
-    var leftItems: [IslandNavItem] {
-        Array(items.filter { !$0.isSettings }.prefix(3))
+    /// 供导航条和设置页统一读取的扁平顺序。
+    var items: [IslandNavItem] {
+        leftFeatures + rightFeatures + [.settings]
     }
 
-    var rightItems: [IslandNavItem] {
-        Array(items.filter { !$0.isSettings }.dropFirst(3)) + [.settings]
-    }
+    var leftItems: [IslandNavItem] { leftFeatures }
+    var rightItems: [IslandNavItem] { rightFeatures + [.settings] }
 
     var availableItems: [IslandNavItem] {
         IslandNavItem.allCases.filter { $0 != .settings && !items.contains($0) }
@@ -109,76 +136,116 @@ final class NavigationSettings: ObservableObject {
 
     var canAdd: Bool { items.count < Self.maxItems }
 
+    func features(in group: IslandNavGroup) -> [IslandNavItem] {
+        group == .left ? leftFeatures : rightFeatures
+    }
+
+    func group(of item: IslandNavItem) -> IslandNavGroup? {
+        if leftFeatures.contains(item) { return .left }
+        if rightFeatures.contains(item) { return .right }
+        return nil
+    }
+
     func add(_ item: IslandNavItem) {
         guard item != .settings, !items.contains(item), canAdd else { return }
-        items.insert(item, at: max(0, items.count - 1))
+        if leftFeatures.count < Self.leftCapacity {
+            leftFeatures.append(item)
+        } else if rightFeatures.count < Self.rightCapacity {
+            rightFeatures.append(item)
+        } else {
+            return
+        }
         persist()
+    }
+
+    /// 拖到某一组的空白位置：只在目标组有空位时加入，不搬动另一组。
+    func add(_ item: IslandNavItem, to group: IslandNavGroup) {
+        guard item != .settings, !items.contains(item) else { return }
+        if self.group(of: item) != nil { return }
+        if features(in: group).count < capacity(of: group) {
+            if group == .left {
+                leftFeatures.append(item)
+            } else {
+                rightFeatures.append(item)
+            }
+            persist()
+        }
     }
 
     func remove(_ item: IslandNavItem) {
         guard item != .settings else { return }
-        items.removeAll { $0 == item }
+        leftFeatures.removeAll { $0 == item }
+        rightFeatures.removeAll { $0 == item }
         persist()
     }
 
     func moveUp(_ item: IslandNavItem) {
-        guard item != .settings,
-              let index = items.firstIndex(of: item),
-              index > 0 else { return }
-        items.swapAt(index, index - 1)
-        persist()
+        guard let group = group(of: item) else { return }
+        var list = features(in: group)
+        guard let index = list.firstIndex(of: item), index > 0 else { return }
+        list.swapAt(index, index - 1)
+        apply(list, in: group)
     }
 
     func moveDown(_ item: IslandNavItem) {
-        guard item != .settings,
-              let index = items.firstIndex(of: item),
-              index < items.count - 2 else { return }
-        items.swapAt(index, index + 1)
-        persist()
+        guard let group = group(of: item) else { return }
+        var list = features(in: group)
+        guard let index = list.firstIndex(of: item), index < list.count - 1 else { return }
+        list.swapAt(index, index + 1)
+        apply(list, in: group)
     }
 
-    /// 设置页的一行拖拽：
-    /// - 已选拖到已选：调整顺序；
-    /// - 未选拖到已选：插入；导航栏已满时直接替换目标；
-    /// - 已选拖到未选：从导航栏移除。
+    /// 设置页拖拽：
+    /// - 同组内拖动：只重排这一组；
+    /// - 未选按钮拖到已选按钮上：组已满就原位替换，组没满就插到目标位置；
+    /// - 已选按钮拖到未选按钮上：从导航栏移除；
+    /// - 跨左右组拖动：不处理，保证两组互不影响。
     func drop(_ dragged: IslandNavItem, onto target: IslandNavItem) {
         guard dragged != .settings, target != .settings else { return }
 
-        var features = items.filter { !$0.isSettings }
-        let wasSelected = features.contains(dragged)
-
-        guard let targetIndex = features.firstIndex(of: target) else {
-            // 落在未选按钮上：把已选按钮拖出去，等于移除。
-            if wasSelected {
-                features.removeAll { $0 == dragged }
-                apply(features)
+        if !items.contains(target) {
+            if group(of: dragged) != nil {
+                remove(dragged)
             }
             return
         }
 
-        if wasSelected {
-            guard let from = features.firstIndex(of: dragged) else { return }
-            features.remove(at: from)
-            var insert = targetIndex
-            if from < targetIndex { insert -= 1 }
-            insert = min(max(0, insert), features.count)
-            features.insert(dragged, at: insert)
-        } else if features.count >= Self.maxItems - 1 {
-            // 已经 5 个（4 个功能 + 设置），用新按钮顶掉落点那一个。
-            features[targetIndex] = dragged
-        } else {
-            features.insert(dragged, at: min(targetIndex, features.count))
+        guard let targetGroup = group(of: target) else { return }
+
+        if let sourceGroup = group(of: dragged) {
+            guard sourceGroup == targetGroup else { return }
+            var list = features(in: sourceGroup)
+            guard let from = list.firstIndex(of: dragged),
+                  let targetIndex = list.firstIndex(of: target) else { return }
+            list.remove(at: from)
+            let insert = from < targetIndex ? targetIndex - 1 : targetIndex
+            list.insert(dragged, at: min(max(0, insert), list.count))
+            apply(list, in: sourceGroup)
+            return
         }
 
-        apply(features)
+        // 未装载按钮：落点所在组已满就替换落点，否则插进去。
+        var list = features(in: targetGroup)
+        guard let targetIndex = list.firstIndex(of: target) else { return }
+        if list.count >= capacity(of: targetGroup) {
+            list[targetIndex] = dragged
+        } else {
+            list.insert(dragged, at: min(targetIndex, list.count))
+        }
+        apply(list, in: targetGroup)
     }
 
-    private func apply(_ features: [IslandNavItem]) {
-        var unique: [IslandNavItem] = []
-        for item in features where item != .settings && !unique.contains(item) {
-            unique.append(item)
+    private func capacity(of group: IslandNavGroup) -> Int {
+        group == .left ? Self.leftCapacity : Self.rightCapacity
+    }
+
+    private func apply(_ list: [IslandNavItem], in group: IslandNavGroup) {
+        let clean = Self.unique(list).filter { $0 != .settings }
+        if group == .left {
+            leftFeatures = Array(clean.prefix(Self.leftCapacity))
+        } else {
+            rightFeatures = Array(clean.prefix(Self.rightCapacity))
         }
-        items = Array(unique.prefix(Self.maxItems - 1)) + [.settings]
         persist()
     }
 
@@ -198,7 +265,25 @@ final class NavigationSettings: ObservableObject {
     }
 
     private func persist() {
-        let raw = items.filter { !$0.isSettings }.map(\.rawValue)
-        UserDefaults.standard.set(raw, forKey: storageKey)
+        let defaults = UserDefaults.standard
+        let left = leftFeatures.map(\.rawValue)
+        let right = rightFeatures.map(\.rawValue)
+        defaults.set(left, forKey: leftKey)
+        defaults.set(right, forKey: rightKey)
+        // 继续写一份旧的扁平键，降级到 0.5.50 时不至于丢掉全部自定义。
+        defaults.set(left + right, forKey: legacyKey)
+    }
+
+    private static func sanitize(_ raw: [String], capacity: Int) -> [IslandNavItem] {
+        let loaded = raw.compactMap(IslandNavItem.init(rawValue:)).filter { $0 != .settings }
+        return Array(unique(loaded).prefix(capacity))
+    }
+
+    private static func unique(_ list: [IslandNavItem]) -> [IslandNavItem] {
+        var result: [IslandNavItem] = []
+        for item in list where item != .settings && !result.contains(item) {
+            result.append(item)
+        }
+        return result
     }
 }

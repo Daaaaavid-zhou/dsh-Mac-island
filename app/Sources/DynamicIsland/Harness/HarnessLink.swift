@@ -41,12 +41,11 @@ enum HarnessLink {
     /// ChatGPT 桌面端没有按线程跳转的深链，聚焦到应用即可。
     static func focusChatGPT() {
         let id = "com.openai.codex"
-        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
-            app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
-            return
-        }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        // 和播放源一样，走 openApplication 才能真正把已开着的 ChatGPT 顶到前台。
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
     }
 
     /// 聚焦 DSH，并尽量切到 title 对应的会话。

@@ -11,15 +11,15 @@ final class AIBoardState: ObservableObject {
     /// 按 AI 软件分别收起会话。
     @Published var collapsedSources: Set<String> = []
 
-    func isCollapsed(_ source: HarnessTaskSource) -> Bool {
-        collapsedSources.contains(source.boardKey)
+    func isCollapsed(_ id: String) -> Bool {
+        collapsedSources.contains(id)
     }
 
-    func toggle(_ source: HarnessTaskSource) {
-        if collapsedSources.contains(source.boardKey) {
-            collapsedSources.remove(source.boardKey)
+    func toggle(_ id: String) {
+        if collapsedSources.contains(id) {
+            collapsedSources.remove(id)
         } else {
-            collapsedSources.insert(source.boardKey)
+            collapsedSources.insert(id)
         }
     }
 }
@@ -38,35 +38,119 @@ private extension HarnessTaskSource {
         case .chatgpt: return "ChatGPT"
         }
     }
+}
 
-    var appIcon: String {
-        switch self {
-        case .dsh: return "chart.bar.xaxis"
-        case .chatgpt: return "bubble.left.and.bubble.right.fill"
-        }
+/// 面板里的一个 AI 软件。任务源之外的客户端只显示入口和「暂无会话」。
+struct AIBoardApp: Identifiable {
+    let id: String
+    let name: String
+    let icon: String
+    let bundleID: String?
+    let url: URL?
+    let source: HarnessTaskSource?
+}
+
+/// 按本机实际安装情况发现 AI 客户端：内置 DSH / ChatGPT，再扫 /Applications 里的常见 AI 软件。
+enum AIAppCatalog {
+    private struct Known {
+        let name: String
+        let bundleID: String
+        let icon: String
+        let source: HarnessTaskSource?
+        let keywords: [String]
     }
 
-    /// 只给真正有会话的软件留位置；没装或没会话的 AI 不进面板。
-    var isInstalled: Bool {
-        switch self {
-        case .dsh:
-            return FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.dsh")
-        case .chatgpt:
-            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex") != nil
+    private static let known: [Known] = [
+        Known(name: "DeepSeek Harness", bundleID: "com.deepseek.dsh", icon: "chart.bar.xaxis",
+              source: .dsh, keywords: ["deepseek harness"]),
+        Known(name: "ChatGPT", bundleID: "com.openai.codex", icon: "bubble.left.and.bubble.right.fill",
+              source: .chatgpt, keywords: ["chatgpt"]),
+        Known(name: "Claude", bundleID: "com.anthropic.claudefordesktop", icon: "sparkles",
+              source: nil, keywords: ["claude"]),
+        Known(name: "Perplexity", bundleID: "ai.perplexity.perplexity", icon: "magnifyingglass",
+              source: nil, keywords: ["perplexity"]),
+        Known(name: "Gemini", bundleID: "com.google.gemini", icon: "diamond.fill",
+              source: nil, keywords: ["gemini"]),
+        Known(name: "Copilot", bundleID: "com.microsoft.copilot", icon: "paperplane.fill",
+              source: nil, keywords: ["copilot"]),
+        Known(name: "Cursor", bundleID: "com.todesktop.230313mzl4w4u92", icon: "cursorarrow.rays",
+              source: nil, keywords: ["cursor"])
+    ]
+
+    static func installed() -> [AIBoardApp] {
+        var result: [AIBoardApp] = []
+        var seenNames = Set<String>()
+        var seenBundles = Set<String>()
+
+        // DSH 不一定在 /Applications，但只要有 ~/.dsh 就说明这台机器在用。
+        if FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.dsh") {
+            result.append(AIBoardApp(
+                id: "dsh",
+                name: "DeepSeek Harness",
+                icon: "chart.bar.xaxis",
+                bundleID: "com.deepseek.dsh",
+                url: NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.deepseek.dsh"),
+                source: .dsh
+            ))
+            seenNames.insert("deepseek harness")
+            seenBundles.insert("com.deepseek.dsh")
         }
+
+        for item in known {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: item.bundleID) else { continue }
+            if seenBundles.contains(item.bundleID) { continue }
+            result.append(AIBoardApp(
+                id: item.bundleID,
+                name: item.name,
+                icon: item.icon,
+                bundleID: item.bundleID,
+                url: url,
+                source: item.source
+            ))
+            seenBundles.insert(item.bundleID)
+            seenNames.insert(item.name.lowercased())
+        }
+
+        // 已知 bundle id 之外的客户端：扫 /Applications，只收名字里明确带 AI 品牌的应用。
+        let keywords = ["chatgpt", "claude", "perplexity", "gemini", "copilot", "cursor", "deepseek"]
+        let applications = (try? FileManager.default.contentsOfDirectory(atPath: "/Applications")) ?? []
+        for file in applications where file.hasSuffix(".app") {
+            let name = String(file.dropLast(4))
+            let lower = name.lowercased()
+            guard keywords.contains(where: { lower.contains($0) }) else { continue }
+            guard !seenNames.contains(lower) else { continue }
+            let url = URL(fileURLWithPath: "/Applications/" + file)
+            let bundleID = Bundle(url: url)?.bundleIdentifier
+            if let bundleID, seenBundles.contains(bundleID) { continue }
+            let icon: String
+            if lower.contains("chatgpt") { icon = "bubble.left.and.bubble.right.fill" }
+            else if lower.contains("claude") { icon = "sparkles" }
+            else if lower.contains("perplexity") || lower.contains("gemini") { icon = "magnifyingglass" }
+            else if lower.contains("cursor") { icon = "cursorarrow.rays" }
+            else { icon = "sparkles" }
+            result.append(AIBoardApp(
+                id: bundleID ?? name,
+                name: name,
+                icon: icon,
+                bundleID: bundleID,
+                url: url,
+                source: nil
+            ))
+            seenNames.insert(lower)
+            if let bundleID { seenBundles.insert(bundleID) }
+        }
+
+        return result
     }
 }
 
-/// AI 任务面板：按软件分组，组名右侧可收起，列表可上下滚动查看其他 AI。
+/// AI 任务面板：按实际安装的软件分组，组名右侧可收起，列表可上下滚动。
 struct TaskBoardView: View {
     @ObservedObject var harness: HarnessService = HarnessService.shared
     @ObservedObject var board: AIBoardState = AIBoardState.shared
 
-    /// 只显示本机存在、且当前有会话的 AI 软件；空分组直接不出现。
-    private var sources: [HarnessTaskSource] {
-        [.dsh, .chatgpt].filter { source in
-            source.isInstalled && harness.tasks.contains { $0.source == source }
-        }
+    private var apps: [AIBoardApp] {
+        AIAppCatalog.installed()
     }
 
     private var runningCount: Int {
@@ -82,15 +166,8 @@ struct TaskBoardView: View {
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 9) {
-                        if sources.isEmpty {
-                            Text("暂无 AI 会话")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.white.opacity(0.25))
-                                .padding(.top, 4)
-                        } else {
-                            ForEach(sources, id: \.boardKey) { source in
-                                appGroup(source)
-                            }
+                        ForEach(apps) { app in
+                            appGroup(app)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -102,15 +179,10 @@ struct TaskBoardView: View {
         .onAppear { HarnessService.shared.refresh() }
     }
 
+    /// 第一行只留运行数和收起箭头，不再写「AI 任务」，也不带 sparkles。
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.white.opacity(0.55))
-            Text("AI 任务")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
-            Spacer(minLength: 6)
+            Spacer(minLength: 0)
             Text(runningCount > 0 ? "\(runningCount) 个运行中" : "空闲")
                 .font(.system(size: 9.5))
                 .foregroundStyle(.white.opacity(0.32))
@@ -166,7 +238,6 @@ struct TaskBoardView: View {
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.3))
             }
-
         }
         .padding(.top, 1)
         .contentShape(Rectangle())
@@ -183,29 +254,42 @@ struct TaskBoardView: View {
         )
     }
 
-    /// 正在跑的会话都要显示；空闲会话只保留最近两条，避免把整个历史列表塞进来。
-    private func visibleTasks(for source: HarnessTaskSource) -> [HarnessTask] {
+    /// 正在跑的会话都要显示；空闲会话只保留最近两条。
+    private func visibleTasks(for source: HarnessTaskSource?) -> [HarnessTask] {
+        guard let source else { return [] }
         let all = harness.tasks.filter { $0.source == source }
         let running = all.filter { $0.running }
-        let idle = all.filter { !$0.running }.prefix(2)
+        let idle = all.filter { !$0.running }.prefix(1)
         return running + idle
     }
 
-    private func appGroup(_ source: HarnessTaskSource) -> some View {
-        let tasks = visibleTasks(for: source)
-        let collapsed = board.isCollapsed(source)
+    private func appGroup(_ app: AIBoardApp) -> some View {
+        let tasks = visibleTasks(for: app.source)
+        let collapsed = board.isCollapsed(app.id)
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                Image(systemName: source.appIcon)
-                    .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
-                Text(source.appName)
-                    .font(.system(size: 10.5, weight: .semibold))
+                // 只有软件名/图标这一小块跳转；整行其余区域是展开/收起。
+                Button {
+                    open(app)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: app.icon)
+                            .font(.system(size: 9.5, weight: .medium))
+                        Text(app.name)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
                     .foregroundStyle(.white.opacity(0.7))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("打开 \(app.name)")
+
                 Spacer(minLength: 6)
+
                 Button {
                     withAnimation(.easeInOut(duration: 0.16)) {
-                        board.toggle(source)
+                        board.toggle(app.id)
                     }
                 } label: {
                     Image(systemName: collapsed ? "chevron.right" : "chevron.down")
@@ -215,13 +299,47 @@ struct TaskBoardView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(collapsed ? "展开\(source.appName)会话" : "收起\(source.appName)会话")
+                .help(collapsed ? "展开\(app.name)会话" : "收起\(app.name)会话")
             }
+            .padding(.vertical, 1)
+            .contentShape(Rectangle())
+            .background(
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            board.toggle(app.id)
+                        }
+                    }
+            )
 
             if !collapsed {
-                ForEach(tasks) { task in
-                    row(task)
+                if tasks.isEmpty {
+                    Text("暂无会话")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.white.opacity(0.22))
+                        .padding(.leading, 16)
+                } else {
+                    ForEach(tasks) { task in
+                        row(task)
+                    }
                 }
+            }
+        }
+    }
+
+    private func open(_ app: AIBoardApp) {
+        switch app.source {
+        case .dsh:
+            HarnessLink.focus()
+        case .chatgpt:
+            HarnessLink.focusChatGPT()
+        case nil:
+            if let url = app.url {
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            } else if let bundleID = app.bundleID,
+                      let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
             }
         }
     }

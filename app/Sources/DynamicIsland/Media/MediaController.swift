@@ -52,6 +52,7 @@ final class MediaController: ObservableObject {
     /// 顺序也是播放源列表里「已经打开的播放器」的展示顺序，B站排在最前。
     private static let mediaPlayerOrder: [String] = [
         "com.bilibili.bilibiliPC",
+        "com.netease.163music",
         "com.apple.Music",
         "com.spotify.client",
         "com.apple.QuickTimePlayerX",
@@ -568,6 +569,15 @@ final class MediaController: ObservableObject {
                 isCurrent: currentSourceID == "netease"
             ))
         }
+        // 网易云开着但暂停 / 还没选歌时也要出现在播放源里，点一下就能把它带到前台。
+        if isRunningMediaPlayer("netease"), seen.insert("netease").inserted {
+            list.append(PlaybackSource(
+                id: "netease",
+                name: "网易云音乐",
+                icon: AudioActivity.shared.icon(forBundleID: "com.netease.163music"),
+                isCurrent: currentSourceID == "netease"
+            ))
+        }
         if let activity = latestActivity {
             let id = AudioActivity.normalizedBundleID(activity.bundleID)
             if seen.insert(id).inserted {
@@ -606,8 +616,7 @@ final class MediaController: ObservableObject {
                 isCurrent: current == id
             ))
         }
-        let capped = Array(list.prefix(4))
-        if sources != capped { sources = capped }
+        if sources != list { sources = list }
     }
 
     /// 点播放源图标只切显示，不替用户按播放 / 暂停：
@@ -623,14 +632,17 @@ final class MediaController: ObservableObject {
     /// 播放源列表的点击语义是「打开这个软件」，不只是切显示。
     private func activateSourceApp(_ id: String) {
         let bundleID = id == "netease" ? NeteaseBridge.bundleID : id
-        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
-            app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+        // 已经开着的应用用 openApplication 再激活一次最稳；直接 activate 在
+        // 非激活面板里发出的点击有时会被系统忽略。
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
             return
         }
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
+            app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+        }
     }
 
     /// 外部来源：有窗口标题就显示标题（视频名 / 网页标题），否则退回应用名。

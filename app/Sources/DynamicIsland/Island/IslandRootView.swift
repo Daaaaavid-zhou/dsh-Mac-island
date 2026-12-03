@@ -5,6 +5,7 @@ struct IslandRootView: View {
     @ObservedObject var lyrics: LyricsEngine
     @ObservedObject var model: IslandViewModel
     @ObservedObject var harness: HarnessService
+    @ObservedObject private var power: PowerService = PowerService.shared
     /// 导航里点隔空投送时执行（由窗口控制器接管，避免视图里塞 AppKit 逻辑）。
     var onAirdrop: () -> Void = {}
     /// 导航里点设置时执行。
@@ -69,7 +70,8 @@ struct IslandRootView: View {
                 }
 
                 // 封面与音波只画一次：展开时在左列，收起时滑到刘海两侧的耳朵里。
-                if media.nowPlaying.hasTrack {
+                // 接入电源时让位给电池耳朵/充电面板，拔掉后自动恢复。
+                if media.nowPlaying.hasTrack && !power.isPluggedIn {
                     IslandHeroView(
                         track: media.nowPlaying,
                         accent: media.accent,
@@ -85,6 +87,16 @@ struct IslandRootView: View {
                     .transition(.opacity)
                     .animation(.easeOut(duration: 0.18), value: model.section)
                     .animation(.easeOut(duration: 0.2), value: media.nowPlaying.hasTrack)
+                }
+
+                if !model.expanded && power.isPluggedIn {
+                    ChargingEarsView(
+                        topInset: model.topInset,
+                        notchWidth: model.notchWidth,
+                        hostWidth: geo.size.width
+                    )
+                    .transition(.opacity)
+                    .zIndex(4)
                 }
 
                 if let task = collapsedTask {
@@ -140,6 +152,7 @@ struct IslandRootView: View {
         .animation(.easeOut(duration: 0.2), value: model.taskActive)
         .animation(.easeOut(duration: 0.2), value: model.taskExtraCount)
         .animation(.easeInOut(duration: 0.24), value: model.displayedTask?.id)
+        .animation(.easeOut(duration: 0.24), value: power.isPluggedIn)
         .contextMenu {
             Button("退出灵动岛") { NSApp.terminate(nil) }
         }

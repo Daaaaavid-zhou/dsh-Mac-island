@@ -7,6 +7,7 @@ struct ExpandedIslandView: View {
     @ObservedObject var lyrics: LyricsEngine
     @ObservedObject var netease: NeteaseBridge = NeteaseBridge.shared
     @ObservedObject var model: IslandViewModel
+    @ObservedObject private var power: PowerService = PowerService.shared
     /// 展开态顶部为刘海预留的空白（pt）。
     var topInset: CGFloat = 0
     /// 点导航里的隔空投送图标时触发。
@@ -51,6 +52,8 @@ struct ExpandedIslandView: View {
                             MonthCalendarView()
                         } else if model.section == .weather {
                             WeatherPanelView()
+                        } else if model.section == .media && power.isPluggedIn {
+                            ChargingPanelView()
                         } else if track.hasTrack {
                             mediaColumn
                         } else {
@@ -83,6 +86,7 @@ struct ExpandedIslandView: View {
 
     /// 左列内容身份：换音源（网易云 ↔ 外部应用）或从空到有歌时整块淡入淡出，不硬切。
     private var mediaIdentity: String {
+        if model.section == .media && power.isPluggedIn { return "charging" }
         if track.isExternal { return "external:" + track.appName }
         return track.hasTrack ? "track" : "empty"
     }
@@ -179,11 +183,15 @@ struct ExpandedIslandView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.28))
             } else {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(Array(media.sources.prefix(3))) { source in
-                        sourceRow(source)
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(media.sources) { source in
+                            sourceRow(source)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .frame(maxHeight: .infinity)
             }
             Spacer(minLength: 0)
         }

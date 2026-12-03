@@ -52,8 +52,10 @@ struct AgendaView: View {
                 if calendar.draftTimeField == nil {
                     existingItems
                 }
-            } else if !calendar.authorized {
-                Text(calendar.status == .notDetermined ? "授权后这里会列出今天的会议与提醒" : "在系统设置的隐私与安全性里允许日历访问")
+            } else if !calendar.authorized && !calendar.remindersAuthorized {
+                Text(calendar.status == .notDetermined || calendar.reminderStatus == .notDetermined
+                     ? "授权后这里会列出今天的会议与提醒"
+                     : "在系统设置的隐私与安全性里允许日历和提醒访问")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.white.opacity(0.30))
                     .fixedSize(horizontal: false, vertical: true)
@@ -80,14 +82,26 @@ struct AgendaView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
+    private func timeLabel(for item: AgendaItem) -> String {
+        if item.kind == .reminder && !item.hasTime { return "" }
+        return item.allDay ? "全天" : Self.clock.string(from: item.start)
+    }
+
     private var existingItems: some View {
+        ScrollView(.vertical, showsIndicators: false) {
         VStack(alignment: .leading, spacing: 7) {
             ForEach(calendar.items) { item in
                 HStack(alignment: .center, spacing: 6) {
-                    Text(item.allDay ? "全天" : Self.clock.string(from: item.start))
+                    Text(timeLabel(for: item))
                         .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.35))
                         .frame(width: 32, alignment: .leading)
+
+                    if item.kind == .reminder {
+                        Image(systemName: "bell.fill")
+                            .font(.system(size: 7.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.28))
+                    }
 
                     Text(item.title)
                         .font(.system(size: 11.5))
@@ -108,7 +122,7 @@ struct AgendaView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.white.opacity(0.48))
-                        .help("删除日程")
+                        .help(item.kind == .reminder ? "删除提醒（同步到提醒事项）" : "删除日程")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -119,6 +133,8 @@ struct AgendaView: View {
             }
         }
         .padding(.top, calendar.isComposing ? 9 : 2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: 120, alignment: .topLeading)
     }
 
     private var composer: some View {
@@ -315,9 +331,9 @@ struct AgendaView: View {
             .buttonStyle(.plain)
             .foregroundStyle(.white.opacity(0.42))
             .help("新建日程")
-            if !calendar.authorized {
-                Button(calendar.status == .notDetermined ? "允许访问" : "去设置") {
-                    if calendar.status == .notDetermined { calendar.request() } else { calendar.openSettings() }
+            if !calendar.authorized || !calendar.remindersAuthorized {
+                Button(calendar.status == .notDetermined || calendar.reminderStatus == .notDetermined ? "允许访问" : "去设置") {
+                    if calendar.status == .notDetermined || calendar.reminderStatus == .notDetermined { calendar.request() } else { calendar.openSettings() }
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 9.5, weight: .semibold))

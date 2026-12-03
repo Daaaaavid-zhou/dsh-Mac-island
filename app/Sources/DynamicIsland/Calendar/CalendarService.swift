@@ -1,12 +1,38 @@
 import AppKit
 import EventKit
 
+enum AgendaKind: Equatable {
+    case event
+    case reminder
+}
+
 struct AgendaItem: Identifiable, Equatable {
     let id: String
     let title: String
     let start: Date
     let end: Date
     let allDay: Bool
+    let kind: AgendaKind
+    /// 提醒没写具体时间时为 false，列表里只显示内容不显示时间。
+    let hasTime: Bool
+
+    init(
+        id: String,
+        title: String,
+        start: Date,
+        end: Date,
+        allDay: Bool,
+        kind: AgendaKind = .event,
+        hasTime: Bool = true
+    ) {
+        self.id = id
+        self.title = title
+        self.start = start
+        self.end = end
+        self.allDay = allDay
+        self.kind = kind
+        self.hasTime = hasTime
+    }
 }
 
 /// 读取系统日历里今天的日程。
@@ -16,6 +42,7 @@ final class CalendarService: ObservableObject {
 
     @Published private(set) var items: [AgendaItem] = []
     @Published private(set) var status: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
+    @Published private(set) var reminderStatus: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .reminder)
     /// 月历里选中的那天（零点），默认今天。
     @Published private(set) var selectedDate: Date = Calendar.current.startOfDay(for: Date())
     /// 月历当前显示的那个月（该月 1 号零点），可以翻到别的月份。
@@ -45,11 +72,18 @@ final class CalendarService: ObservableObject {
 
     private lazy var store = EKEventStore()
     private var timer: Timer?
+    private var eventItems: [AgendaItem] = []
+    private var reminderItems: [AgendaItem] = []
+    private var reminderRequest: Any?
 
     private init() {}
 
     var authorized: Bool {
         status == .fullAccess || status == .authorized
+    }
+
+    var remindersAuthorized: Bool {
+        reminderStatus == .fullAccess || reminderStatus == .authorized
     }
 
     var isToday: Bool {
@@ -107,25 +141,51 @@ final class CalendarService: ObservableObject {
 
     func start() {
         guard timer == nil else { return }
-        if status == .notDetermined { request() } else { reload() }
-        // 日程不是秒级数据，5 分钟刷一次足够
+        if status == .notDetermined || reminderStatus == .notDetermined {
+            request()
+        } else {
+            reload()
+        }
+        // 日程不是秒级数据，5 分钟刷一次足够；系统里改提醒/日程时也会立即刷新。
         let t = Timer(timeInterval: 300, repeats: true) { _ in
             MainActor.assumeIsolated { CalendarService.shared.reload() }
         }
         t.tolerance = 30
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        NotificationCenter.default.addObserver(
+            forName: .EKEventStoreChanged,
+            object: store,
+            queue: .main
+        ) { _ in
+            Task { @MainActor in CalendarService.shared.reload() }
+        }
     }
 
     func request() {
         // 后台 accessory app 需要先激活，否则系统权限弹窗可能不出现
         NSApp.activate(ignoringOtherApps: true)
-        store.requestFullAccessToEvents { [weak self] _, _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.status = EKEventStore.authorizationStatus(for: .event)
-                self.reload()
+        let group = DispatchGroup()
+        if status == .notDetermined {
+            group.enter()
+            store.requestFullAccessToEvents { [weak self] _, _ in
+                Task { @MainActor in
+                    self?.status = EKEventStore.authorizationStatus(for: .event)
+                    group.leave()
+                }
             }
+        }
+        if reminderStatus == .notDetermined {
+            group.enter()
+            store.requestFullAccessToReminders { [weak self] _, _ in
+                Task { @MainActor in
+                    self?.reminderStatus = EKEventStore.authorizationStatus(for: .reminder)
+                    group.leave()
+                }
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            Task { @MainActor in self?.reload() }
         }
     }
 
@@ -145,18 +205,27 @@ final class CalendarService: ObservableObject {
         hoveredAgendaID = nil
         agendaError = nil
         status = EKEventStore.authorizationStatus(for: .event)
-        guard authorized else {
-            if !items.isEmpty { items = [] }
-            return
+        reminderStatus = EKEventStore.authorizationStatus(for: .reminder)
+        DebugLog.line("calendar.reload eventAuth=\(status.rawValue) reminderAuth=\(reminderStatus.rawValue) selected=\(selectedDate)")
+        eventItems = loadEventItems()
+        publishAgenda()
+        reloadReminders()
+        reloadMonthAgenda()
+        if ForceAgenda.on {
+            FileHandle.standardError.write(Data("calendar items=\(items.count) events=\(eventItems.count) reminders=\(reminderItems.count) status=\(status.rawValue)/\(reminderStatus.rawValue)\n".utf8))
         }
+    }
+
+    /// 只取选中那天的日程；看今天时隐藏已经结束的会议。
+    private func loadEventItems() -> [AgendaItem] {
+        guard authorized else { return [] }
         let now = Date()
         let cal = Calendar.current
         let dayStart = selectedDate
-        guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else { return }
+        guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else { return [] }
         let predicate = store.predicateForEvents(withStart: dayStart, end: dayEnd, calendars: nil)
         let showingToday = isToday
-        let upcoming = store.events(matching: predicate)
-            // 只看今天时隐藏已经结束的会议；看别的日子时整天都列出来
+        return store.events(matching: predicate)
             .filter { !showingToday || $0.endDate > now.addingTimeInterval(-60) }
             .sorted { $0.startDate < $1.startDate }
             .prefix(5)
@@ -166,14 +235,82 @@ final class CalendarService: ObservableObject {
                     title: ($0.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                     start: $0.startDate,
                     end: $0.endDate,
-                    allDay: $0.isAllDay
+                    allDay: $0.isAllDay,
+                    kind: .event,
+                    hasTime: !$0.isAllDay
                 )
             }
             .filter { !$0.title.isEmpty }
-        items = upcoming
-        reloadMonthAgenda()
-        if ForceAgenda.on {
-            FileHandle.standardError.write(Data("calendar items=\(items.count) status=\(status.rawValue)\n".utf8))
+    }
+
+    /// 提醒是 EventKit 的另一类实体：未完成的提醒按到期日加入当天时间轴。
+    /// 有时间的提醒只在今天到点后出现；没时间的提醒只显示内容，不显示时间。
+    private func reloadReminders() {
+        guard remindersAuthorized else {
+            reminderItems = []
+            publishAgenda()
+            return
+        }
+        let day = selectedDate
+        let showingToday = isToday
+        let predicate = store.predicateForReminders(in: nil)
+        store.fetchReminders(matching: predicate) { [weak self] reminders in
+            Task { @MainActor in
+                guard let self, self.selectedDate == day else { return }
+                self.reminderItems = (reminders ?? []).compactMap {
+                    self.agendaItem(from: $0, day: day, showingToday: showingToday)
+                }
+                self.publishAgenda()
+            }
+        }
+    }
+
+    private func agendaItem(from reminder: EKReminder, day: Date, showingToday: Bool) -> AgendaItem? {
+        guard !reminder.isCompleted else { return nil }
+        let cal = Calendar.current
+        let now = Date()
+        var start = day
+        var asDateOnly = true
+
+        if let comps = reminder.dueDateComponents,
+           let year = comps.year, let month = comps.month, let dayOfMonth = comps.day,
+           let dueDay = cal.date(from: DateComponents(year: year, month: month, day: dayOfMonth)) {
+            guard cal.isDate(dueDay, inSameDayAs: day) else { return nil }
+            let hasTime = comps.hour != nil || comps.minute != nil
+            asDateOnly = !hasTime
+            if hasTime {
+                start = cal.date(bySettingHour: comps.hour ?? 0,
+                                 minute: comps.minute ?? 0,
+                                 second: comps.second ?? 0,
+                                 of: dueDay) ?? dueDay
+                // 当天到点后才显示，避免一整天把未来提醒顶在最上面。
+                if showingToday && start > now.addingTimeInterval(60) { return nil }
+            } else {
+                start = cal.startOfDay(for: dueDay)
+            }
+        } else {
+            // 完全没写日期的提醒只在今天列出来，且没有时间。
+            guard showingToday else { return nil }
+            start = day.addingTimeInterval(86_340)
+        }
+
+        let title = (reminder.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        return AgendaItem(
+            id: reminder.calendarItemIdentifier,
+            title: title,
+            start: start,
+            end: start,
+            allDay: asDateOnly,
+            kind: .reminder,
+            hasTime: !asDateOnly
+        )
+    }
+
+    private func publishAgenda() {
+        items = (eventItems + reminderItems).sorted { lhs, rhs in
+            if lhs.start == rhs.start { return lhs.kind == .event && rhs.kind == .reminder }
+            return lhs.start < rhs.start
         }
     }
 
@@ -241,23 +378,40 @@ final class CalendarService: ObservableObject {
         }
     }
 
-    /// 点行尾垃圾桶直接删掉这条日程，不再二次确认。
+    /// 点行尾垃圾桶直接删掉这条日程/提醒，不再二次确认。
     func delete(_ item: AgendaItem) {
-        guard authorized else { return }
+        guard authorized || remindersAuthorized else { return }
         hoveredAgendaID = nil
         agendaError = nil
-        guard let event = store.event(withIdentifier: item.id) else {
-            reload()
-            agendaError = "这条日程已经不存在"
-            return
-        }
-        do {
-            try store.remove(event, span: .thisEvent, commit: true)
-            DebugLog.line("calendar.delete \(item.title)")
-            reload()
-        } catch {
-            agendaError = "删除失败：\(error.localizedDescription)"
-            DebugLog.line("calendar.delete failed \(error.localizedDescription)")
+        switch item.kind {
+        case .event:
+            guard let event = store.event(withIdentifier: item.id) else {
+                reload()
+                agendaError = "这条日程已经不存在"
+                return
+            }
+            do {
+                try store.remove(event, span: .thisEvent, commit: true)
+                DebugLog.line("calendar.delete event \(item.title)")
+                reload()
+            } catch {
+                agendaError = "删除失败：\(error.localizedDescription)"
+                DebugLog.line("calendar.delete event failed \(error.localizedDescription)")
+            }
+        case .reminder:
+            guard let reminder = store.calendarItem(withIdentifier: item.id) as? EKReminder else {
+                reload()
+                agendaError = "这条提醒已经不存在"
+                return
+            }
+            do {
+                try store.remove(reminder, commit: true)
+                DebugLog.line("calendar.delete reminder \(item.title)")
+                reload()
+            } catch {
+                agendaError = "删除提醒失败：\(error.localizedDescription)"
+                DebugLog.line("calendar.delete reminder failed \(error.localizedDescription)")
+            }
         }
     }
 
