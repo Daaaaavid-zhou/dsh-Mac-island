@@ -23,7 +23,7 @@ SIGN_ID="6CB623B8AFB3DC05E43AA3AE9BA47AEC7753CEA1"
 
 signed=0
 if [ -f "$SIGN_KEYCHAIN" ] && security unlock-keychain -p "$SIGN_PASS" "$SIGN_KEYCHAIN" 2>/dev/null; then
-  if codesign --force --sign "$SIGN_ID" --timestamp=none "$APP" >/dev/null 2>&1; then
+  if codesign --force --sign "$SIGN_ID" --keychain "$SIGN_KEYCHAIN" --timestamp=none "$APP" >/dev/null 2>&1; then
     signed=1
   fi
 fi

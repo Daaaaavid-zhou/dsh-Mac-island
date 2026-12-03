@@ -45,15 +45,20 @@ mac 的灵动岛：贴在刘海上一颗常驻胶囊，左耳是圆形专辑封�
 ## 要求
 
 - macOS 14+，Apple Silicon
-- DeepSeek Harness 桌面版（插件形态要求）
+- DeepSeek Harness 桌面版：只影响插件安装方式，独立 DMG 不需要
+- 想看 AI 任务：本机装 DSH 或 ChatGPT 桌面端至少一个；其他 AI 客户端只显示入口
 - 想用完整的曲目信息与歌词：本机装网易云音乐（见下文「网易云怎么接」）；Apple Music / Spotify 也提供完整曲目、封面与控制，但歌词仍只有网易云有
-- 想显示正在播放的视频名 / 网页标题、控制哔哩哔哩桌面端，或点任务行 / 完成提示跳到 DSH 对应会话：需要「辅助功能」授权（系统设置 → 隐私与安全性 → 辅助功能，新版 macOS 叫「设备控制和数据访问」）。第一次播放外部媒体或第一次跳会话时会提示一次；不给也能用，只是标题退回应用名、B站 只能显示不能控制、跳会话只聚焦 DSH 主窗口
+- 想显示正在播放的视频名 / 网页标题、控制哔哩哔哩桌面端，或点任务行 / 完成提示跳到 DSH 对应会话：需要「辅助功能」授权（系统设置 → 隐私与安全性 → 辅助功能，新版 macOS 叫「设备控制和数据访问」）。第一次播放外部媒体或第一次跳会话时会提示一次；不给也能用，只是标题退回应用名、B站只能显示不能控制、跳会话只聚焦 DSH 主窗口
 - 想看 ChatGPT 桌面端的生成状态：本机装 ChatGPT 桌面端并登录；岛读取它本地的 turn 日志，不需要额外授权，也不会上传内容
 - 用 Apple Music / Spotify 的完整曲目与控制：第一次读取时会弹「自动化」授权（系统设置 → 隐私与安全性 → 自动化），允许后不再提示；拒绝后岛仍能在应用出声时显示它，但只有应用名 / 窗口标题，不能控制
 - 天气第一次打开会弹一次「使用当前位置」的定位授权；拒绝后天气板块只显示错误提示，可以在系统设置 → 隐私与安全性 → 定位服务里重新打开
 - 想显示当天提醒：第一次读提醒会弹「访问提醒事项」，允许后岛内只读当天未完成提醒；在岛内删除会同步删系统提醒事项。不授权时只显示日程
 
 ## 安装
+
+两种方式使用同一份 SwiftUI 程序，功能相同。插件版和独立版只装一个即可，bundle id 相同。
+
+### 方式一：DeepSeek Harness 插件
 
 市场收录后一条命令装（github 源，不经过 npm）：
 
@@ -65,7 +70,13 @@ dsh plugin --profile web add github:Daaaaavid-zhou/dsh-Mac-island
 
 装好之后**完全退出 DeepSeek Harness（Cmd+Q）再打开** —— 插件会把自带的 `DynamicIsland.app` 复制到 `~/Applications` 并启动。
 
-> 首次启动 app 会被 Gatekeeper 拦下（自签名证书，没有 Apple 开发者证书）：右键 →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
+### 方式二：独立 App（DMG）
+
+从 [Releases](https://github.com/Daaaaavid-zhou/dsh-Mac-island/releases/latest) 下载 `DynamicIsland-0.5.71.dmg`，打开后把 `DynamicIsland` 拖进「应用程序」。
+
+独立版不要求安装或运行 DeepSeek Harness。AI 任务面板保留：DSH 任务读本机 `~/.dsh` 会话缓存，装了 DSH 就能看到；ChatGPT 任务读本地 Codex 日志；其他已安装的 AI 客户端在面板里显示入口。
+
+> 两种方式首次启动都会被 Gatekeeper 拦下（自签名证书，没有 Apple 开发者证书）：在「应用程序」里右键 App →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。之后可以正常双击启动。
 
 插件带的三条宿主路由（同源，页面可直接用）：
 
@@ -162,7 +173,9 @@ IOKit.ps ───────────────────────�
 NSSharingService(.sendViaAirDrop) ▶ 隔空投送
 ```
 
-- `vendor/DynamicIsland.app`：约 5.0 MB 的 SwiftUI 面板，用固定的自签名证书 `DynamicIsland Dev` 签名（固定身份，日历授权才不会因重新构建而失效），首次使用时复制到 `~/Applications`（固定路径，授权随路径走）。
+独立 DMG 里是同一份 `DynamicIsland.app`，不经过 `index.js`；双击启动即可。
+
+- `vendor/DynamicIsland.app`：约 4.0 MB 的 SwiftUI 面板，用固定的自签名证书 `DynamicIsland Dev` 签名（固定身份，日历授权才不会因重新构建而失效），首次使用时复制到 `~/Applications`（固定路径，授权随路径走）。
 - 启动必须走 `open`：直接 spawn 可执行文件时 TCC 会把进程算成宿主的子进程，日历授权永远拿不到、连弹窗都不出现。
 - 面板本身是一个 `NSPanel`（`nonactivatingPanel` + 高于状态栏的 window level），所以不会抢焦点、也不占 Dock 和 Cmd-Tab。
 
@@ -179,7 +192,8 @@ NSSharingService(.sendViaAirDrop) ▶ 隔空投送
 
 ```sh
 cd app
-./scripts/build-app.sh          # swift build → build/DynamicIsland.app（约 1.5 秒）
+./scripts/build-app.sh          # swift build → build/DynamicIsland.app
+./scripts/build-dmg.sh          # 发布用 DMG → build/DynamicIsland-<version>.dmg
 ```
 
 只要 Command Line Tools 就够，不需要装 Xcode；代价是项目里不能用 `@State`/`@Binding` 宏（CLT 不带 SwiftUI 宏插件），状态统一用 `ObservableObject`，动画用 `TimelineView` 驱动。

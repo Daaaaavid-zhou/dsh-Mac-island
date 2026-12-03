@@ -829,3 +829,12 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：安装 0.5.70 后设置页显示「系统上限 90%」，截图 /tmp/settings_070_crop.png。真实充电到 90 的提醒仍未实测（当前电池 90% 且系统已停止充电）。
 - 版本 0.5.70 / build 85；本地 commit/tag，不 push。
 - 演示图已用 0.5.70 重拍 14 张（新增 island-charging.png），统一桌面壁纸背景；README 增加「演示」gallery。
+
+## 0.5.71 独立 DMG 与同一份 app 交付（2026-12-03 晚）
+- 用户 m27638 / m27690 / m27692：文字排版要干净、更新包体和演示图并上线；同时提供不依赖 DSH 的安装包，独立版保留 AI 任务，DSH Market 仍能搜到。
+- 插件形态不变：index.js + cordis.patch.yml + vendor/DynamicIsland.app，Market 条目继续指向本仓库；新增 app/scripts/build-dmg.sh，把同一份 app 打成 DynamicIsland-<version>.dmg（app + /Applications 软链）。
+- build-app.sh 的 codesign 补 --keychain "$SIGN_KEYCHAIN"；固定身份 DynamicIsland Dev，避免默认钥匙串搜索不到证书。
+- 版本 0.5.71 / build 86；vendor 与 /Applications 均为同一构建，4.0 MB；DMG 1.5 MB，SHA-256 554f85368ffd2b0c7ef224fa9973d33c8086c0c9d74c7a462247e2385c74a3be。
+- 验证：codesign --verify --strict --deep 通过，DMG 挂载后 app 版本 0.5.71/86；从 DMG 直接 open 启动成功；npm pack dry-run 含 9 个文件；node --check index.js 通过；二进制无测试钩子。
+- 独立 DMG 与插件共用同一 app，AI 任务面板保留；HarnessService 读 ~/.dsh 会话缓存，ChatGPTActivity 读本地日志，不再把 DSH 当启动前提。
+- 文档：README 增加两种安装方式与 DMG 构建；market yml 改为 0.5.71；演示图沿用 0.5.70 重拍的 14 张。

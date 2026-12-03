@@ -7,7 +7,7 @@
 
 ## 做什么
 
-mac 的灵动岛：贴在刘海上的常驻胶囊，悬停展开成播放控制 + 滚动歌词面板，点日历图标左侧换成月历、右侧显示当天日程，把文件拖上去松手即系统隔空投送。插件包自带 `vendor/DynamicIsland.app`（约 1.9 MB，SwiftUI + ad-hoc 签名），首次加载时复制到 `~/Applications` 并用 LaunchServices 启动（直接 spawn 会让 TCC 把进程算成宿主子进程，日历授权永远拿不到）。
+mac 的灵动岛：贴在刘海上的常驻胶囊，悬停展开成播放控制 + 滚动歌词面板，点日历图标左侧换成月历、右侧显示当天日程，把文件拖上去松手即系统隔空投送。插件包自带 `vendor/DynamicIsland.app`（约 4.0 MB，SwiftUI，固定自签名 `DynamicIsland Dev`），首次加载时复制到 `~/Applications` 并用 LaunchServices 启动（直接 spawn 会让 TCC 把进程算成宿主子进程，日历授权永远拿不到）。另提供独立 DMG（`DynamicIsland-0.5.71.dmg`），不依赖 DeepSeek Harness 即可安装；AI 任务面板保留。
 
 ## 自检
 
@@ -21,5 +21,5 @@ mac 的灵动岛：贴在刘海上的常驻胶囊，悬停展开成播放控制 
 ## 备注
 
 - 仅支持 macOS 14+ / Apple Silicon（`os: ["darwin"]`、`cpu: ["arm64"]`）
-- 音乐与歌词依赖网易云音乐以 `--remote-debugging-port=9222` 启动；macOS 27 上 `MediaRemote` 对 ad-hoc 签名的进程返回空，所以没走系统 Now Playing
+- 音乐与歌词依赖网易云音乐以 `--remote-debugging-port=9222` 启动；macOS 27 上 `MediaRemote` 对自签名进程返回空，所以没走系统 Now Playing
 - 默认加载即启动灵动岛，`ISLAND_AUTOSTART=0` 可关闭
