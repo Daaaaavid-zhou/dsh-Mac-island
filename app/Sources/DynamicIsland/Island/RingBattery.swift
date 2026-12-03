@@ -128,10 +128,13 @@ public struct RingBattery: View {
                         style: StrokeStyle(lineWidth: stroke, lineCap: .butt))
                 .padding(inset)
 
+            // 充电时彩色进度弧从起点长到当前电量；120° 的圆头就是移动中的彩色条。
+            let sweep = sweepArcProgress
+
             // 充电光晕（静态，灵动岛里无限循环动画不可靠）
             if charging {
                 Circle()
-                    .trim(from: 0, to: drawnProgress)
+                    .trim(from: 0, to: sweep)
                     .stroke(gradient, style: cap)
                     .padding(inset)
                     .rotationEffect(.degrees(-90))
@@ -141,16 +144,10 @@ public struct RingBattery: View {
 
             // 进度环：trim 0→1 即 dasharray 全部可见，与 offset 递减等价
             Circle()
-                .trim(from: 0, to: drawnProgress)
+                .trim(from: 0, to: sweep)
                 .stroke(gradient, style: cap)
                 .padding(inset)
                 .rotationEffect(.degrees(-90))
-
-            // 充电动画：固定长度的纯白“条子”沿弧线整体滑到当前电量位置。
-            // 用 Capsule + 极坐标定位，不再用 trim 从 0 渐长，条子始终是完整的一段。
-            if charging, size.pointSize >= 52, animator.sweepProgress > 0.001 {
-                sweepBar(side: side, stroke: stroke, inset: inset)
-            }
         }
     }
 
@@ -180,24 +177,6 @@ public struct RingBattery: View {
                 .font(.system(size: side * 0.4, weight: .semibold))
                 .foregroundStyle(Color(white: 0.64))
         }
-    }
-
-    /// 固定在圆环路径上的白色条子。用极坐标算中心点，整条 Capsule 随进度平移/旋转。
-    private func sweepBar(side: CGFloat, stroke: CGFloat, inset: CGFloat) -> some View {
-        let radius = side / 2 - inset
-        let angle = Angle.degrees(animator.sweepProgress * 360 - 90)
-        let center = CGPoint(x: side / 2, y: side / 2)
-        let point = CGPoint(
-            x: center.x + radius * CGFloat(cos(angle.radians)),
-            y: center.y + radius * CGFloat(sin(angle.radians))
-        )
-        let barLength = 2 * CGFloat.pi * radius * 0.085
-        return Capsule(style: .continuous)
-            .fill(Color.white)
-            .frame(width: barLength, height: stroke * 0.60)
-            .rotationEffect(.degrees(animator.sweepProgress * 360))
-            .position(point)
-            .shadow(color: Color.white.opacity(0.65), radius: side * 0.04)
     }
 
     // MARK: 视觉
@@ -231,6 +210,15 @@ public struct RingBattery: View {
         min(animator.progress, 0.999)
     }
 
+    /// 充电时把彩色进度弧按 sweepProgress 从 0 拉到当前电量。
+    /// sweepProgress 存的是弧长比例（0...target），不是 0...1，所以这里先归一化。
+    private var sweepArcProgress: Double {
+        guard charging, size.pointSize >= 52, animator.didSweep else { return drawnProgress }
+        let target = max(drawnProgress, 0.0001)
+        let fraction = min(1, max(0, animator.sweepProgress / target))
+        return min(drawnProgress * fraction, 0.999)
+    }
+
     // MARK: 动画
 
     private func entryAnimation() async {
@@ -259,7 +247,7 @@ public struct RingBattery: View {
         }
     }
 
-    /// 充电画面出现时，让白色条子从 0 沿弧线滑到当前电量；只在大环上做。
+    /// 充电画面出现时，让彩色进度弧从起点长到当前电量；只在大环上做。
     private func beginSweep() {
         guard charging, size.pointSize >= 52, !animator.didSweep else { return }
         animator.didSweep = true

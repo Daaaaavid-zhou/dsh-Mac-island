@@ -798,3 +798,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 验证：/tmp/charge_066_big_check.png 展开 49% 环 + 灰色闪电 + 无勾 + 白色胶囊；/tmp/charge_066_notice80_settled.png 岛内「已充到 80%」；/tmp/vpn_proxy_066.png 系统代理行（当时 badge 仍 SYS，之后代码改为 PX）。真实插电未测。
 - 临时测试钩子 ISLAND_CHARGE_REMINDER_TEST、ISLAND_VPN_PROXY_TEST 已删除，发布前需 strings 确认无残留。
 - 版本 0.5.66 / build 81；本地 commit/tag，不 push。
+
+## 0.5.67 彩色进度弧从起点长到当前电量（2026-12-03 晚）
+- 用户 m26175 澄清：要动的是带颜色的底条，从起点移动到对应位置，不是 0.5.66 的白色胶囊。
+- RingBattery 删除 sweepBar 白色胶囊；充电且 expanded（pointSize >= 52）时，彩色进度弧本身按 sweepProgress 从 0 长到当前电量，圆头就是移动中的彩色条；光晕与主弧共用同一进度。
+- sweepProgress 存的是弧长比例（0...target），新增 sweepArcProgress 先归一化为 target 的比例，避免二次乘 target；非充电/紧凑环仍直接显示 drawnProgress。
+- 验证：/tmp/sweep067_contact.png 第 4–11 帧可见黄色弧从顶部一小段逐步长到 49%，全程无白色条；真实插电仍未测，当前电池供电。
+- 版本 0.5.67 / build 82；本地 commit/tag，不 push。
