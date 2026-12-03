@@ -820,3 +820,11 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - applyPriority 手动选网易云：去掉 activity == nil 条件；只要网易云有曲目且进程在，就 applyNetease，即使 B站/别的声音还在。B站暂停但音频活动滞留时点网易云也能切过去。
 - 验证：B站暂停时岛内按钮是播放三角（rate=0），修复前副标题仍是「正在播放声音」，截图 /tmp/bug_expanded.png 定位；0.5.69 构建安装后点网易云，/tmp/bili_selected_069.png 显示暂停曲目「等一朵云减速」。未做完整真实双播放器回归。
 - 版本 0.5.69 / build 84；本地 commit/tag，不 push。
+
+## 0.5.70 充电提醒直接跟随系统充电上限（2026-12-03 晚）
+- 用户 m26782：充电设置直接访问「设置」里的数据；改完告诉他重拍演示图。
+- 确认 macOS「电池」的充电上限在 com.apple.batteryui.charging.mac 域，键 com.apple.batteryui.charging.mac.prior.limit；本机当前为 90，pmset -g batt 同步显示 90% AC attached、not charging。
+- PowerService 新增 @Published systemChargeLimit 与 effectiveChargeLimit（读不到时仍按 80 兜底）；update() 每次读 CFPreferencesCopyAppValue；evaluateChargeReminder 改为使用 effectiveChargeLimit。删除旧的 island.charging.reminderLevel 读写。
+- SettingsView 删除 80/90/100/关 胶囊控件，标题行右侧改为只读「系统上限 90%」，直接显示系统值；不再在岛里维护第二套容量。
+- 验证：安装 0.5.70 后设置页显示「系统上限 90%」，截图 /tmp/settings_070_crop.png。真实充电到 90 的提醒仍未实测（当前电池 90% 且系统已停止充电）。
+- 版本 0.5.70 / build 85；本地 commit/tag，不 push。演示图需要重拍。

@@ -14,8 +14,10 @@ final class PowerService: ObservableObject {
     @Published private(set) var showsCharging = false
     /// 充到设定容量时回调（每个插电周期只触发一次）。
     var onChargeTargetReached: ((Int) -> Void)?
+    /// 系统「电池」里的充电上限；读不到时按 80% 兜底。
+    @Published private(set) var systemChargeLimit: Int?
+    var effectiveChargeLimit: Int { systemChargeLimit ?? 80 }
 
-    private static let reminderLevelKey = "island.charging.reminderLevel"
     private var lastPercentage: Int?
     private var remindedTarget: Int?
     private var timer: Timer?
@@ -49,6 +51,7 @@ final class PowerService: ObservableObject {
     }
 
     func update() {
+        systemChargeLimit = Self.readSystemChargeLimit()
         // 调试：没有插电时也能截图检查充电耳朵/环形动画。
         if let demo = ProcessInfo.processInfo.environment["ISLAND_CHARGING_DEMO"],
            let value = Int(demo) {
@@ -102,9 +105,19 @@ final class PowerService: ObservableObject {
         beginChargingMoment()
     }
 
-    /// 越过设定容量时提醒一次。即使系统在目标容量停止充电（isCharging=false）也能触发。
+    /// 读 macOS「电池」里的充电上限（例如 80 / 90 / 100）。
+    nonisolated private static func readSystemChargeLimit() -> Int? {
+        let domain = "com.apple.batteryui.charging.mac" as CFString
+        let key = "com.apple.batteryui.charging.mac.prior.limit" as CFString
+        guard let raw = CFPreferencesCopyAppValue(key, domain),
+              let number = raw as? NSNumber else { return nil }
+        let limit = number.intValue
+        return (1...100).contains(limit) ? limit : nil
+    }
+
+    /// 越过系统充电上限时提醒一次。即使系统在目标容量停止充电（isCharging=false）也能触发。
     private func evaluateChargeReminder() {
-        let target = UserDefaults.standard.object(forKey: Self.reminderLevelKey) as? Int ?? 80
+        let target = effectiveChargeLimit
         guard isPluggedIn, target > 0, target <= 100 else {
             lastPercentage = percentage
             return

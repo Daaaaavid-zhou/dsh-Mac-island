@@ -6,8 +6,8 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @ObservedObject var settings: NavigationSettings
     @ObservedObject private var drag = SettingsDragState.shared
+    @ObservedObject private var power = PowerService.shared
     @AppStorage("island.navigation.showBattery") private var showBattery = true
-    @AppStorage("island.charging.reminderLevel") private var reminderLevel = 80
 
     private var unselectedItems: [IslandNavItem] { settings.availableItems }
 
@@ -21,7 +21,7 @@ struct SettingsView: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.92))
                 Spacer(minLength: 0)
-                chargeReminderControl
+                chargeLimitStatus
             }
 
             HStack(alignment: .center, spacing: 9) {
@@ -96,50 +96,21 @@ struct SettingsView: View {
         }
     }
 
-    /// 充到设定容量时在岛上提醒；放在标题行右侧，避免增加设置页高度。
-    private var chargeReminderControl: some View {
-        HStack(spacing: 3) {
+    /// 直接显示 macOS「电池」里的充电上限；读不到时沿用 80% 兜底。
+    /// 只读，避免岛里再维护一套和系统设置不一致的容量。
+    private var chargeLimitStatus: some View {
+        HStack(spacing: 4) {
             Image(systemName: "bell")
                 .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(.white.opacity(reminderLevel > 0 ? 0.48 : 0.28))
-            Text("充到")
+                .foregroundStyle(.white.opacity(0.42))
+            Text("系统上限")
                 .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(.white.opacity(0.38))
-
-            ForEach([80, 90, 100], id: \.self) { level in
-                Button {
-                    reminderLevel = level
-                } label: {
-                    Text("\(level)%")
-                        .font(.system(size: 8.8, weight: .semibold))
-                        .foregroundStyle(.white.opacity(reminderLevel == level ? 0.94 : 0.38))
-                        .frame(width: level == 100 ? 30 : 27, height: 16)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Color.white.opacity(reminderLevel == level ? 0.13 : 0))
-                        )
-                        .contentShape(Capsule(style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .help("充到 \(level)% 时提醒")
-            }
-
-            Button {
-                reminderLevel = 0
-            } label: {
-                Text("关")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.white.opacity(reminderLevel == 0 ? 0.9 : 0.32))
-                    .frame(width: 18, height: 16)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(Color.white.opacity(reminderLevel == 0 ? 0.12 : 0))
-                    )
-                    .contentShape(Capsule(style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .help("关闭充电提醒")
+                .foregroundStyle(.white.opacity(0.36))
+            Text("\(power.effectiveChargeLimit)%")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.76))
         }
+        .help("跟随系统「电池」里的充电上限；充到上限时在岛上提醒")
         .fixedSize()
     }
 
