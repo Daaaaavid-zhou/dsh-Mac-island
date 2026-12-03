@@ -805,3 +805,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - sweepProgress 存的是弧长比例（0...target），新增 sweepArcProgress 先归一化为 target 的比例，避免二次乘 target；非充电/紧凑环仍直接显示 drawnProgress。
 - 验证：/tmp/sweep067_contact.png 第 4–11 帧可见黄色弧从顶部一小段逐步长到 49%，全程无白色条；真实插电仍未测，当前电池供电。
 - 版本 0.5.67 / build 82；本地 commit/tag，不 push。
+
+## 0.5.68 切换播放源不激活桌面应用（2026-12-03 晚）
+- 用户 m26476 要求：一个播放器在播放时，点另一个媒体源只在岛内切换显示，不做桌面应用切换；m26485 补充「点击播放才显示窗口桌面」。
+- MediaController.selectSource 删除 activateSourceApp(id) 调用和整个 activateSourceApp 方法；现在只设置 preferredID 并 recompute，不 openApplication、不 NSRunningApplication.activate。点当前源也直接返回，不再把窗口带到前台。
+- rebuildSources / applyPreferredPlaceholder 注释同步改为「只切岛内显示」，占位仍是「已切换 · 播放后显示内容」，6 秒无声自动撤掉；真正播放仍由用户在播放器里点播放。
+- 验证：grep 确认 activateSourceApp 与 activate 调用已从 selectSource 移除；构建通过。未做双播放器真实点击测试。
+- 版本 0.5.68 / build 83；本地 commit/tag，不 push。

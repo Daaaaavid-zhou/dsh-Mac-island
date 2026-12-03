@@ -518,8 +518,8 @@ final class MediaController: ObservableObject {
         nowPlaying = NowPlaying()
     }
 
-    /// 选中的外部应用此刻没有音频输出：先把它带到前台，界面上给一个「已切换」的占位，
-    /// 等它真的出声后再换成实际内容。
+    /// 选中的外部应用此刻没有音频输出：只在岛内给一个「已切换」的占位，
+    /// 不激活、不打开桌面窗口；等它真的出声后再换成实际内容。
     private func applyPreferredPlaceholder(_ bundleID: String) {
         guard let entry = AudioActivity.shared.recent.first(where: { $0.bundleID == bundleID }),
               !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else {
@@ -573,7 +573,7 @@ final class MediaController: ObservableObject {
                 isCurrent: currentSourceID == "netease"
             ))
         }
-        // 网易云开着但暂停 / 还没选歌时也要出现在播放源里，点一下就能把它带到前台。
+        // 网易云开着但暂停 / 还没选歌时也要出现在播放源里，点一下只切到岛内显示。
         if isRunningMediaPlayer("netease"), seen.insert("netease").inserted {
             list.append(PlaybackSource(
                 id: "netease",
@@ -623,30 +623,12 @@ final class MediaController: ObservableObject {
         if sources != list { sources = list }
     }
 
-    /// 点播放源图标只切显示，不替用户按播放 / 暂停：
-    /// 选到没在播放的网易云不会占岛，选到外部应用则把它带到前台并等它自己出声。
+    /// 点播放源图标只切岛内显示，不激活、也不启动桌面应用；
+    /// 用户真正在播放器里点播放时，才由系统把窗口带到桌面。
     func selectSource(_ id: String) {
-        // 点播放源图标先打开对应软件；即使它已经是当前源，也把窗口带到前台。
-        activateSourceApp(id)
         guard id != currentSourceID else { return }
         preferredID = id
         recompute()
-    }
-
-    /// 播放源列表的点击语义是「打开这个软件」，不只是切显示。
-    private func activateSourceApp(_ id: String) {
-        let bundleID = id == "netease" ? NeteaseBridge.bundleID : id
-        // 已经开着的应用用 openApplication 再激活一次最稳；直接 activate 在
-        // 非激活面板里发出的点击有时会被系统忽略。
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = true
-            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
-            return
-        }
-        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
-            app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
-        }
     }
 
     /// 外部来源：有窗口标题就显示标题（视频名 / 网页标题），否则退回应用名。
