@@ -1,6 +1,6 @@
 {
   "name": "dsh-mac-island",
-  "version": "0.5.73",
+  "version": "0.5.74",
   "description": "macOS 刘海灵动岛：网易云 / Apple Music / Spotify / 哔哩哔哩 播放控制与滚动歌词，日历 + 系统提醒、未来 5 天天气、DSH / ChatGPT 任务进度，充电环形电量与充到系统充电上限的提醒，可拖动排序的设置导航，系统 VPN / 代理状态，以及文件隔空投送。",
   "type": "module",
   "exports": {

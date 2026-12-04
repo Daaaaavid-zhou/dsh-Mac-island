@@ -6,6 +6,8 @@ struct NeteaseState: Equatable {
     var title = ""
     var artist = ""
     var elapsed: Double = 0
+    /// 网易云歌词页当前行的起始时间；没有歌词时为 -1。
+    var lyricTime: Double = -1
     var duration: Double = 0
     var playing = false
     var cover = ""
@@ -79,10 +81,10 @@ final class NeteaseBridge: ObservableObject {
     func start() {
         guard timer == nil else { return }
         appRunning = Self.isAppRunning()
-        let t = Timer(timeInterval: 1.0, repeats: true) { _ in
+        let t = Timer(timeInterval: 0.3, repeats: true) { _ in
             MainActor.assumeIsolated { NeteaseBridge.shared.tick() }
         }
-        t.tolerance = 0.15
+        t.tolerance = 0.05
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -168,6 +170,7 @@ final class NeteaseBridge: ObservableObject {
             next.artist = Self.cleanArtist(dict["artist"] as? String ?? "")
             next.playing = dict["playing"] as? Bool ?? false
             next.elapsed = dict["el"] as? Double ?? 0
+            next.lyricTime = dict["lyric"] as? Double ?? -1
             next.duration = dict["dur"] as? Double ?? 0
             next.cover = dict["cover"] as? String ?? ""
             next.mode = dict["mode"] as? String ?? ""
@@ -402,5 +405,5 @@ final class NeteaseBridge: ObservableObject {
         }.resume()
     }
 
-    private static let snapshotJS = "(()=>{const t=document.querySelector('[data-testid=tid_minibar_title]');const b=document.querySelector('[data-testid=tid_playbar_play_btn]');const s=[...document.querySelectorAll('.slider-default')].find(e=>(e.getAttribute('aria-label')||'').includes('进度'));const i=s?s.querySelector('input'):null;let ti='';if(t){const m=t.querySelector('.main-title');if(m){const d=m.querySelector('div');ti=((d?d.textContent:m.textContent)||'').split(String.fromCharCode(10)).join(' ').trim();}}const an=t?t.querySelector('.author'):null;const ar=an?((an.textContent||'').split(String.fromCharCode(10)).join(' ').trim()):'';const pl=b?!!b.querySelector('.cmd-icon-pause'):false;const pm=document.querySelector('[data-testid=tid_playmode_btn]');const ms=pm?pm.querySelector('span[aria-label]'):null;const md=ms?(ms.getAttribute('aria-label')||''):'';const v=document.querySelector('[data-testid=tid_btn_pc_minibar_vinyl] img');let cv=v?(v.getAttribute('src')||''):'';if(cv.indexOf('orpheus://cache/?')===0)cv=cv.slice(17);cv=cv.replace('http://','https://');return JSON.stringify({title:ti,artist:ar,playing:pl,el:i?parseFloat(i.value):0,dur:i?parseFloat(i.max):0,cover:cv,mode:md});})()"
+    private static let snapshotJS = "(()=>{const t=document.querySelector('[data-testid=tid_minibar_title]');const b=document.querySelector('[data-testid=tid_playbar_play_btn]');const s=[...document.querySelectorAll('.slider-default')].find(e=>(e.getAttribute('aria-label')||'').includes('进度'));const i=s?s.querySelector('input'):null;const lc=document.querySelector('li.line.current');const lt=lc?parseFloat(lc.getAttribute('data-time')||'-1'):-1;let ti='';if(t){const m=t.querySelector('.main-title');if(m){const d=m.querySelector('div');ti=((d?d.textContent:m.textContent)||'').split(String.fromCharCode(10)).join(' ').trim();}}const an=t?t.querySelector('.author'):null;const ar=an?((an.textContent||'').split(String.fromCharCode(10)).join(' ').trim()):'';const pl=b?!!b.querySelector('.cmd-icon-pause'):false;const pm=document.querySelector('[data-testid=tid_playmode_btn]');const ms=pm?pm.querySelector('span[aria-label]'):null;const md=ms?(ms.getAttribute('aria-label')||''):'';const v=document.querySelector('[data-testid=tid_btn_pc_minibar_vinyl] img');let cv=v?(v.getAttribute('src')||''):'';if(cv.indexOf('orpheus://cache/?')===0)cv=cv.slice(17);cv=cv.replace('http://','https://');return JSON.stringify({title:ti,artist:ar,playing:pl,el:i?parseFloat(i.value):0,dur:i?parseFloat(i.max):0,cover:cv,mode:md,lyric:isFinite(lt)?lt:-1});})()"
 }

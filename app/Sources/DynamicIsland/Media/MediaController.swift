@@ -22,6 +22,8 @@ final class MediaController: ObservableObject {
     private var baseStamp = Date()
     /// 网易云进度每秒才刷新一次，而且会重复；本地时钟不能被它拽回去。
     private var lastNeteaseSeekAt: Date?
+    /// 网易云歌词页上一行的起始时间，用来在换行时对齐本地时钟。
+    private var lastNeteaseLyricTime: Double = -1
     /// 网易云按钮点击可能因为 CDP 短暂断连而丢失；用这个 token 做一次延迟复核。
     private var neteaseToggleToken = 0
     /// 刚点播放时先冻结进度和歌词，等网易云进度真的前进再走。
@@ -714,6 +716,7 @@ final class MediaController: ObservableObject {
             || nowPlaying.title != state.title
             || nowPlaying.artist != state.artist
             || abs(nowPlaying.duration - state.duration) > 0.5
+        if isNewTrack { lastNeteaseLyricTime = -1 }
         // 刚点播放时先别让本地时钟起跑：等网易云进度第一次真正前进，
         // 或者等满 3.5 秒（按钮丢了会有一次补点），再按它报的位置继续。
         let wasAwaitingStart = neteaseAwaitingStart
@@ -738,6 +741,12 @@ final class MediaController: ObservableObject {
         if wasAwaitingStart, !awaitingStart {
             DebugLog.line("netease start \(state.elapsed > neteaseClickElapsed + 0.2 ? "confirmed" : "timeout") elapsed=\(String(format: "%.2f", state.elapsed))")
         }
+        // 网易云歌词页换行时带当前行的起始时间。用它把本地时钟钉到行首，
+        // 比等 0.3 秒一次的进度轮询更准，也不会让延迟逐行累积。
+        let lyricAdvanced = !isNewTrack && !awaitingStart && state.lyricTime >= 0
+            && state.lyricTime <= state.elapsed + 5
+            && abs(state.lyricTime - lastNeteaseLyricTime) > 0.01
+        lastNeteaseLyricTime = state.lyricTime
         let localElapsed = (wasUsingNetease && !awaitingStart)
             ? baseElapsed + Date().timeIntervalSince(baseStamp) * nowPlaying.rate
             : state.elapsed
@@ -751,12 +760,13 @@ final class MediaController: ObservableObject {
         let shouldSnap = isNewTrack
             || !wasUsingNetease
             || playbackChanged
+            || lyricAdvanced
             || (!seekRecent && (jumpedBack || jumpedForward))
         if shouldSnap {
             if !isNewTrack {
                 DebugLog.line("netease snap play=\(state.playing)/\(wasPlaying) back=\(jumpedBack) fwd=\(jumpedForward) state=\(String(format: "%.2f", state.elapsed)) local=\(String(format: "%.2f", localElapsed))")
             }
-            baseElapsed = state.elapsed
+            baseElapsed = lyricAdvanced ? max(state.elapsed, state.lyricTime) : state.elapsed
             baseStamp = Date()
         }
         usingNetease = true
@@ -768,7 +778,7 @@ final class MediaController: ObservableObject {
         next.title = state.title
         next.artist = state.artist
         next.duration = state.duration
-        let displayElapsed = shouldSnap ? state.elapsed : localElapsed
+        let displayElapsed = shouldSnap ? baseElapsed : localElapsed
         next.elapsed = state.duration > 0
             ? min(max(displayElapsed, 0), state.duration)
             : max(displayElapsed, 0)

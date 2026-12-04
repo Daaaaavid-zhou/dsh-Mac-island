@@ -854,3 +854,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 悬停状态放在 BatteryHoverModel（ObservableObject）里，因为 Command Line Tools 缺 SwiftUI 宏插件，@State 无法编译。
 - 验证：设置页悬停环形电量显示「剩余电量 79%」，移开指针后立即消失。
 - 版本 0.5.73 / build 88；构建、安装与 vendor 同步更新，DMG 1.5 MB（app/build/DynamicIsland-0.5.73.dmg，SHA-256 45768fcfe3cc00aa33bdc4387175b35322d90508ebb9ac5d12edbcfaa5c16ab2），未 push。
+
+## 0.5.74 网易云歌词对齐到行首时间（2026-12-04）
+- 用户 m29360：网易云的歌词显示有延迟。
+- 根因：网易云进度条 UI 约每 0.96 秒更新且值量化，原来 1 秒轮询只能拿这个进度，歌词高亮靠本地时钟校准，换行逐句滞后 1–2 秒。
+- NeteaseBridge 改读 `ul.lyric li.line.current` 的 `data-time`（当前行起始时间，与 LRC 完全一致），0.3 秒轮询；MediaController 在行时间前进时把本地时钟钉到行首，换歌重置，避免新歌沿用旧行。
+- 验证：450ms 与 250ms 延迟截图各 3 次全部对齐；250ms release 三次（我们俩一起加油 150.25、要一起冲出去 151.46、别只会对我着发火 152.74）正确；换歌 买如意 进度 0:01→0:01→0:03，无跳变。
+- 版本 0.5.74 / build 89；vendor 同步 0.5.74；DMG 1.5 MB（app/build/DynamicIsland-0.5.74.dmg，SHA-256 062621df4b76d3039b80902472186ef0c16edc33a88b9f7a4047a42c7fdfee1e），未 push。
