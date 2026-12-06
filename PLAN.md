@@ -861,3 +861,10 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - NeteaseBridge 改读 `ul.lyric li.line.current` 的 `data-time`（当前行起始时间，与 LRC 完全一致），0.3 秒轮询；MediaController 在行时间前进时把本地时钟钉到行首，换歌重置，避免新歌沿用旧行。
 - 验证：450ms 与 250ms 延迟截图各 3 次全部对齐；250ms release 三次（我们俩一起加油 150.25、要一起冲出去 151.46、别只会对我着发火 152.74）正确；换歌 买如意 进度 0:01→0:01→0:03，无跳变。
 - 版本 0.5.74 / build 89；vendor 同步 0.5.74；DMG 1.5 MB（app/build/DynamicIsland-0.5.74.dmg，SHA-256 062621df4b76d3039b80902472186ef0c16edc33a88b9f7a4047a42c7fdfee1e），未 push。
+
+## 0.5.75 左右耳导航可互相拖动（2026-12-06 晚）
+- 用户 m29484：设置里的左耳、右耳导航也应该可以随意调换顺序。
+- NavigationSettings 增加跨组逻辑：目标耳未满时插到落点前，满了就和落点按钮换位；新增 move(_:to:) 支持拖到空耳；applyBoth 同时更新两组并只 persist 一次。
+- SettingsView 的空耳投放现在也接收已装载项；胶囊帮助文案改为「拖到另一只耳朵会插位或换位」；README 导航说明同步。
+- 验证：独立模型测试覆盖未满插入、满组换位、同组排序、空耳迁移，全部通过；设置页左 2 右 2 布局截图正常；release 构建 13.57 秒通过，签名 DynamicIsland Dev。真实鼠标拖拽路径沿用现有 onDrag/onDrop，未做自动化鼠标拖拽。
+- 版本 0.5.75 / build 90；已安装 /Applications，vendor 同步；DMG 1,541,977 字节，SHA-256 d04d057048f2938ba7ccfeda1ef39f064eb3b18365c564f0c58b3cfa59b1aa00。

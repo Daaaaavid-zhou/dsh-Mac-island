@@ -7,7 +7,7 @@
 
 ## 做什么
 
-mac 的灵动岛：贴在刘海上的常驻胶囊，悬停展开成播放控制 + 滚动歌词面板，点日历图标左侧换成月历、右侧显示当天日程，把文件拖上去松手即系统隔空投送。插件包自带 `vendor/DynamicIsland.app`（约 4.0 MB，SwiftUI，固定自签名 `DynamicIsland Dev`），首次加载时复制到 `~/Applications` 并用 LaunchServices 启动（直接 spawn 会让 TCC 把进程算成宿主子进程，日历授权永远拿不到）。另提供独立 DMG（`DynamicIsland-0.5.74.dmg`），不依赖 DeepSeek Harness 即可安装；AI 任务面板保留。
+mac 的灵动岛：贴在刘海上的常驻胶囊，悬停展开成播放控制 + 滚动歌词面板，点日历图标左侧换成月历、右侧显示当天日程，把文件拖上去松手即系统隔空投送。插件包自带 `vendor/DynamicIsland.app`（约 4.0 MB，SwiftUI，固定自签名 `DynamicIsland Dev`），首次加载时复制到 `~/Applications` 并用 LaunchServices 启动（直接 spawn 会让 TCC 把进程算成宿主子进程，日历授权永远拿不到）。另提供独立 DMG（`DynamicIsland-0.5.75.dmg`），不依赖 DeepSeek Harness 即可安装；AI 任务面板保留。
 
 ## 自检
 

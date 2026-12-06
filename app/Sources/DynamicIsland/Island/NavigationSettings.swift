@@ -83,7 +83,8 @@ enum IslandNavGroup: String {
 }
 
 /// 导航栏顺序、左右分组、显隐与开机自启。
-/// 设置键始终排在最右；左组最多 3 个，右组最多 2 个功能键，两组互不搬动对方的内容。
+/// 设置键始终排在最右；左组最多 3 个，右组最多 2 个功能键。
+/// 拖到另一只耳朵时按落点插入；目标耳朵已满就和落点按钮换位。
 @MainActor
 final class NavigationSettings: ObservableObject {
     static let shared = NavigationSettings()
@@ -214,10 +215,10 @@ final class NavigationSettings: ObservableObject {
     }
 
     /// 设置页拖拽：
-    /// - 同组内拖动：只重排这一组；
+    /// - 同组内拖动：插到落点前；
+    /// - 跨左右组拖动：目标组没满就插到落点，满了就和落点按钮换位；
     /// - 未选按钮拖到已选按钮上：组已满就原位替换，组没满就插到目标位置；
-    /// - 已选按钮拖到未选按钮上：从导航栏移除；
-    /// - 跨左右组拖动：不处理，保证两组互不影响。
+    /// - 已选按钮拖到未选按钮上：从导航栏移除。
     func drop(_ dragged: IslandNavItem, onto target: IslandNavItem) {
         guard dragged != .settings, target != .settings else { return }
 
@@ -231,14 +232,33 @@ final class NavigationSettings: ObservableObject {
         guard let targetGroup = group(of: target) else { return }
 
         if let sourceGroup = group(of: dragged) {
-            guard sourceGroup == targetGroup else { return }
-            var list = features(in: sourceGroup)
-            guard let from = list.firstIndex(of: dragged),
-                  let targetIndex = list.firstIndex(of: target) else { return }
-            list.remove(at: from)
-            let insert = from < targetIndex ? targetIndex - 1 : targetIndex
-            list.insert(dragged, at: min(max(0, insert), list.count))
-            apply(list, in: sourceGroup)
+            if sourceGroup == targetGroup {
+                var list = features(in: sourceGroup)
+                guard let from = list.firstIndex(of: dragged),
+                      let targetIndex = list.firstIndex(of: target) else { return }
+                list.remove(at: from)
+                let insert = from < targetIndex ? targetIndex - 1 : targetIndex
+                list.insert(dragged, at: min(max(0, insert), list.count))
+                apply(list, in: sourceGroup)
+                return
+            }
+
+            // 跨左右组：目标组没满就插到落点；满了就和落点按钮换位。
+            var source = features(in: sourceGroup)
+            var destination = features(in: targetGroup)
+            guard let from = source.firstIndex(of: dragged),
+                  let targetIndex = destination.firstIndex(of: target) else { return }
+            if destination.count >= capacity(of: targetGroup) {
+                source[from] = target
+                destination[targetIndex] = dragged
+            } else {
+                source.remove(at: from)
+                destination.insert(dragged, at: min(targetIndex, destination.count))
+            }
+            applyBoth(
+                left: sourceGroup == .left ? source : destination,
+                right: sourceGroup == .right ? source : destination
+            )
             return
         }
 
@@ -253,6 +273,20 @@ final class NavigationSettings: ObservableObject {
         apply(list, in: targetGroup)
     }
 
+    /// 拖到另一只耳朵的空白位置：移动到目标组末尾。
+    func move(_ item: IslandNavItem, to group: IslandNavGroup) {
+        guard item != .settings, let source = self.group(of: item), source != group,
+              features(in: group).count < capacity(of: group) else { return }
+        var sourceList = features(in: source)
+        sourceList.removeAll { $0 == item }
+        var destination = features(in: group)
+        destination.append(item)
+        applyBoth(
+            left: source == .left ? sourceList : destination,
+            right: source == .right ? sourceList : destination
+        )
+    }
+
     private func capacity(of group: IslandNavGroup) -> Int {
         group == .left ? Self.leftCapacity : Self.rightCapacity
     }
@@ -264,6 +298,13 @@ final class NavigationSettings: ObservableObject {
         } else {
             rightFeatures = Array(clean.prefix(Self.rightCapacity))
         }
+        persist()
+    }
+
+    /// 跨组拖动要同时更新两只耳朵，避免两次 persist 之间出现中间态。
+    private func applyBoth(left: [IslandNavItem], right: [IslandNavItem]) {
+        leftFeatures = Array(Self.unique(left).filter { $0 != .settings }.prefix(Self.leftCapacity))
+        rightFeatures = Array(Self.unique(right).filter { $0 != .settings }.prefix(Self.rightCapacity))
         persist()
     }
 

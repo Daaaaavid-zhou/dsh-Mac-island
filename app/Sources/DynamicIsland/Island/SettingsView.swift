@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// 灵动岛内的设置页：导航分上下两行，上行已装载（再分左右两组），下行未装载。
-/// 拖动未装载按钮到已装载按钮上会实时预览替换；没松手就移开会自动弹回。
+/// 已装载按钮可在两只耳朵之间拖动，未装载按钮拖上去会实时预览替换；没松手就移开会自动弹回。
 struct SettingsView: View {
     @ObservedObject var settings: NavigationSettings
     @ObservedObject private var drag = SettingsDragState.shared
@@ -179,7 +179,7 @@ struct SettingsView: View {
                     )
                 )
                 .help(selected
-                    ? "同组拖动排序；拖到未装载按钮上可移除"
+                    ? "拖动排序；拖到另一只耳朵会插位或换位；拖到未装载按钮上可移除"
                     : "拖到已装载按钮上加入或替换")
         }
     }
@@ -366,20 +366,28 @@ private struct NavPillDropDelegate: DropDelegate {
     }
 }
 
-/// 空组的投放目标：只把未装载项放进这一组，不碰另一组。
+/// 空组的投放目标：可接收未装载项，也可把另一只耳朵的按钮移进来。
 private struct NavGroupDropDelegate: DropDelegate {
     let group: IslandNavGroup
     let settings: NavigationSettings
     let drag: SettingsDragState
 
+    private func place(_ item: IslandNavItem) {
+        if settings.group(of: item) != nil {
+            settings.move(item, to: group)
+        } else {
+            settings.add(item, to: group)
+        }
+    }
+
     func dropEntered(info: DropInfo) {
         guard let dragged = drag.dragging, dragged != .settings,
-              settings.group(of: dragged) == nil else { return }
+              settings.group(of: dragged) != group else { return }
         drag.cancelRestore()
         drag.capture(settings)
         let before = settings.items
         withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-            settings.add(dragged, to: group)
+            place(dragged)
         }
         if settings.items != before { drag.liveDropApplied = true }
     }
@@ -398,7 +406,7 @@ private struct NavGroupDropDelegate: DropDelegate {
         guard let dragged = drag.dragging else { return false }
         if !drag.liveDropApplied {
             withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                settings.add(dragged, to: group)
+                place(dragged)
             }
         }
         drag.finish()
