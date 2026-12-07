@@ -874,3 +874,12 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - 权限：内嵌 CamShot 的取景请求会被 TCC 归到宿主灵动岛名下，所以宿主 Info.plist 必须有 NSCameraUsageDescription；第一次打开弹「灵动岛」想访问相机，系统设置里也是灵动岛，不是 CamShot。
 - 验证：debug 与 release 都用随包 CamShot 跑通取景和快门；release 安装 /Applications 后版本 0.5.77 / build 92，vendor 同步，签名校验通过；DMG 1.7 MB（app/build/DynamicIsland-0.5.77.dmg，SHA-256 fba15af131c558bafaa78a5e05c3c58fbd396c08e8dcdecfb0bf615fdfbf5298）。
 - 本版同时包含 0.5.76 的音波颜色跟随封面与播放源修复。
+
+## 0.5.78 收起态悬浮歌词胶囊与展开/收起衔接（2026-12-07 晚）
+- 用户要求把辅设计已经验证的胶囊改动整合进独立包；本版只收拢辅设计 04f07b0..c2e2c9d 的胶囊相关改动，不包含总设计正在做的三款音乐 App MediaRemote 适配（那批改动已 stash，未进入本版）。
+- 收起态岛下方独立胶囊：30pt 高、上下 15pt 圆角（A 方案），底角与收起态岛体连续；链接优先，没有链接时显示当前歌词；超宽歌词向左循环，短句整体居中。
+- 展开时 0.5s 剥离：胶囊临时提到岛体上方，始终贴在岛体可见底边下方 8pt，跟随岛体长高下沉，同时缩小、倾斜、淡出；收起时 0.4s 浮出：胶囊顶部先伸进展开岛底 12pt，由岛体盖住，再随岛体收缩浮出并淡入；capsulePeeling/capsuleRevealing 防止动画重入，岛体提示时长与胶囊共用节拍。
+- 设置页导航拖拽只在松手时重排，拖动中只高亮落点；导航两组宽度固定，避免拖动时左右布局和投放目标抖动。
+- 验证：工作源码 HEAD c2e2c9d，发布仓库 app/ 全量同步 Sources/Resources 后 release 构建 15.92 秒通过，签名 DynamicIsland Dev；安装 /Applications 后版本 0.5.78 / build 93；启动截图显示任务条与下方歌词胶囊正常；DMG 已 hdiutil verify 并挂载确认 App 版本、Applications symlink 和内置 CamShot。详细逐帧/录屏验证沿用辅设计在 0.5.78 的测试记录。
+- 独立包：app/build/DynamicIsland-0.5.78.dmg，1,943,782 字节，SHA-256 cc7e3306872d7ee537de80da423feab1ce5f100240d46d22feec9ee4d0d567cb；vendor/DynamicIsland.app 同步 0.5.78/93。
+- 本版包含 0.5.77 的相机板块与随包 CamShot，以及 0.5.76 的音波颜色/播放源修复。

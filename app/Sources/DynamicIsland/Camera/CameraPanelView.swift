@@ -1,148 +1,71 @@
 import AppKit
 import SwiftUI
 
-/// 展开态相机面板：左边是 CamShot 的实时取景，右边是快门与归档入口。
+/// 展开态相机面板：取景框可拖出岛体，快门、最近照片和归档入口留在右侧。
 struct CameraPanelView: View {
     @ObservedObject private var camera = CameraService.shared
     @ObservedObject private var flashState = CameraFlashState.shared
 
     var body: some View {
         HStack(spacing: 14) {
-            preview
+            previewSlot
             controls
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .animation(.easeInOut(duration: 0.22), value: camera.previewDetached)
+        .animation(.easeInOut(duration: 0.22), value: camera.previewTearingOff)
+        .animation(.easeOut(duration: 0.14), value: camera.snapHintVisible)
         .onAppear { camera.start() }
-        .onDisappear { camera.stop() }
-    }
-
-    private var preview: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color.white.opacity(0.045))
-
-            if let frame = camera.frame {
-                Image(nsImage: frame)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                placeholder
+        .onDisappear {
+            // 浮窗还在时岛可以正常收起；取景流留着给浮窗用。
+            if !camera.previewDetached && !camera.previewTearingOff {
+                camera.stop()
             }
-
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(badgeColor)
-                        .frame(width: 5, height: 5)
-                    Text(badgeText)
-                        .font(.system(size: 8.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.78))
-                }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(Color.black.opacity(0.38), in: Capsule(style: .continuous))
-
-                Spacer(minLength: 0)
-
-                HStack(alignment: .bottom, spacing: 0) {
-                    if let shot = camera.lastShot, let image = camera.lastShotImage {
-                        Button {
-                            NSWorkspace.shared.open(shot)
-                        } label: {
-                            Image(nsImage: image)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 28, height: 28)
-                                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                        .stroke(Color.white.opacity(0.62), lineWidth: 1)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .help("打开最近照片")
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-            .padding(9)
-
-            Color.white
-                .opacity(flashState.flash ? 0.72 : 0)
-                .allowsHitTesting(false)
         }
-        .frame(width: 148, height: 148)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-        )
     }
 
-    private var placeholder: some View {
-        VStack(spacing: 7) {
-            Image(systemName: camera.hasApp ? "camera.fill" : "video.slash")
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(.white.opacity(0.28))
-            Text(camera.hasApp ? "正在打开取景" : "未找到 CamShot")
-                .font(.system(size: 9.5))
-                .foregroundStyle(.white.opacity(0.4))
+    /// 取景框开始拖出就撤掉内嵌画面，让右侧控件顺势滑到整行；
+    /// 拖回靠近岛时，同一个位置换成灰色吸附框。
+    @ViewBuilder
+    private var previewSlot: some View {
+        if !camera.previewDetached && !camera.previewTearingOff {
+            CameraPreviewSurface(side: 148, allowsDetach: true)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        } else if camera.snapHintVisible {
+            dropTarget
+                .transition(.opacity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var badgeColor: Color {
-        if !camera.hasApp { return Color.white.opacity(0.25) }
-        if camera.needsPermission { return Color.orange }
-        if camera.frame != nil { return Color(red: 0.32, green: 0.78, blue: 0.44) }
-        return Color.white.opacity(0.32)
-    }
-
-    private var badgeText: String {
-        if !camera.hasApp { return "离线" }
-        if camera.needsPermission { return "未授权" }
-        if camera.frame != nil { return "实时" }
-        return "连接中"
     }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Text("相机")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.94))
-                Text("dsh-camera")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.white.opacity(0.3))
+                title
                 Spacer(minLength: 0)
                 if camera.lastShot != nil {
                     copyButton
                 }
+                if camera.previewDetached || camera.previewTearingOff {
+                    reattachButton
+                }
             }
 
-            Text(camera.status)
-                .font(.system(size: 10.5))
-                .foregroundStyle(.white.opacity(camera.needsPermission ? 0.72 : 0.46))
-                .lineLimit(2)
-                .frame(height: 28, alignment: .topLeading)
+            if camera.previewDetached || camera.previewTearingOff {
+                Text("取景窗已拖出")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.4))
+                    .padding(.top, 5)
+            }
 
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
 
-            HStack(spacing: 13) {
+            HStack {
+                Spacer(minLength: 0)
                 shutter
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(camera.lastShot == nil ? "照片存入 CamShot" : "最近照片")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(.white.opacity(0.4))
-                    Text(camera.lastShot?.lastPathComponent ?? "快门后自动归档")
-                        .font(.system(size: 8.5))
-                        .foregroundStyle(.white.opacity(0.26))
-                        .lineLimit(1)
-                }
                 Spacer(minLength: 0)
             }
 
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
 
             HStack(spacing: 7) {
                 actionButton("相册", icon: "folder", enabled: true) {
@@ -159,6 +82,28 @@ struct CameraPanelView: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
+    private var title: some View {
+        Text("相机")
+            .font(.system(size: 13.5, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.94))
+    }
+
+    /// 浮窗拖回时，在取景框原来的落点画一个灰色中空、带柔光的吸附框。
+    private var dropTarget: some View {
+        ZStack {
+            if camera.snapHintVisible {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(Color.white.opacity(0.24), lineWidth: 10)
+                    .blur(radius: 8)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.34), lineWidth: 3.5)
+                    .shadow(color: .white.opacity(0.22), radius: 10)
+            }
+        }
+        .frame(width: 148, height: 148)
+        .animation(.easeOut(duration: 0.14), value: camera.snapHintVisible)
+    }
+
     private var shutter: some View {
         Button {
             shutterTapped()
@@ -168,7 +113,7 @@ struct CameraPanelView: View {
                     .stroke(Color.white.opacity(camera.canShoot ? 0.9 : 0.25), lineWidth: 2)
                     .frame(width: 54, height: 54)
                 Circle()
-                    .fill(Color.white.opacity(camera.canShoot ? 0.94 : 0.24))
+                    .fill(camera.canShoot ? Color.white : Color.white.opacity(0.24))
                     .frame(width: 42, height: 42)
                 if camera.busy {
                     ProgressView()
@@ -188,6 +133,25 @@ struct CameraPanelView: View {
         guard camera.canShoot else { return }
         camera.shoot()
         flashState.pulse()
+    }
+
+    private var reattachButton: some View {
+        Button {
+            camera.attachPreview()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text("收回")
+                    .font(.system(size: 9.5, weight: .medium))
+            }
+            .foregroundStyle(.white.opacity(0.62))
+            .frame(height: 24)
+            .padding(.horizontal, 8)
+            .background(Color.white.opacity(0.07), in: Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("把取景框收回岛内")
     }
 
     private var copyButton: some View {
@@ -228,6 +192,242 @@ struct CameraPanelView: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
     }
+}
+
+/// 取景框本体。内嵌态允许拖出，浮窗态只负责显示、缩放和关闭。
+struct CameraPreviewSurface: View {
+    @ObservedObject private var camera = CameraService.shared
+    @ObservedObject private var flashState = CameraFlashState.shared
+    @ObservedObject private var state = CameraPanelState.shared
+
+    let width: CGFloat
+    let height: CGFloat
+    let allowsDetach: Bool
+
+    init(side: CGFloat, allowsDetach: Bool) {
+        self.width = side
+        self.height = side
+        self.allowsDetach = allowsDetach
+    }
+
+    init(width: CGFloat, height: CGFloat, allowsDetach: Bool) {
+        self.width = width
+        self.height = height
+        self.allowsDetach = allowsDetach
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color.white.opacity(0.045))
+
+            if let frame = camera.frame {
+                Image(nsImage: frame)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                placeholder
+            }
+
+            if !allowsDetach && !camera.previewTearingOff {
+                CameraWindowDragHandle()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            if allowsDetach {
+                PreviewTearOffHandle { frame, point in
+                    camera.armPreviewTearOff(from: frame, at: point)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+
+            if let shot = camera.lastShot, let image = camera.lastShotImage {
+                CameraThumbnailButton(
+                    shot: shot,
+                    image: image,
+                    container: CGSize(width: width, height: height),
+                    size: 28
+                )
+            }
+
+            if camera.frame != nil {
+                Circle()
+                    .fill(liveColor)
+                    .frame(width: 6, height: 6)
+                    .padding(6)
+                    .background(Color.black.opacity(0.3), in: Circle())
+                    .padding(9)
+                    .allowsHitTesting(false)
+            }
+
+            Color.white
+                .opacity(flashState.flash ? 0.72 : 0)
+                .allowsHitTesting(false)
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+        )
+        .opacity(allowsDetach && camera.previewTearingOff ? 0 : 1)
+    }
+
+    private var placeholder: some View {
+        VStack(spacing: 7) {
+            Image(systemName: camera.hasApp ? "camera.fill" : "video.slash")
+                .font(.system(size: 22, weight: .light))
+                .foregroundStyle(.white.opacity(0.28))
+            Text(placeholderText)
+                .font(.system(size: 9.5))
+                .foregroundStyle(.white.opacity(0.4))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var placeholderText: String {
+        if !camera.hasApp { return "未找到 CamShot" }
+        if camera.needsPermission { return "未授权" }
+        if camera.status.contains("响应") { return "相机没有响应" }
+        return "正在打开取景"
+    }
+
+    private var liveColor: Color {
+        if camera.needsPermission { return .orange }
+        return Color(red: 0.32, green: 0.78, blue: 0.44)
+    }
+
+}
+
+/// 取景框上的按下检测。用 AppKit 坐标拿到预览在屏幕上的精确矩形，
+/// 再由 CameraPreviewWindowController 用鼠标监听 1:1 拖动，避免 SwiftUI 坐标和视图移除打断手势。
+private struct PreviewTearOffHandle: NSViewRepresentable {
+    var onPress: (NSRect, NSPoint) -> Void
+
+    func makeNSView(context: Context) -> PreviewTearOffView {
+        let view = PreviewTearOffView()
+        view.onPress = onPress
+        return view
+    }
+
+    func updateNSView(_ nsView: PreviewTearOffView, context: Context) {
+        nsView.onPress = onPress
+    }
+}
+
+/// 浮窗画面上的拖动层：只负责移动窗口，不拦截缩略图/关闭/缩放手柄。
+private struct CameraWindowDragHandle: NSViewRepresentable {
+    func makeNSView(context: Context) -> CameraWindowDragView {
+        CameraWindowDragView()
+    }
+
+    func updateNSView(_ nsView: CameraWindowDragView, context: Context) {}
+}
+
+@MainActor
+private final class CameraWindowDragView: NSView {
+    override var isOpaque: Bool { false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        let point = window.convertPoint(toScreen: event.locationInWindow)
+        CameraPreviewWindowController.shared.beginWindowDrag(at: point)
+    }
+}
+
+private final class PreviewTearOffView: NSView {
+    var onPress: ((NSRect, NSPoint) -> Void)?
+
+    override var isOpaque: Bool { false }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        let rectInWindow = convert(bounds, to: nil)
+        let point = window.convertPoint(toScreen: event.locationInWindow)
+        onPress?(window.convertToScreen(rectInWindow), point)
+    }
+}
+
+/// 最近照片缩略图：默认在左下角，可拖到取景框内任意位置，单击打开原图。
+struct CameraThumbnailButton: View {
+    let shot: URL
+    let image: NSImage
+    let container: CGSize
+    let size: CGFloat
+
+    @ObservedObject private var state = CameraPanelState.shared
+
+    private var baseX: CGFloat { 9 }
+    private var baseY: CGFloat { max(0, container.height - 9 - size) }
+    private var offset: CGSize {
+        Self.clamp(state.thumbnailOffset, container: container, size: size)
+    }
+
+    var body: some View {
+        Image(nsImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .stroke(Color.white.opacity(0.62), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .offset(x: baseX + offset.width, y: baseY + offset.height)
+            .onTapGesture {
+                NSWorkspace.shared.open(shot)
+            }
+            .gesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { value in
+                        if !state.draggingThumbnail {
+                            state.thumbnailStart = offset
+                            state.draggingThumbnail = true
+                        }
+                        let proposed = CGSize(
+                            width: state.thumbnailStart.width + value.translation.width,
+                            height: state.thumbnailStart.height + value.translation.height
+                        )
+                        state.thumbnailOffset = Self.clamp(proposed, container: container, size: size)
+                    }
+                    .onEnded { _ in
+                        state.draggingThumbnail = false
+                    }
+            )
+            .help("拖动换个位置；单击打开最近照片")
+    }
+
+    private static func clamp(_ value: CGSize, container: CGSize, size: CGFloat) -> CGSize {
+        let maxX = max(-9, container.width - size - 9)
+        let minY = -max(0, container.height - size - 9)
+        return CGSize(
+            width: min(max(value.width, -9), maxX),
+            height: min(max(value.height, minY), 9)
+        )
+    }
+}
+
+@MainActor
+final class CameraPanelState: ObservableObject {
+    static let shared = CameraPanelState()
+
+    @Published var thumbnailOffset = CGSize.zero
+    @Published var draggingThumbnail = false
+    var thumbnailStart = CGSize.zero
+
+    private init() {}
 }
 
 @MainActor

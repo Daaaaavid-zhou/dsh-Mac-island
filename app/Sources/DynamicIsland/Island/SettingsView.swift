@@ -8,6 +8,7 @@ struct SettingsView: View {
     @ObservedObject private var drag = SettingsDragState.shared
     @ObservedObject private var power = PowerService.shared
     @AppStorage("island.navigation.showBattery") private var showBattery = true
+    @AppStorage("island.capsule.lyrics") private var lyricsCapsule = true
 
     private var unselectedItems: [IslandNavItem] { settings.availableItems }
 
@@ -24,15 +25,26 @@ struct SettingsView: View {
                 chargeLimitStatus
             }
 
-            HStack(alignment: .center, spacing: 9) {
-                groupBlock(group: .left, items: settings.leftFeatures)
-                RoundedRectangle(cornerRadius: 0.75, style: .continuous)
-                    .fill(Color.white.opacity(0.26))
-                    .frame(width: 1.5, height: 30)
-                groupBlock(group: .right, items: settings.rightFeatures)
+            GeometryReader { geo in
+                let gap: CGFloat = 9
+                let dividerWidth: CGFloat = 1.5
+                let groupWidth = max(0, (geo.size.width - gap * 2 - dividerWidth) / 2)
+                HStack(alignment: .center, spacing: gap) {
+                    groupBlock(group: .left, items: settings.leftFeatures)
+                        .frame(width: groupWidth)
+                    RoundedRectangle(cornerRadius: 0.75, style: .continuous)
+                        .fill(Color.white.opacity(0.26))
+                        .frame(width: dividerWidth, height: 30)
+                    groupBlock(group: .right, items: settings.rightFeatures)
+                        .frame(width: groupWidth)
+                }
             }
             .frame(height: 28)
-            .animation(.spring(response: 0.34, dampingFraction: 0.82), value: settings.items)
+            // 拖动过程中不要给布局加动画：胶囊移动会让投放目标从指针下跑开，
+            // 触发连续的 enter/exit，看起来就是一闪一闪。
+            .animation(drag.dragging == nil
+                ? .spring(response: 0.34, dampingFraction: 0.82)
+                : nil, value: settings.items)
 
             HStack(alignment: .center, spacing: 9) {
                 if unselectedItems.isEmpty {
@@ -77,6 +89,13 @@ struct SettingsView: View {
                 ) {
                     showBattery.toggle()
                 }
+                toggleRow(
+                    icon: "text.bubble",
+                    title: "歌词胶囊",
+                    isOn: lyricsCapsule
+                ) {
+                    lyricsCapsule.toggle()
+                }
                 Spacer(minLength: 0)
             }
 
@@ -93,6 +112,9 @@ struct SettingsView: View {
         .onDisappear {
             drag.restoreNow(settings)
             drag.reset()
+        }
+        .onChange(of: lyricsCapsule) { _, _ in
+            CapsuleModel.shared.refresh()
         }
     }
 
@@ -118,16 +140,21 @@ struct SettingsView: View {
         group: IslandNavGroup,
         items: [IslandNavItem]
     ) -> some View {
-        HStack(spacing: 4) {
-            if items.isEmpty {
-                emptyGroupSlot(group)
-            } else {
-                ForEach(items) { item in
-                    pill(item, group: group)
+        GeometryReader { geo in
+            HStack(spacing: 4) {
+                if items.isEmpty {
+                    emptyGroupSlot(group)
+                } else {
+                    let count = CGFloat(items.count)
+                    let pillWidth = min(64, max(34, (geo.size.width - (count - 1) * 4) / count))
+                    ForEach(items) { item in
+                        pill(item, group: group)
+                            .frame(width: pillWidth)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func emptyGroupSlot(_ group: IslandNavGroup) -> some View {
@@ -138,12 +165,12 @@ struct SettingsView: View {
             .frame(height: 26)
             .background(
                 Capsule(style: .continuous)
-                    .fill(Color.white.opacity(0.02))
+                    .fill(Color.white.opacity(drag.hoverGroup == group ? 0.06 : 0.02))
             )
             .overlay(
                 Capsule(style: .continuous)
                     .strokeBorder(
-                        Color.white.opacity(0.09),
+                        Color.white.opacity(drag.hoverGroup == group ? 0.3 : 0.09),
                         style: StrokeStyle(lineWidth: 1, dash: [3, 3])
                     )
             )
@@ -163,6 +190,13 @@ struct SettingsView: View {
             pillBody(item, selected: selected)
                 .opacity(drag.dragging == item ? 0.42 : 1)
                 .scaleEffect(drag.dragging == item ? 1.04 : 1)
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(
+                            Color.white.opacity(drag.hoverTarget == item ? 0.55 : 0),
+                            lineWidth: 1
+                        )
+                )
                 .onDrag {
                     drag.restoreNow(settings)
                     drag.reset()
@@ -254,6 +288,8 @@ struct SettingsView: View {
 final class SettingsDragState: ObservableObject {
     static let shared = SettingsDragState()
     @Published var dragging: IslandNavItem?
+    @Published var hoverTarget: IslandNavItem?
+    @Published var hoverGroup: IslandNavGroup?
     @Published var liveDropApplied = false
     /// 这次拖动是不是从「未装载」区开始的；回到未装载区时要弹回预览。
     var startedUnselected = false
@@ -305,6 +341,8 @@ final class SettingsDragState: ObservableObject {
     func finish() {
         cancelRestore()
         dragging = nil
+        hoverTarget = nil
+        hoverGroup = nil
         liveDropApplied = false
         startedUnselected = false
         previewing = false
@@ -313,6 +351,8 @@ final class SettingsDragState: ObservableObject {
     func reset() {
         cancelRestore()
         dragging = nil
+        hoverTarget = nil
+        hoverGroup = nil
         liveDropApplied = false
         startedUnselected = false
         previewing = false
@@ -335,18 +375,17 @@ private struct NavPillDropDelegate: DropDelegate {
             return
         }
 
+        // 只在松手时重排。拖动中重排会让胶囊从指针下移开，
+        // 触发连续的 dropEntered / dropExited，看起来就是一闪一闪。
         drag.cancelRestore()
-        drag.capture(settings)
-        let before = settings.items
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-            settings.drop(dragged, onto: target)
-        }
-        if settings.items != before { drag.liveDropApplied = true }
+        drag.hoverTarget = target
+        drag.hoverGroup = nil
     }
 
     func dropExited(info: DropInfo) {
-        guard drag.dragging != nil else { return }
-        drag.scheduleRestore(settings)
+        if drag.hoverTarget == target {
+            drag.hoverTarget = nil
+        }
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
@@ -356,10 +395,8 @@ private struct NavPillDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         drag.cancelRestore()
         guard let dragged = drag.dragging else { return false }
-        if !drag.liveDropApplied {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                settings.drop(dragged, onto: target)
-            }
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+            settings.drop(dragged, onto: target)
         }
         drag.finish()
         return true
@@ -384,17 +421,14 @@ private struct NavGroupDropDelegate: DropDelegate {
         guard let dragged = drag.dragging, dragged != .settings,
               settings.group(of: dragged) != group else { return }
         drag.cancelRestore()
-        drag.capture(settings)
-        let before = settings.items
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-            place(dragged)
-        }
-        if settings.items != before { drag.liveDropApplied = true }
+        drag.hoverGroup = group
+        drag.hoverTarget = nil
     }
 
     func dropExited(info: DropInfo) {
-        guard drag.dragging != nil else { return }
-        drag.scheduleRestore(settings)
+        if drag.hoverGroup == group {
+            drag.hoverGroup = nil
+        }
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
@@ -404,10 +438,8 @@ private struct NavGroupDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         drag.cancelRestore()
         guard let dragged = drag.dragging else { return false }
-        if !drag.liveDropApplied {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                place(dragged)
-            }
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+            place(dragged)
         }
         drag.finish()
         return true
@@ -420,7 +452,8 @@ private struct NavTrayDropDelegate: DropDelegate {
     let drag: SettingsDragState
 
     func dropEntered(info: DropInfo) {
-        drag.restoreNow(settings)
+        drag.hoverTarget = nil
+        drag.hoverGroup = nil
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {

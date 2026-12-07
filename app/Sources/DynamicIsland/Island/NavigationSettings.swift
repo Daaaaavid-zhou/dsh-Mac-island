@@ -131,6 +131,19 @@ final class NavigationSettings: ObservableObject {
         }
         leftFeatures = left
         rightFeatures = right
+        // 首次运行默认开启开机自启。只对已安装到 Applications 的包注册，
+        // 避免开发期 build/DynamicIsland.app 抢走登录项路径。
+        let launchDefaultKey = "island.launchAtLogin.defaultOn"
+        if Self.isInstalledBundle, !defaults.bool(forKey: launchDefaultKey) {
+            defaults.set(true, forKey: launchDefaultKey)
+            if SMAppService.mainApp.status != .enabled {
+                do {
+                    try SMAppService.mainApp.register()
+                } catch {
+                    DebugLog.line("default launch at login failed: \(error.localizedDescription)")
+                }
+            }
+        }
         launchAtLogin = SMAppService.mainApp.status == .enabled
         errorMessage = nil
 
@@ -343,6 +356,14 @@ final class NavigationSettings: ObservableObject {
             DebugLog.line("launch at login failed: \(error.localizedDescription)")
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    /// 只有真正的安装位置才默认注册登录项；开发构建不碰用户的登录项。
+    private static var isInstalledBundle: Bool {
+        let path = Bundle.main.bundlePath
+        let homeApps = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Applications").path
+        return path.hasPrefix("/Applications/") || path.hasPrefix(homeApps + "/")
     }
 
     private func persist() {

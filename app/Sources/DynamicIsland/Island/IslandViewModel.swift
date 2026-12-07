@@ -26,6 +26,10 @@ enum IslandMetrics {
     /// 下方两角：收起和展开统一 26pt，用连续圆角曲线。
     static let collapsedCorner: CGFloat = 26
     static let expandedCorner: CGFloat = 26
+    /// 收起态岛体与下方独立胶囊之间的空隙。
+    static let capsuleGap: CGFloat = 8
+    /// 独立胶囊的固定高度；比岛体薄一点，非刘海屏不超过岛体高度。
+    static let capsuleHeight: CGFloat = 30
 
 }
 

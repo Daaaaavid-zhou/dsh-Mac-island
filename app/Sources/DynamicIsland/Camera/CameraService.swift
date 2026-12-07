@@ -21,6 +21,12 @@ final class CameraService: ObservableObject {
     @Published private(set) var running = false
     @Published private(set) var busy = false
     @Published private(set) var appURL: URL?
+    /// 取景框已经拖出成独立小窗；窗口控制器据此让岛保持展开。
+    @Published private(set) var previewDetached = false
+    /// 正在把取景框从岛里拖出来（含刚按下、还没越过拖动阈值）。
+    @Published private(set) var previewTearingOff = false
+    /// 浮窗拖到岛附近：原取景位显示灰色中空吸附框，松手收回岛内。
+    @Published private(set) var snapHintVisible = false
 
     var hasApp: Bool { appURL != nil }
     var canShoot: Bool { appURL != nil && !busy }
@@ -35,6 +41,7 @@ final class CameraService: ObservableObject {
     private var lastFrameDate: Date?
     private var decoding = false
     private var streamReady = false
+    private var stopping = false
     private var reportedFailure = false
 
     private var liveFile: URL { liveDirectory.appendingPathComponent("live.jpg") }
@@ -111,6 +118,12 @@ final class CameraService: ObservableObject {
     }
 
     func stop() {
+        guard !stopping else { return }
+        stopping = true
+        defer { stopping = false }
+        attachPreview()
+        CameraPreviewWindowController.shared.close()
+        previewTearingOff = false
         guard running || pollTask != nil else { return }
         generation += 1
         running = false
@@ -139,8 +152,62 @@ final class CameraService: ObservableObject {
         }
     }
 
+    /// 在岛内预览上按下鼠标：先记录屏幕矩形，越过阈值后由浮窗控制器 1:1 接管。
+    func armPreviewTearOff(from screenFrame: NSRect, at startPoint: NSPoint) {
+        guard running, !previewDetached, !previewTearingOff, frame != nil else { return }
+        guard CameraPreviewWindowController.shared.armTearOff(from: screenFrame, at: startPoint, onClose: { [weak self] in
+            self?.attachPreview()
+        }) else { return }
+        IslandWindowController.shared?.pinForCameraPreview()
+    }
+
+    /// 浮窗已经建立，开始隐藏岛内预览并阻止岛在拖动中收起。
+    func previewTearOffDidBegin() {
+        guard !previewDetached else { return }
+        withAnimation(.easeInOut(duration: 0.22)) {
+            previewTearingOff = true
+        }
+        IslandWindowController.shared?.pinForCameraPreview()
+    }
+
+    /// 拖出结束：detached=true 保留浮窗并让岛切到展开态控件；false 收回岛内。
+    func finishPreviewTearOff(detached: Bool) {
+        setPreviewSnapHint(false)
+        withAnimation(.easeInOut(duration: 0.22)) {
+            previewTearingOff = false
+            previewDetached = detached
+        }
+        if detached {
+            IslandWindowController.shared?.pinForCameraPreview()
+        }
+    }
+
+    func attachPreview() {
+        setPreviewSnapHint(false)
+        let wasDetached = previewDetached
+        guard wasDetached || previewTearingOff || CameraPreviewWindowController.shared.isVisible else { return }
+        withAnimation(.easeInOut(duration: 0.22)) {
+            previewDetached = false
+            previewTearingOff = false
+        }
+        CameraPreviewWindowController.shared.close()
+        // 岛已经收起或切走时，关掉浮窗后没有内嵌画面在消费帧，顺手停流。
+        if wasDetached, IslandWindowController.shared?.isCameraPanelVisible != true {
+            stop()
+        }
+    }
+
+    /// 浮窗靠近/离开岛时更新吸附提示；只在状态变化时触发 SwiftUI 刷新。
+    func setPreviewSnapHint(_ visible: Bool) {
+        guard snapHintVisible != visible else { return }
+        snapHintVisible = visible
+    }
+
     /// 退出前立即收掉取景进程，不依赖 1.2 秒的延迟终止。
     func shutdown() {
+        attachPreview()
+        CameraPreviewWindowController.shared.close()
+        previewTearingOff = false
         generation += 1
         running = false
         busy = false
@@ -178,7 +245,8 @@ final class CameraService: ObservableObject {
         pollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 self?.poll()
-                try? await Task.sleep(nanoseconds: 80_000_000)
+                // CamShot 的 live.jpg 约 28fps 写入；33ms 轮询才能跟上，不再只看到 12fps。
+                try? await Task.sleep(nanoseconds: 33_000_000)
             }
         }
     }
