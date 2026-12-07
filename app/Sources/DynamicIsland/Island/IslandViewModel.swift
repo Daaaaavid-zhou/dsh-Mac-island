@@ -15,6 +15,8 @@ enum IslandMetrics {
     static let settingsHeight: CGFloat = 126
     /// 日历展开全部日程后的内容区高度。
     static let calendarExpandedHeight: CGFloat = 160
+    /// 相机取景面板的内容区高度。
+    static let cameraHeight: CGFloat = 184
     /// 收起态在刘海两侧多出来的总宽度（左边封面，右边音波）。
     static let collapsedExtraWidth: CGFloat = 92
     /// 收起态底部有任务进度条时的高度（刘海 38 + 任务名一行 + 进度条）。
@@ -35,6 +37,8 @@ enum IslandSection: String {
     case tasks
     /// 系统 VPN 最近节点。
     case vpn
+    /// 岛内 dsh-camera 取景与快门。
+    case camera
     /// 岛内设置页。
     case settings
 }
@@ -94,6 +98,7 @@ final class IslandViewModel: ObservableObject {
 
     /// 展开态内容区高度：默认矮状；日历展开全部或切到任务时再延伸。
     var contentHeight: CGFloat {
+        if section == .camera { return IslandMetrics.cameraHeight }
         if section == .settings { return IslandMetrics.settingsHeight }
         if section == .calendar {
             return agendaExpanded ? IslandMetrics.calendarExpandedHeight : IslandMetrics.expandedHeight

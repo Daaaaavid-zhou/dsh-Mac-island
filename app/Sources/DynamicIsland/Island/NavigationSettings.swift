@@ -8,6 +8,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
     case weather
     case airdrop
     case tasks
+    case camera
     case vpn
     case settings
 
@@ -20,6 +21,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .weather: return "天气"
         case .airdrop: return "隔空投送"
         case .tasks: return "AI 任务"
+        case .camera: return "相机"
         case .vpn: return "VPN"
         case .settings: return "设置"
         }
@@ -32,6 +34,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .weather: return "sun.max.fill"
         case .airdrop: return "dot.radiowaves.left.and.right"
         case .tasks: return "sparkles"
+        case .camera: return "camera.fill"
         case .vpn: return "network"
         case .settings: return "gearshape.fill"
         }
@@ -44,6 +47,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .weather: return "天气"
         case .airdrop: return "隔空投送"
         case .tasks: return "AI 任务进度"
+        case .camera: return "dsh-camera 取景与拍照"
         case .vpn: return "VPN 与最近节点"
         case .settings: return "灵动岛设置"
         }
@@ -57,6 +61,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .weather: return "天气"
         case .airdrop: return "投送"
         case .tasks: return "任务"
+        case .camera: return "相机"
         case .vpn: return "VPN"
         case .settings: return "设置"
         }
@@ -70,6 +75,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .calendar: return .calendar
         case .weather: return .weather
         case .tasks: return .tasks
+        case .camera: return .camera
         case .vpn: return .vpn
         case .airdrop, .settings: return nil
         }
@@ -83,13 +89,13 @@ enum IslandNavGroup: String {
 }
 
 /// 导航栏顺序、左右分组、显隐与开机自启。
-/// 设置键始终排在最右；左组最多 3 个，右组最多 2 个功能键。
+/// 设置键始终排在最右；左组最多 4 个，右组最多 2 个功能键。
 /// 拖到另一只耳朵时按落点插入；目标耳朵已满就和落点按钮换位。
 @MainActor
 final class NavigationSettings: ObservableObject {
     static let shared = NavigationSettings()
-    static let maxItems = 6
-    static let leftCapacity = 3
+    static let maxItems = 7
+    static let leftCapacity = 4
     static let rightCapacity = 2
 
     @Published private(set) var leftFeatures: [IslandNavItem]
@@ -137,6 +143,15 @@ final class NavigationSettings: ObservableObject {
                rightFeatures.count < Self.rightCapacity {
                 rightFeatures.append(.vpn)
                 persist()
+            }
+        }
+
+        // 0.5.77：把相机加进导航；左耳新增第 4 个位置，不挤占右耳图标。
+        let cameraMigratedKey = "island.navigation.cameraMigrated"
+        if !defaults.bool(forKey: cameraMigratedKey) {
+            defaults.set(true, forKey: cameraMigratedKey)
+            if !leftFeatures.contains(.camera), !rightFeatures.contains(.camera), canAdd {
+                add(.camera)
             }
         }
     }

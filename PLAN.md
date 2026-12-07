@@ -868,3 +868,9 @@ M2 拖拽隔空投送 + 日历 + 设置/权限页 + 毛玻璃与动效打磨
 - SettingsView 的空耳投放现在也接收已装载项；胶囊帮助文案改为「拖到另一只耳朵会插位或换位」；README 导航说明同步。
 - 验证：独立模型测试覆盖未满插入、满组换位、同组排序、空耳迁移，全部通过；设置页左 2 右 2 布局截图正常；release 构建 13.57 秒通过，签名 DynamicIsland Dev。真实鼠标拖拽路径沿用现有 onDrag/onDrop，未做自动化鼠标拖拽。
 - 版本 0.5.75 / build 90；已安装 /Applications，vendor 同步；DMG 1,541,977 字节，SHA-256 d04d057048f2938ba7ccfeda1ef39f064eb3b18365c564f0c58b3cfa59b1aa00。
+## 0.5.77 相机板块与独立包内 CamShot（2026-12-07 晚）
+- 顶部导航新增相机：左列是 CamShot 实时取景，右侧是快门、最近照片和「相册 / CamShot / 设置」，照片存到 ~/Pictures/CamShot（按日期分目录）。
+- app 里随包带一份 CamShot（MIT，468K）；本机已经装了 CamShot 时优先用已装的那份，也可以用 CAMSHOT_APP 指定。取景只在板块打开时运行，切走或退出释放，强杀残留下次启动清理。
+- 权限：内嵌 CamShot 的取景请求会被 TCC 归到宿主灵动岛名下，所以宿主 Info.plist 必须有 NSCameraUsageDescription；第一次打开弹「灵动岛」想访问相机，系统设置里也是灵动岛，不是 CamShot。
+- 验证：debug 与 release 都用随包 CamShot 跑通取景和快门；release 安装 /Applications 后版本 0.5.77 / build 92，vendor 同步，签名校验通过；DMG 1.7 MB（app/build/DynamicIsland-0.5.77.dmg，SHA-256 fba15af131c558bafaa78a5e05c3c58fbd396c08e8dcdecfb0bf615fdfbf5298）。
+- 本版同时包含 0.5.76 的音波颜色跟随封面与播放源修复。

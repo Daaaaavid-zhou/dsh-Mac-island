@@ -44,7 +44,13 @@ struct ExpandedIslandView: View {
             .frame(height: topInset)
             .zIndex(2)
 
-            if model.section == .settings {
+            if model.section == .camera {
+                CameraPanelView()
+                    .padding(.horizontal, 18)
+                    .padding(.top, 3)
+                    .padding(.bottom, 6)
+                    .frame(maxHeight: .infinity)
+            } else if model.section == .settings {
                 // 设置页直接长在岛里，不再另开系统窗口。
                 SettingsView(settings: NavigationSettings.shared)
                 .padding(.horizontal, 18)

@@ -14,6 +14,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/DynamicIsland" "$APP/Contents/MacOS/DynamicIsland"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+if [ -d Resources/CamShot.app ]; then
+  ditto Resources/CamShot.app "$APP/Contents/Resources/CamShot.app"
+fi
 
 # 用固定的自签名身份（scripts/setup-signing.sh 创建）签名：cdhash 每次都会变，
 # 但证书不变，TCC 记的 designated requirement 也就稳定，日历授权不用每次重给。

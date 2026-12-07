@@ -3,9 +3,55 @@
 <plist version="1.0">
 <dict>
 	<key>files</key>
-	<dict/>
+	<dict>
+		<key>Resources/CamShot.app/Contents/Info.plist</key>
+		<data>
+		mtYXlbPo33qjhHUPBXOw2OfzRmo=
+		</data>
+		<key>Resources/CamShot.app/Contents/MacOS/CamShot</key>
+		<data>
+		N19GXPQnutIFiDEBjbdbTRE7b3U=
+		</data>
+		<key>Resources/CamShot.app/Contents/Resources/CamShot.icns</key>
+		<data>
+		NEKYDaBczmFJsULKMwBvsczJ5S4=
+		</data>
+		<key>Resources/CamShot.app/Contents/_CodeSignature/CodeResources</key>
+		<data>
+		130fuNFSUZ7HSr3iip3RUh4WGRY=
+		</data>
+	</dict>
 	<key>files2</key>
-	<dict/>
+	<dict>
+		<key>Resources/CamShot.app/Contents/Info.plist</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			1hPYIXvIMASJjPws703iMSQmRjiZ7bcVy4u4/cgdORA=
+			</data>
+		</dict>
+		<key>Resources/CamShot.app/Contents/MacOS/CamShot</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			m8v2s+Mol/R4OJxAKyShtHapfe1T1EulT0p72QatnzQ=
+			</data>
+		</dict>
+		<key>Resources/CamShot.app/Contents/Resources/CamShot.icns</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			FSmzEp+YvUjH20n8V7JE/x8RtwHLf0Uivtnr9hxcTOE=
+			</data>
+		</dict>
+		<key>Resources/CamShot.app/Contents/_CodeSignature/CodeResources</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			uLR+oBCzEEUz1NKLvYRS/lhxVrqbJDsRTsH+3Hclow0=
+			</data>
+		</dict>
+	</dict>
 	<key>rules</key>
 	<dict>
 		<key>^Resources/</key>

@@ -41,7 +41,12 @@ final class MediaController: ObservableObject {
     /// 同样是 willSet 时机问题：sink 里读 AudioActivity.shared.current 还是旧值，这里缓存新值。
     private var latestActivity: AudioActivity.Source?
     private var usingNetease = false
+    /// 没有封面 / 封面取不到颜色时的回退色（也是默认蓝）。
+    private static let defaultAccent = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1)
+    /// 上一张参与取色的封面，避免同一张封面在每次轮询时重复计算。
     private var lastAccentSource: NSImage?
+    /// 上次取色对应的「播放源 + 曲目」；换源时即使复用同一个 NSImage 也要重算。
+    private var accentKey = ""
     private var biliTimer: Timer?
     private var lastBiliElapsed: Double?
     private var lastBiliStamp: Date?
@@ -257,14 +262,17 @@ final class MediaController: ObservableObject {
             return
         }
 
+        // 换播放器时哪怕还是同一首歌，封面也属于各自的源：必须丢弃上一个源的封面重新取。
+        let sourceChanged = currentSourceID != track.bundleID
         currentSourceID = track.bundleID
         baseElapsed = track.elapsed
         baseStamp = Date()
 
         var next = nowPlaying
-        if next.title != track.title || next.artist != track.artist {
+        if sourceChanged || next.title != track.title || next.artist != track.artist {
             next = NowPlaying()
-            // 新曲目必须重新取封面，否则切回同一首时会沿用旧的 artworkKey，封面停在应用图标上。
+            // 新曲目 / 新源必须重新取封面，否则切回同一首时会沿用旧的 artworkKey，
+            // 封面和音波颜色都停在上一首 / 上一个播放器上。
             artworkKey = ""
             artworkTask?.cancel()
         }
@@ -520,9 +528,9 @@ final class MediaController: ObservableObject {
         stopBiliPolling()
         lastBiliElapsed = nil
         lastBiliStamp = nil
+        resetAccent()
         guard nowPlaying.hasTrack || usingNetease else { return }
         usingNetease = false
-        lastAccentSource = nil
         currentSourceID = ""
         baseElapsed = 0
         nowPlaying = NowPlaying()
@@ -705,6 +713,7 @@ final class MediaController: ObservableObject {
                 neteaseAwaitingStart = false
                 baseElapsed = 0
                 nowPlaying = NowPlaying()
+                resetAccent()
             }
             return
         }
@@ -788,15 +797,30 @@ final class MediaController: ObservableObject {
         updateAccent(netease.cover)
     }
 
-    /// 封面换了就重新取主色。
+    /// 封面换了或者切了播放源，就重新取主色。
+    /// 之前只按 NSImage 实例去重：新源没有封面时取色失败会直接 return，音波一直留着
+    /// 上一首的颜色；两个源复用同一个应用图标时也不会重算。现在把「源 + 曲目」也编进 key。
     private func updateAccent(_ image: NSImage?) {
-        guard image !== lastAccentSource else { return }
+        let key = currentSourceID + "|" + nowPlaying.appName + "|" + nowPlaying.title + "|" + nowPlaying.artist
+        guard key != accentKey || image !== lastAccentSource else { return }
+        accentKey = key
         lastAccentSource = image
-        guard let image, let color = MediaController.dominantColor(of: image) else { return }
-        accent = color
+        // 没有封面、封面读不出来、或整张图取不到有意义的颜色时，都回到默认蓝，
+        // 绝不能沿用上一首的主色。
+        let color = image.flatMap { MediaController.dominantColor(of: $0) } ?? Self.defaultAccent
+        if !accent.isEqual(color) { accent = color }
     }
 
-    /// 取封面主色：按饱和度加权平均，再把亮度拉回黑底上看得见的区间。
+    /// 没有正在播放的内容时回到默认色，避免空态还留着上一首的主色。
+    private func resetAccent() {
+        accentKey = ""
+        lastAccentSource = nil
+        if !accent.isEqual(Self.defaultAccent) { accent = Self.defaultAccent }
+    }
+
+    /// 取封面主色：先按色相聚类，挑出占面积最大的一簇鲜艳颜色，而不是把所有像素
+    /// 平均成一块灰。封面本身没有鲜艳色（黑白 / 灰度）时退回整体平均色，音波呈灰白，
+    /// 不会沿用上一首的颜色。
     /// 直接缩到 32x32 再采样，避免整张 TIFF 展开（原图 1000px 时峰值会多占好几 MB）。
     static func dominantColor(of image: NSImage) -> NSColor? {
         var rect = CGRect(origin: .zero, size: image.size)
@@ -812,28 +836,111 @@ final class MediaController: ObservableObject {
         context.interpolationQuality = .low
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
 
-        var r = 0.0, g = 0.0, b = 0.0, weightSum = 0.0
+        let bucketCount = 24
+        var hueWeights = [Double](repeating: 0, count: bucketCount)
+        var huePixels = [Int](repeating: 0, count: bucketCount)
+        var vivid: [(r: Double, g: Double, b: Double, hue: Double, weight: Double)] = []
+        vivid.reserveCapacity(side * side)
+        var sumR = 0.0, sumG = 0.0, sumB = 0.0, sumWeight = 0.0
+
         for index in stride(from: 0, to: pixels.count, by: 4) {
             let rr = Double(pixels[index]) / 255
             let gg = Double(pixels[index + 1]) / 255
             let bb = Double(pixels[index + 2]) / 255
             let hi = max(rr, max(gg, bb))
             let lo = min(rr, min(gg, bb))
-            let sat = hi <= 0 ? 0 : (hi - lo) / hi
-            let weight = (0.2 + sat) * (0.15 + hi * 0.85)
-            r += rr * weight; g += gg * weight; b += bb * weight; weightSum += weight
+            // 整张图的平均色只用于黑白封面的兜底，权重按亮度给，避免纯黑背景吃掉颜色。
+            let neutralWeight = 0.15 + hi * 0.85
+            sumR += rr * neutralWeight
+            sumG += gg * neutralWeight
+            sumB += bb * neutralWeight
+            sumWeight += neutralWeight
+
+            let delta = hi - lo
+            let sat = hi <= 0 ? 0 : delta / hi
+            guard sat >= 0.14, hi >= 0.12 else { continue }
+            var hue: Double
+            if hi == rr {
+                hue = ((gg - bb) / delta).truncatingRemainder(dividingBy: 6)
+            } else if hi == gg {
+                hue = (bb - rr) / delta + 2
+            } else {
+                hue = (rr - gg) / delta + 4
+            }
+            hue /= 6
+            if hue < 0 { hue += 1 }
+            let weight = (0.3 + sat) * (0.2 + hi * 0.8)
+            let bucket = min(bucketCount - 1, Int(hue * Double(bucketCount)))
+            hueWeights[bucket] += weight
+            huePixels[bucket] += 1
+            vivid.append((rr, gg, bb, hue, weight))
         }
-        guard weightSum > 0 else { return nil }
-        r /= weightSum; g /= weightSum; b /= weightSum
-        let base = NSColor(calibratedRed: r, green: g, blue: b, alpha: 1)
+
+        guard sumWeight > 0 else { return nil }
+
+        // 兜底色：整张图的平均色。灰度 / 黑白封面给一个看得见的浅灰，而不是默认蓝。
+        func averageColor() -> NSColor {
+            let r = sumR / sumWeight
+            let g = sumG / sumWeight
+            let b = sumB / sumWeight
+            let average = NSColor(calibratedRed: r, green: g, blue: b, alpha: 1)
+            var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+            average.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+            guard saturation > 0.08 else {
+                return NSColor(calibratedWhite: min(0.92, max(0.62, brightness * 0.95)), alpha: 1)
+            }
+            return NSColor(
+                calibratedHue: hue,
+                saturation: min(1, max(saturation * 1.15, 0.55)),
+                brightness: min(0.92, max(brightness, 0.72)),
+                alpha: 1
+            )
+        }
+
+        guard !vivid.isEmpty else { return averageColor() }
+
+        // 峰值桶加上左右各一桶，抵消 hue 边界把同一片颜色劈成两半。
+        var best = 0
+        var bestScore = -1.0
+        for index in 0..<bucketCount {
+            let prev = hueWeights[(index + bucketCount - 1) % bucketCount]
+            let next = hueWeights[(index + 1) % bucketCount]
+            let score = hueWeights[index] + (prev + next) * 0.5
+            if score > bestScore {
+                bestScore = score
+                best = index
+            }
+        }
+        let totalWeight = hueWeights.reduce(0, +)
+        // 整张图几乎都是灰色、只剩几个彩色噪点时，这一簇不能代表封面。
+        guard huePixels[best] >= 12, hueWeights[best] >= totalWeight * 0.06 else {
+            return averageColor()
+        }
+
+        let center = (Double(best) + 0.5) / Double(bucketCount)
+        var clusterR = 0.0, clusterG = 0.0, clusterB = 0.0, clusterWeight = 0.0
+        for sample in vivid {
+            let distance = abs(sample.hue - center)
+            let hueDistance = min(distance, 1 - distance)
+            guard hueDistance <= 1.5 / Double(bucketCount) else { continue }
+            clusterR += sample.r * sample.weight
+            clusterG += sample.g * sample.weight
+            clusterB += sample.b * sample.weight
+            clusterWeight += sample.weight
+        }
+        guard clusterWeight > 0 else { return averageColor() }
+        let base = NSColor(
+            calibratedRed: clusterR / clusterWeight,
+            green: clusterG / clusterWeight,
+            blue: clusterB / clusterWeight,
+            alpha: 1
+        )
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
         base.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-        // 灰封面上取不到有意义的色相，直接退回默认蓝
-        guard saturation > 0.08 else { return nil }
         return NSColor(
             calibratedHue: hue,
-            saturation: min(1, max(saturation * 1.15, 0.55)),
-            brightness: min(0.95, max(brightness, 0.78)),
+            saturation: min(1, max(saturation * 1.2, 0.58)),
+            brightness: min(0.93, max(brightness * 1.05, 0.72)),
             alpha: 1
         )
     }
