@@ -9,6 +9,8 @@ struct NowPlaying: Equatable {
     var elapsed: Double = 0
     var rate: Double = 0
     var artwork: NSImage?
+    /// MediaRemote 偶尔会给原始封面数据；留着给第三方播放器兜底，不必反复下载。
+    var artworkData: Data?
     /// 外部音源的应用名（网易云留空）。非空表示只检测到"这个应用在出声"，没有曲目信息。
     var appName: String = ""
 
@@ -42,6 +44,7 @@ struct NowPlaying: Equatable {
         if let e = raw["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? Double { np.elapsed = e }
         if let r = raw["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? Double { np.rate = r }
         if let data = raw["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data, !data.isEmpty {
+            np.artworkData = data
             np.artwork = NSImage(data: data)
         }
         // 部分播放器只给 timestamp，用于校准已播时长

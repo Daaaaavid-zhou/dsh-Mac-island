@@ -28,6 +28,8 @@ final class AudioActivity: ObservableObject {
 
     /// 当前正在出声的应用；nil 表示没有（或只有基线进程）。
     @Published private(set) var current: Source?
+    /// 当前来源开始出声的时间；用来比较同时播放时谁最后开始。
+    @Published private(set) var currentStartedAt: Date?
 
     /// 最近用过的外部播放源（不含网易云，网易云由 CDP 单独管理）。
     /// 只存 bundleID 与名字，图标按需取，避免把 NSImage 序列化。
@@ -160,7 +162,10 @@ final class AudioActivity: ObservableObject {
         }
 
         guard let pid = best?.pid, let info = infos[pid] else {
-            if current != nil { current = nil }
+            if current != nil {
+                current = nil
+                currentStartedAt = nil
+            }
             return
         }
         if current?.pid == pid {
@@ -168,6 +173,7 @@ final class AudioActivity: ObservableObject {
             return
         }
         ensureAccessibility()
+        currentStartedAt = best!.time
         current = Source(pid: pid, bundleID: info.bundleID, name: info.name,
                          title: nil, icon: icon(for: info))
         recordRecent(bundleID: info.bundleID, name: info.name)
@@ -276,12 +282,12 @@ private enum AudioScanner {
         "com.apple.QuickTimePlayerX",
         "com.apple.TV",
         "com.apple.podcasts",
-        "com.tencent.QQMusic",
+        "com.tencent.QQMusicMac",
         "com.spotify.client",
         "com.colliderli.iina",
         "org.videolan.vlc",
         "com.bilibili.bilibiliPC",
-        "com.tencent.kugou",
+        "com.kugou.mac.Music",
         "com.kuwo.mac",
         // 浏览器播放网页视频 / 音频也算媒体
         "com.google.Chrome",

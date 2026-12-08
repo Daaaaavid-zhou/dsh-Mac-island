@@ -7,6 +7,7 @@ struct ScriptedTrack: Equatable {
     enum Kind: String {
         case appleMusic
         case spotify
+        case mediaRemote
     }
 
     let kind: Kind
@@ -18,8 +19,18 @@ struct ScriptedTrack: Equatable {
     var elapsed: Double = 0
     var playing = false
     var artworkURL: URL?
+    /// MediaRemote 直接给的封面原图（QQ/酷狗偶尔会给），优先于网络搜索。
+    var artworkData: Data?
 
     var hasTrack: Bool { !title.isEmpty && duration > 0.5 }
+}
+
+/// 三个脚本源共用的控制接口；MediaRemote 源没有 AppleScript，但控制语义一致。
+protocol ScriptedRemoteControlling {
+    func toggle()
+    func next()
+    func previous()
+    func seek(to seconds: Double)
 }
 
 /// 通过 AppleScript 读 Apple Music / Spotify 的当前曲目，并发送播放控制。
@@ -40,6 +51,7 @@ final class ScriptedMusicRemote {
         switch kind {
         case .appleMusic: return "com.apple.Music"
         case .spotify: return "com.spotify.client"
+        case .mediaRemote: return ""
         }
     }
 
@@ -47,6 +59,7 @@ final class ScriptedMusicRemote {
         switch kind {
         case .appleMusic: return "Music"
         case .spotify: return "Spotify"
+        case .mediaRemote: return ""
         }
     }
 
@@ -161,6 +174,8 @@ final class ScriptedMusicRemote {
               end try
             end tell
             """
+        case .mediaRemote:
+            return ""
         case .spotify:
             return """
             tell application "Spotify"

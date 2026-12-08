@@ -7,6 +7,7 @@ final class MediaRemoteBridge {
 
     typealias GetInfoFn = @convention(c) (DispatchQueue, @escaping ([String: Any]) -> Void) -> Void
     typealias GetBoolFn = @convention(c) (DispatchQueue, @escaping (Bool) -> Void) -> Void
+    typealias GetDisplayFn = @convention(c) (DispatchQueue, @escaping @convention(block) (CFString?) -> Void) -> Void
     typealias SendCommandFn = @convention(c) (Int32, NSDictionary?) -> Void
     typealias RegisterFn = @convention(c) (DispatchQueue) -> Void
     typealias SetElapsedFn = @convention(c) (Double) -> Void
@@ -14,6 +15,7 @@ final class MediaRemoteBridge {
     private let handle: UnsafeMutableRawPointer?
     private let getInfoFn: GetInfoFn?
     private let getIsPlayingFn: GetBoolFn?
+    private let getDisplayFn: GetDisplayFn?
     private let sendCommandFn: SendCommandFn?
     private let setElapsedFn: SetElapsedFn?
 
@@ -43,6 +45,7 @@ final class MediaRemoteBridge {
 
         getInfoFn = sym("MRMediaRemoteGetNowPlayingInfo", GetInfoFn.self)
         getIsPlayingFn = sym("MRMediaRemoteGetNowPlayingApplicationIsPlaying", GetBoolFn.self)
+        getDisplayFn = sym("MRMediaRemoteGetNowPlayingApplicationDisplayID", GetDisplayFn.self)
         sendCommandFn = sym("MRMediaRemoteSendCommand", SendCommandFn.self)
         setElapsedFn = sym("MRMediaRemoteSetElapsedTime", SetElapsedFn.self)
 
@@ -59,6 +62,14 @@ final class MediaRemoteBridge {
     func fetchIsPlaying(_ completion: @escaping (Bool) -> Void) {
         guard let fn = getIsPlayingFn else { completion(false); return }
         fn(DispatchQueue.main, completion)
+    }
+
+    /// 当前 Now Playing 应用的 bundle id（QQ音乐 / 酷狗等）。
+    func fetchDisplayID(_ completion: @escaping (String?) -> Void) {
+        guard let fn = getDisplayFn else { completion(nil); return }
+        fn(DispatchQueue.main) { value in
+            completion(value as String?)
+        }
     }
 
     func send(_ command: Command) {

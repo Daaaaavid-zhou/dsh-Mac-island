@@ -5,6 +5,8 @@ struct NetEaseSong {
     let name: String
     let artist: String
     let duration: Double
+    /// 云搜索返回 al.picUrl，旧接口返回 album.picUrl；第三方播放器没有封面时用它兜底。
+    let coverURL: String?
 }
 
 /// 网易云公开接口（匿名可用，必须带 Referer，否则 403）。
@@ -90,11 +92,13 @@ enum NetEaseClient {
         guard let id = songID(s["id"]) else { return nil }
         let artists = (s["ar"] as? [[String: Any]]) ?? (s["artists"] as? [[String: Any]]) ?? []
         let names = artists.compactMap { $0["name"] as? String }
+        let album = (s["al"] as? [String: Any]) ?? (s["album"] as? [String: Any])
         return NetEaseSong(
             id: id,
             name: s["name"] as? String ?? "",
             artist: names.joined(separator: "/"),
-            duration: milliseconds(s["dt"] ?? s["duration"]) / 1000
+            duration: milliseconds(s["dt"] ?? s["duration"]) / 1000,
+            coverURL: album?["picUrl"] as? String
         )
     }
 

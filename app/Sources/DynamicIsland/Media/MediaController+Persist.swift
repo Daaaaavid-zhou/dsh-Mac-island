@@ -33,11 +33,12 @@ extension MediaController {
                 }
                 self.preferredID = nil
             } else {
-                if let activity, activity.bundleID == preferredID {
+                if let activity, activity.bundleID == preferredID,
+                   activityIsPlaying(activity) {
                     applyActivity(activity)
                     return
                 }
-                if let track = scriptedTrack(for: preferredID), track.hasTrack,
+                if let track = scriptedTrack(for: preferredID), track.hasTrack, track.playing,
                    isRunningMediaPlayer(preferredID) {
                     applyScripted(track)
                     return
@@ -54,20 +55,34 @@ extension MediaController {
             }
         }
 
-        // 谁在出声就用谁：网易云在播就用它（有封面、歌词和控制），否则用刚出声的应用
-        if let state, state.hasTrack, state.playing {
-            applyNetease(state)
-            return
+        let now = Date()
+        notePlayback("netease", playing: state?.hasTrack == true && state?.playing == true, at: now)
+        for track in [latestAppleMusic, latestSpotify, latestThirdParty, scriptedHold] {
+            guard let track else { continue }
+            notePlayback(track.bundleID, playing: track.hasTrack && track.playing, at: now)
         }
-        // Apple Music / Spotify 正在播放时优先于普通外部源：脚本能拿到完整曲目和封面。
-        if let track = scriptedHold, track.playing {
-            applyScripted(track)
-            return
+        if let biliPlaying = currentBiliPlaying() {
+            notePlayback(BiliRemote.bundleID, playing: biliPlaying, at: now)
         }
-        if let activity {
-            // 脚本源暂停后 CoreAudio 还会把它当成短暂出声；这时留给下面的暂停态。
-            let pausedScripted = scriptedTrack(for: activity.bundleID).map { !$0.playing } ?? false
-            if !pausedScripted {
+
+        // 谁在出声就用谁；多个源同时出声时，用最后开始播放的那个。
+        if let audibleID = mostRecentAudibleSource() {
+            if audibleID == "netease", let state {
+                applyNetease(state)
+                return
+            }
+            if audibleID == BiliRemote.bundleID,
+               let activity, activity.bundleID == audibleID {
+                applyActivity(activity)
+                return
+            }
+            let track = scriptedTrack(for: audibleID)
+                ?? (scriptedHold?.bundleID == audibleID ? scriptedHold : nil)
+            if let track, track.hasTrack, track.playing {
+                applyScripted(track)
+                return
+            }
+            if let activity, activity.bundleID == audibleID {
                 applyActivity(activity)
                 return
             }
@@ -77,6 +92,84 @@ extension MediaController {
         // 只有所有媒体播放器都退出了，才回到「暂未播放 / 播放源」空态。
         if applyPausedFallback() { return }
         clearNowPlaying()
+    }
+
+    /// 记录一个源开始/停止播放，供「同时播放时最后开始者优先」排序。
+    func notePlayback(_ id: String, playing: Bool, at now: Date) {
+        let wasPlaying = sourceWasPlaying[id] ?? false
+        if playing {
+            if !wasPlaying || sourceStartedAt[id] == nil {
+                sourceStartedAt[id] = now
+            }
+        } else {
+            sourceStartedAt[id] = nil
+        }
+        sourceWasPlaying[id] = playing
+    }
+
+    /// B站是否真的在出声：优先信 MediaRemote 的权威状态，取不到时退回岛内状态。
+    func currentBiliPlaying() -> Bool? {
+        let id = BiliRemote.bundleID
+        guard isRunningMediaPlayer(id) else { return nil }
+        MediaRemoteHelper.shared.startIfNeeded()
+        let latest = MediaRemoteHelper.shared.latest
+        if let latest, latest.display == id {
+            return latest.isPlaying
+        }
+        if latestActivity?.bundleID == id {
+            if currentSourceID == id, nowPlaying.hasTrack {
+                return nowPlaying.rate > 0.01
+            }
+            // helper 已有数据但 Now Playing 是别的应用：B站不是当前出声源，
+            // 不能只凭 CoreAudio 的残留活动判为在播，否则会挡住真正在播的源。
+            return latest == nil
+        }
+        return nil
+    }
+
+    func isScriptedSource(_ bundleID: String) -> Bool {
+        bundleID == appleMusic.bundleID || bundleID == spotify.bundleID
+            || MediaRemoteMusicRemote.supportedBundleIDs.contains(bundleID)
+    }
+
+    func activityIsPlaying(_ activity: AudioActivity.Source) -> Bool {
+        if activity.bundleID == BiliRemote.bundleID {
+            return currentBiliPlaying() ?? true
+        }
+        if let track = scriptedTrack(for: activity.bundleID) {
+            return track.playing
+        }
+        return true
+    }
+
+    /// 所有正在出声的候选源，按开始播放时间选最后一个。
+    func mostRecentAudibleSource() -> String? {
+        var candidates: [String: Date] = [:]
+        func consider(_ id: String, at time: Date) {
+            if let old = candidates[id], old > time { return }
+            candidates[id] = time
+        }
+
+        if let state = latestNetease, state.hasTrack, state.playing,
+           let at = sourceStartedAt["netease"] {
+            consider("netease", at: at)
+        }
+        for track in [latestAppleMusic, latestSpotify, latestThirdParty, scriptedHold] {
+            guard let track, track.hasTrack, track.playing,
+                  isRunningMediaPlayer(track.bundleID),
+                  let at = sourceStartedAt[track.bundleID] else { continue }
+            consider(track.bundleID, at: at)
+        }
+        if let at = sourceStartedAt[BiliRemote.bundleID], currentBiliPlaying() == true {
+            consider(BiliRemote.bundleID, at: at)
+        }
+        if let activity = latestActivity {
+            let id = activity.bundleID
+            if id != BiliRemote.bundleID, !isScriptedSource(id) {
+                consider(id, at: AudioActivity.shared.currentStartedAt ?? Date())
+            }
+        }
+        return candidates.max(by: { $0.value < $1.value })?.key
     }
 
     /// 暂停兜底：当前源还在运行就保留它，否则找仍在运行的网易云 / 脚本播放器。

@@ -96,7 +96,12 @@ final class CapsuleModel: ObservableObject {
 
     func openLink() {
         guard case .link(let url) = content else { return }
-        NSWorkspace.shared.open(url)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open(url, configuration: configuration) { app, error in
+            DebugLog.line("openLink done app=\(app?.localizedName ?? "nil") pid=\(app?.processIdentifier ?? -1) err=\(error?.localizedDescription ?? "nil")")
+            app?.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        }
         clearLink()
     }
 
@@ -134,11 +139,27 @@ final class CapsuleModel: ObservableObject {
         guard types.isDisjoint(with: ignoredTypes) else { return }
 
         guard let raw = pasteboard.string(forType: .string) else { return }
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count <= 2048,
-              let url = URL(string: text),
-              isWebURL(url) else { return }
+        guard let url = linkCandidate(from: raw) else { return }
         setLink(url)
+    }
+
+    /// 剪贴板里可能只有一条链接，也可能是「【标题】 https://... 复制打开」这类分享文案。
+    /// 先按整串解析，失败再用 NSDataDetector 在文本里找第一个 http/https 链接。
+    private func linkCandidate(from raw: String) -> URL? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+
+        if text.count <= 2048, let url = URL(string: text), isWebURL(url) {
+            return url
+        }
+
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue),
+              let match = detector.firstMatch(in: text, options: [], range: range),
+              let url = match.url,
+              isWebURL(url) else { return nil }
+        guard url.absoluteString.count <= 2048 else { return nil }
+        return url
     }
 
     private func setLink(_ url: URL) {

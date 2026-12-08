@@ -1,8 +1,9 @@
 import AppKit
 import Combine
 
-/// 统一数据源：谁在出声就用谁——手动选过的源优先，其次是正在播放的网易云
-/// （封面、歌词、控制都全），再其次是刚出声的任意应用；没有任何应用出声时就清空。
+/// 统一数据源：谁在出声就用谁——手动选过的源优先，其次所有正在播放的源里
+/// 最后开始播放的那个（网易云/脚本播放器/B站/普通外部应用一起比较）；
+/// 没有任何应用出声时保留暂停画面。
 @MainActor
 final class MediaController: ObservableObject {
     static let shared = MediaController()
@@ -60,7 +61,13 @@ final class MediaController: ObservableObject {
     var scriptedTimer: Timer?
     var latestAppleMusic: ScriptedTrack?
     var latestSpotify: ScriptedTrack?
+    /// QQ音乐 / 酷狗：MediaRemote 只暴露当前一个 Now Playing 应用。
+    var latestThirdParty: ScriptedTrack?
     var scriptedHold: ScriptedTrack?
+    /// 每个声音源开始播放的时间；同一源暂停后重新播放会刷新。
+    var sourceStartedAt: [String: Date] = [:]
+    /// 上一个采样里各源是否在播放，用来识别 false -> true 的起点。
+    var sourceWasPlaying: [String: Bool] = [:]
     var scriptedPolling = false
     var usingScripted = false
     var artworkKey = ""
@@ -75,10 +82,10 @@ final class MediaController: ObservableObject {
         "com.apple.QuickTimePlayerX",
         "com.apple.TV",
         "com.apple.podcasts",
-        "com.tencent.QQMusic",
+        "com.tencent.QQMusicMac",
+        "com.kugou.mac.Music",
         "com.colliderli.iina",
         "org.videolan.vlc",
-        "com.tencent.kugou",
         "com.kuwo.mac"
     ]
     static let mediaPlayerBundles = Set(mediaPlayerOrder)
@@ -124,7 +131,8 @@ final class MediaController: ObservableObject {
 
         startScriptedPolling()
 
-        // MediaRemote 在这台机器上拿不到数据，没必要每秒钟问一次；放大到 30 秒兜底即可
+        // 通用 MediaRemote 只作兜底；三家音乐客户端走 startScriptedPolling 的高频轮询。
+        // 这里放大到 30 秒，避免和脚本源抢同一个 Now Playing。
         let poll = Timer(timeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated { MediaController.shared.refresh() }
         }

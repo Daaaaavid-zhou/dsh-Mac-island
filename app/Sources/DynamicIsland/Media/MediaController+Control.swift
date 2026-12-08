@@ -118,9 +118,12 @@ extension MediaController {
         scheduleRefresh(delay: 0.5)
     }
 
-    var activeScriptedRemote: ScriptedMusicRemote? {
+    var activeScriptedRemote: ScriptedRemoteControlling? {
         if currentSourceID == appleMusic.bundleID { return appleMusic }
         if currentSourceID == spotify.bundleID { return spotify }
+        if MediaRemoteMusicRemote.supportedBundleIDs.contains(currentSourceID) {
+            return MediaRemoteMusicRemote.shared
+        }
         return nil
     }
 

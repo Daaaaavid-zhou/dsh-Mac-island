@@ -22,13 +22,32 @@ extension MediaController {
     }
 
     func refreshBili() {
-        guard currentSourceID == BiliRemote.bundleID, let snapshot = BiliRemote.shared.snapshot() else { return }
+        guard currentSourceID == BiliRemote.bundleID else { return }
+        // B站自己的 AX 时间在暂停后可能还会短暂走动，单靠位移判断会把暂停误判成播放。
+        // 系统 Now Playing 的 isPlaying 更可靠，也让暂停后按钮能马上变成播放三角。
+        MediaRemoteHelper.shared.startIfNeeded()
+        let helperPlaying: Bool? = {
+            guard let latest = MediaRemoteHelper.shared.latest,
+                  latest.display == BiliRemote.bundleID
+            else { return nil }
+            return latest.isPlaying
+        }()
+        guard let snapshot = BiliRemote.shared.snapshot() else {
+            if let helperPlaying, nowPlaying.rate != (helperPlaying ? 1 : 0) {
+                nowPlaying.rate = helperPlaying ? 1 : 0
+                baseElapsed = nowPlaying.elapsed
+                baseStamp = Date()
+            }
+            return
+        }
         let now = Date()
         var next = nowPlaying
         next.duration = snapshot.duration
         next.elapsed = snapshot.elapsed
-        // 用两次采样的位移判断播放/暂停；跳转会产生大跳变，不参与判断。
-        if let last = lastBiliElapsed, let stamp = lastBiliStamp {
+        if let helperPlaying {
+            next.rate = helperPlaying ? 1 : 0
+        } else if let last = lastBiliElapsed, let stamp = lastBiliStamp {
+            // 助手还没起来时退回位移判断；跳转会产生大跳变，不参与判断。
             let interval = now.timeIntervalSince(stamp)
             let delta = snapshot.elapsed - last
             if interval > 0.4, abs(delta) < 5 {

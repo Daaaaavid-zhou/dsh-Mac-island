@@ -43,8 +43,11 @@ final class BiliRemote {
     /// 暂停 / 继续：AXPress 不需要把 B站切到前台。
     @discardableResult
     func toggle() -> Bool {
+        // B站页面切换视频后，旧的 AX 元素可能还挂着；每次按下都重新定位，避免按到失效按钮。
+        cached = nil
         guard let target = locate() else { return false }
         let result = AXUIElementPerformAction(target.button, kAXPressAction as CFString)
+        if result != .success { cached = nil }
         return result == .success
     }
 
@@ -86,7 +89,7 @@ final class BiliRemote {
         for window in windows.reversed() {
             if firstPlayButton(in: window) != nil { return window }
         }
-        return windows.first
+        return nil
     }
 
     private func firstPlayButton(in root: AXUIElement) -> AXUIElement? {
@@ -97,7 +100,7 @@ final class BiliRemote {
             index += 1
             if depth > 30 { continue }
             if string(element, kAXRoleAttribute as String) == kAXButtonRole as String,
-               string(element, kAXDescriptionAttribute as String).contains("播放") {
+               string(element, kAXDescriptionAttribute as String).trimmingCharacters(in: .whitespacesAndNewlines) == "播放/暂停" {
                 return element
             }
             for child in children(of: element) {
@@ -108,7 +111,7 @@ final class BiliRemote {
     }
 
     private func validRow(_ target: Target) -> AXUIElement? {
-        guard string(target.button, kAXDescriptionAttribute as String).contains("播放"),
+        guard string(target.button, kAXDescriptionAttribute as String).trimmingCharacters(in: .whitespacesAndNewlines) == "播放/暂停",
               timeTexts(in: target.row).count >= 2
         else { return nil }
         return target.row

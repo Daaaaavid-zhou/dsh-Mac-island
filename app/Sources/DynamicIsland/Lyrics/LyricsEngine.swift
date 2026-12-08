@@ -11,6 +11,11 @@ final class LyricsEngine: ObservableObject {
     @Published private(set) var unavailable = false
     @Published private(set) var matchedTitle = ""
 
+    private struct ResolvedLyrics {
+        let title: String
+        let lines: [LyricLine]
+    }
+
     private var cache: [String: [LyricLine]] = [:]
     private var cacheOrder: [String] = []
     private let cacheLimit = 30
@@ -72,26 +77,55 @@ final class LyricsEngine: ObservableObject {
         unavailable = false
         loading = true
 
-        searchMatch(title: title, artist: artist) { [weak self] match in
+        resolveNetEase(title: title, artist: artist) { [weak self] result in
             guard let self else { return }
-            guard let match else {
-                DebugLog.line("lyrics no match title=\(title) artist=\(artist)")
-                Task { @MainActor in self.finish(key: key, lines: []) }
+            if let result {
+                self.apply(result, key: key)
                 return
             }
-            NetEaseClient.fetchLyric(id: match.id) { raw in
-                let parsed = raw.map { LRCParser.parse($0) } ?? []
-                let usable = LRCParser.isPlaceholder(parsed) ? [] : parsed
-                DebugLog.line("lyrics lyric id=\(match.id) raw=\(raw?.count ?? 0) usable=\(usable.count)")
-                Task { @MainActor in
-                    self.matchedTitle = match.name
-                    self.finish(key: key, lines: usable)
+            self.resolveQQ(title: title, artist: artist) { [weak self] qq in
+                guard let self else { return }
+                if let qq {
+                    self.apply(qq, key: key)
+                    return
+                }
+                self.resolveKugou(title: title, artist: artist) { [weak self] kugou in
+                    guard let self else { return }
+                    if let kugou {
+                        self.apply(kugou, key: key)
+                    } else {
+                        self.finish(key: key, lines: [])
+                    }
                 }
             }
         }
     }
 
     private func searchMatch(title: String, artist: String, completion: @escaping (NetEaseSong?) -> Void) {
+        let unique = queries(title: title, artist: artist)
+        func attempt(_ index: Int) {
+            guard index < unique.count else {
+                completion(nil)
+                return
+            }
+            let query = unique[index]
+            NetEaseClient.search(query) { songs in
+                if let match = NetEaseClient.bestMatch(title: title, artist: artist, in: songs) {
+                    completion(match)
+                    return
+                }
+                attempt(index + 1)
+            }
+        }
+        attempt(0)
+    }
+
+    private func apply(_ result: ResolvedLyrics, key: String) {
+        matchedTitle = result.title
+        finish(key: key, lines: result.lines)
+    }
+
+    private func queries(title: String, artist: String) -> [String] {
         var queries: [String] = []
         queries.append(artist.isEmpty ? title : "\(title) \(artist)")
 
@@ -106,22 +140,75 @@ final class LyricsEngine: ObservableObject {
         }
 
         var seen = Set<String>()
-        let unique = queries.filter { !$0.isEmpty && seen.insert($0).inserted }
+        return queries.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    private func resolveNetEase(title: String, artist: String, completion: @escaping (ResolvedLyrics?) -> Void) {
+        searchMatch(title: title, artist: artist) { match in
+            guard let match else {
+                Task { @MainActor in completion(nil) }
+                return
+            }
+            NetEaseClient.fetchLyric(id: match.id) { raw in
+                let parsed = raw.map { LRCParser.parse($0) } ?? []
+                let usable = LRCParser.isPlaceholder(parsed) ? [] : parsed
+                let result = usable.isEmpty ? nil : ResolvedLyrics(title: match.name, lines: usable)
+                Task { @MainActor in completion(result) }
+            }
+        }
+    }
+
+    private func resolveQQ(title: String, artist: String, completion: @escaping (ResolvedLyrics?) -> Void) {
+        let unique = queries(title: title, artist: artist)
         func attempt(_ index: Int) {
             guard index < unique.count else {
-                completion(nil)
+                Task { @MainActor in completion(nil) }
                 return
             }
             let query = unique[index]
-            DebugLog.line("lyrics search q=\(query)")
-            NetEaseClient.search(query) { songs in
-                DebugLog.line("lyrics search q=\(query) songs=\(songs.count)")
-                if let match = NetEaseClient.bestMatch(title: title, artist: artist, in: songs) {
-                    DebugLog.line("lyrics match id=\(match.id) name=\(match.name) artist=\(match.artist)")
-                    completion(match)
+            QQMusicClient.search(query) { songs in
+                guard let match = QQMusicClient.bestMatch(title: title, artist: artist, in: songs) else {
+                    attempt(index + 1)
                     return
                 }
-                attempt(index + 1)
+                QQMusicClient.fetchLyric(mid: match.mid) { raw in
+                    let parsed = raw.map { LRCParser.parse($0) } ?? []
+                    let usable = LRCParser.isPlaceholder(parsed) ? [] : parsed
+                    if usable.isEmpty {
+                        attempt(index + 1)
+                        return
+                    }
+                    let result = ResolvedLyrics(title: match.name, lines: usable)
+                    Task { @MainActor in completion(result) }
+                }
+            }
+        }
+        attempt(0)
+    }
+
+    private func resolveKugou(title: String, artist: String, completion: @escaping (ResolvedLyrics?) -> Void) {
+        let unique = queries(title: title, artist: artist)
+        func attempt(_ index: Int) {
+            guard index < unique.count else {
+                Task { @MainActor in completion(nil) }
+                return
+            }
+            let query = unique[index]
+            KugouLyricClient.search(query) { candidates in
+                guard let match = KugouLyricClient.bestMatch(title: title, artist: artist, in: candidates) else {
+                    attempt(index + 1)
+                    return
+                }
+                KugouLyricClient.fetchLyric(candidate: match) { raw in
+                    let parsed = raw.map { LRCParser.parse($0) } ?? []
+                    let usable = LRCParser.isPlaceholder(parsed) ? [] : parsed
+                    if usable.isEmpty {
+                        attempt(index + 1)
+                        return
+                    }
+                    let result = ResolvedLyrics(title: match.name, lines: usable)
+                    Task { @MainActor in completion(result) }
+                }
             }
         }
         attempt(0)

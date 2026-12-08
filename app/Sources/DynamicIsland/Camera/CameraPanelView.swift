@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 /// 展开态相机面板：取景框可拖出岛体，快门、最近照片和归档入口留在右侧。
@@ -225,6 +226,7 @@ struct CameraPreviewSurface: View {
                 Image(nsImage: frame)
                     .resizable()
                     .scaledToFill()
+                    .scaleEffect(state.previewZoom)
             } else {
                 placeholder
             }
@@ -340,6 +342,11 @@ private final class CameraWindowDragView: NSView {
         let point = window.convertPoint(toScreen: event.locationInWindow)
         CameraPreviewWindowController.shared.beginWindowDrag(at: point)
     }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard event.momentumPhase.isEmpty else { return }
+        CameraPanelState.shared.adjustPreviewZoom(by: event.zoomScrollDelta)
+    }
 }
 
 private final class PreviewTearOffView: NSView {
@@ -356,6 +363,11 @@ private final class PreviewTearOffView: NSView {
         let rectInWindow = convert(bounds, to: nil)
         let point = window.convertPoint(toScreen: event.locationInWindow)
         onPress?(window.convertToScreen(rectInWindow), point)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard event.momentumPhase.isEmpty else { return }
+        CameraPanelState.shared.adjustPreviewZoom(by: event.zoomScrollDelta)
     }
 }
 
@@ -375,41 +387,34 @@ struct CameraThumbnailButton: View {
     }
 
     var body: some View {
-        Image(nsImage: image)
-            .resizable()
-            .scaledToFill()
+        ZStack {
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .stroke(Color.white.opacity(0.62), lineWidth: 1)
+                )
+                .allowsHitTesting(false)
+
+            // 用 AppKit 接收按下、再用控制器自己的本地监听接管拖动。
+            // 岛在拖动中途收起、SwiftUI 视图被移除时，拖动和最后的落点判断仍然继续。
+            CameraThumbnailInteractionView(
+                shot: shot,
+                image: image,
+                container: container,
+                size: size
+            )
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(Color.white.opacity(0.62), lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .offset(x: baseX + offset.width, y: baseY + offset.height)
-            .onTapGesture {
-                NSWorkspace.shared.open(shot)
-            }
-            .gesture(
-                DragGesture(minimumDistance: 2)
-                    .onChanged { value in
-                        if !state.draggingThumbnail {
-                            state.thumbnailStart = offset
-                            state.draggingThumbnail = true
-                        }
-                        let proposed = CGSize(
-                            width: state.thumbnailStart.width + value.translation.width,
-                            height: state.thumbnailStart.height + value.translation.height
-                        )
-                        state.thumbnailOffset = Self.clamp(proposed, container: container, size: size)
-                    }
-                    .onEnded { _ in
-                        state.draggingThumbnail = false
-                    }
-            )
-            .help("拖动换个位置；单击打开最近照片")
+        }
+        .frame(width: size, height: size)
+        .offset(x: baseX + offset.width, y: baseY + offset.height)
+        .help("拖出为独立照片；岛内拖动换位置；单击打开原图")
     }
 
-    private static func clamp(_ value: CGSize, container: CGSize, size: CGFloat) -> CGSize {
+    static func clamp(_ value: CGSize, container: CGSize, size: CGFloat) -> CGSize {
         let maxX = max(-9, container.width - size - 9)
         let minY = -max(0, container.height - size - 9)
         return CGSize(
@@ -425,7 +430,19 @@ final class CameraPanelState: ObservableObject {
 
     @Published var thumbnailOffset = CGSize.zero
     @Published var draggingThumbnail = false
+    @Published var previewZoom: CGFloat = 1
     var thumbnailStart = CGSize.zero
+
+    static let zoomRange: ClosedRange<CGFloat> = 1...3
+
+    /// 滚轮调整取景缩放：1×–3×，正数放大、负数缩小。
+    func adjustPreviewZoom(by delta: CGFloat) {
+        guard abs(delta) > 0.01 else { return }
+        let next = min(Self.zoomRange.upperBound, max(Self.zoomRange.lowerBound, previewZoom * exp(delta * 0.01)))
+        guard abs(next - previewZoom) > 0.001 else { return }
+        DebugLog.line("camera zoom " + String(format: "%.2f", next) + " delta=" + String(format: "%.1f", delta))
+        withAnimation(.easeOut(duration: 0.12)) { previewZoom = next }
+    }
 
     private init() {}
 }
@@ -444,5 +461,12 @@ private final class CameraFlashState: ObservableObject {
                 self.flash = false
             }
         }
+    }
+}
+
+private extension NSEvent {
+    /// 触控板按像素给增量，滚轮按行给增量；统一成同一量级再喂给缩放。
+    var zoomScrollDelta: CGFloat {
+        hasPreciseScrollingDeltas ? scrollingDeltaY : deltaY * 12
     }
 }
