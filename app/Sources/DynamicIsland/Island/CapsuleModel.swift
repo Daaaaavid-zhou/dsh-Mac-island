@@ -11,8 +11,8 @@ enum CapsuleContent: Equatable {
 /// 收起态胶囊的数据源。
 ///
 /// - 剪贴板里新复制的 http(s) 链接会在 10 秒内优先显示，点击用默认浏览器打开；
-/// - 没有链接时显示当前播放歌曲的当前歌词行；
-/// - 暂停、外部音源、没有歌词，或设置里关掉「歌词胶囊」时隐藏。
+/// - 没有链接时显示当前播放歌曲的当前歌词行；没有歌词时回退显示歌名/歌手；
+/// - 暂停、外部音源，或设置里关掉「歌词胶囊」时隐藏。
 @MainActor
 final class CapsuleModel: ObservableObject {
     static let shared = CapsuleModel()
@@ -85,13 +85,21 @@ final class CapsuleModel: ObservableObject {
         }
 
         let track = media.nowPlaying
-        guard track.isPlaying, track.hasTrack, !track.isExternal, !lyrics.lines.isEmpty else {
+        guard track.isPlaying, track.hasTrack, !track.isExternal else {
             content = .hidden
             return
         }
 
+        // 歌词还没到、匹配失败，或当前是纯伴奏行时，至少显示歌名/歌手，
+        // 不要让收起态只剩一张封面。
+        let fallback = track.artist.isEmpty ? track.title : "\(track.title) · \(track.artist)"
+        guard !lyrics.lines.isEmpty else {
+            content = .lyric(fallback)
+            return
+        }
+
         let line = currentLine(at: track.elapsed)
-        content = line.isEmpty ? .hidden : .lyric(line)
+        content = line.isEmpty ? .lyric(fallback) : .lyric(line)
     }
 
     func openLink() {

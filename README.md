@@ -79,7 +79,7 @@ dsh plugin --profile web add github:Daaaaavid-zhou/dsh-Mac-island
 
 ### 方式二：独立 App（DMG）
 
-从 [Releases](https://github.com/Daaaaavid-zhou/dsh-Mac-island/releases/latest) 下载 `DynamicIsland-0.5.79.dmg`，打开后把 `DynamicIsland` 拖进「应用程序」。
+从 [Releases](https://github.com/Daaaaavid-zhou/dsh-Mac-island/releases/latest) 下载 `DynamicIsland-0.5.80.dmg`，打开后把 `DynamicIsland` 拖进「应用程序」。
 
 独立版不要求安装或运行 DeepSeek Harness。AI 任务面板保留：DSH 任务读本机 `~/.dsh` 会话缓存，装了 DSH 就能看到；ChatGPT 任务读本地 Codex 日志；其他已安装的 AI 客户端在面板里显示入口。
 

@@ -33,11 +33,25 @@ final class MediaRemoteHelper {
     private var terminating = false
     private var restartWork: DispatchWorkItem?
     private var pendingCommands: [String] = []
+    private var startedAt: Date?
+    private var storedAt: Date?
 
     var latest: MediaRemoteHelperSnapshot? {
         lock.lock()
         defer { lock.unlock() }
         return stored
+    }
+
+    /// 助手进程还活着，但已经太久没有吐出任何快照（或从未吐过）。
+    /// 系统 MediaRemote 偶尔会在切换播放器后把回调挂住，此时重启助手即可恢复。
+    var needsRestart: Bool {
+        lock.lock()
+        let started = startedAt
+        let last = storedAt
+        lock.unlock()
+        guard let started, Date().timeIntervalSince(started) > 6 else { return false }
+        guard let last else { return true }
+        return Date().timeIntervalSince(last) > 4
     }
 
     private init() {
@@ -70,6 +84,20 @@ final class MediaRemoteHelper {
         }
     }
 
+    /// 重启读数据的 swift 助手；进程退出后由 helperDidExit 统一拉起。
+    func restart() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.terminating, let task = self.process else { return }
+            self.input?.closeFile()
+            self.input = nil
+            self.lock.lock()
+            self.stored = nil
+            self.storedAt = nil
+            self.lock.unlock()
+            task.terminate()
+        }
+    }
+
     func stop() {
         terminating = true
         restartWork?.cancel()
@@ -81,6 +109,8 @@ final class MediaRemoteHelper {
         process = nil
         lock.lock()
         stored = nil
+        storedAt = nil
+        startedAt = nil
         lock.unlock()
     }
 
@@ -119,6 +149,9 @@ final class MediaRemoteHelper {
         process = task
         input = inputPipe.fileHandleForWriting
         starting = false
+        lock.lock()
+        startedAt = Date()
+        lock.unlock()
         flushPendingCommands()
         outputPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -143,6 +176,8 @@ final class MediaRemoteHelper {
         input = nil
         lock.lock()
         stored = nil
+        storedAt = nil
+        startedAt = nil
         lock.unlock()
         guard !terminating else { return }
         scheduleRestart()
@@ -169,6 +204,7 @@ final class MediaRemoteHelper {
             }
             lock.lock()
             stored = snapshot
+            storedAt = Date()
             lock.unlock()
         }
     }

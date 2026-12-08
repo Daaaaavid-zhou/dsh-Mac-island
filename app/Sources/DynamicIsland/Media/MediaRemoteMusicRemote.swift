@@ -13,6 +13,7 @@ final class MediaRemoteMusicRemote: ScriptedRemoteControlling {
     ]
 
     private let helper = MediaRemoteHelper.shared
+    private var lastRestart = Date.distantPast
 
     private init() {}
 
@@ -31,6 +32,14 @@ final class MediaRemoteMusicRemote: ScriptedRemoteControlling {
             return
         }
         helper.startIfNeeded()
+        // 助手进程活着但长时间没有输出时，系统回调多半已经挂住；
+        // 重启一次比一直退化成「外部音源」更可靠，15 秒内最多重启一次。
+        if helper.needsRestart, Date().timeIntervalSince(lastRestart) > 15 {
+            lastRestart = Date()
+            helper.restart()
+            completion(nil)
+            return
+        }
         guard let snapshot = helper.latest, snapshot.hasTrack else {
             completion(nil)
             return
