@@ -238,6 +238,18 @@ codesign --verify --strict vendor/DynamicIsland.app && npm pack
 
 用固定证书而不是 ad-hoc 的意义：TCC 的 designated requirement 绑定在这里，重新构建不会让日历授权失效。
 
+## 发布前检查
+
+每次上线前先对齐辅设计的改动，再构建和发版。不能只挑本次 bug 相关的文件同步，从下一版开始按下面的顺序执行。
+
+1. 在主仓库拉最新 `main`，确认工作区干净，跑 `scripts/drift-check.sh`，并记下上次发布 tag。
+2. 看 `git log --oneline <上次发布tag>..HEAD`，把所有 `[辅设计]` 提交涉及的源码文件同步到发布仓库的 `app/Sources`。辅设计的已提交改动默认全部带上。
+3. 用 `diff -rq Sources/DynamicIsland ../island-harness/app/Sources/DynamicIsland` 逐项核对。每一条差异都要能解释：已同步，或明确暂缓。
+4. 暂缓的改动不能静默漏掉：写进本次 Release 说明和「已知取舍」，并注明原因和计划版本。
+5. 更新 README 的功能列表、版本号和 DMG 链接，确认辅设计改动的用户可见部分已经写进去；再改 `Info.plist`、`package.json` 和 `market/`，构建 DMG、发 Release。
+
+> 0.5.80 的教训：发布仓库和主仓库当时有 6 个文件差异，只同步了本次修复相关的 3 个，另外 3 个辅设计的相机/胶囊改动没有说明就留下了。以后要么整批对齐，要么在 README 里明确记为暂缓。
+
 ## License
 
 MIT
