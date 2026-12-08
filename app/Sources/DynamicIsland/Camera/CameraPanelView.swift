@@ -329,45 +329,71 @@ private struct CameraWindowDragHandle: NSViewRepresentable {
     func updateNSView(_ nsView: CameraWindowDragView, context: Context) {}
 }
 
+/// 取景框上共用的缩放手势层：滚轮与触控板二指捏合都喂给同一个 previewZoom。
 @MainActor
-private final class CameraWindowDragView: NSView {
+private class CameraZoomLayerView: NSView {
+    private var pinchBaseZoom: CGFloat = 1
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        installMagnifyGesture()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        installMagnifyGesture()
+    }
+
     override var isOpaque: Bool { false }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard let window else { return }
-        let point = window.convertPoint(toScreen: event.locationInWindow)
-        CameraPreviewWindowController.shared.beginWindowDrag(at: point)
     }
 
     override func scrollWheel(with event: NSEvent) {
         guard event.momentumPhase.isEmpty else { return }
         CameraPanelState.shared.adjustPreviewZoom(by: event.zoomScrollDelta)
     }
+
+    private func installMagnifyGesture() {
+        let magnify = NSMagnificationGestureRecognizer(target: self, action: #selector(magnify(_:)))
+        // 别让捏合手势延迟鼠标按下，否则岛内取景框拖出和浮窗拖动会变卡。
+        magnify.delaysPrimaryMouseButtonEvents = false
+        addGestureRecognizer(magnify)
+    }
+
+    @objc private func magnify(_ recognizer: NSMagnificationGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            pinchBaseZoom = CameraPanelState.shared.previewZoom
+        case .changed:
+            CameraPanelState.shared.setPreviewZoom(pinchBaseZoom * (1 + recognizer.magnification))
+        case .ended:
+            DebugLog.line("camera zoom pinch " + String(format: "%.2f", CameraPanelState.shared.previewZoom))
+        default:
+            break
+        }
+    }
 }
 
-private final class PreviewTearOffView: NSView {
-    var onPress: ((NSRect, NSPoint) -> Void)?
-
-    override var isOpaque: Bool { false }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        true
+@MainActor
+private final class CameraWindowDragView: CameraZoomLayerView {
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        let point = window.convertPoint(toScreen: event.locationInWindow)
+        CameraPreviewWindowController.shared.beginWindowDrag(at: point)
     }
+}
+
+@MainActor
+private final class PreviewTearOffView: CameraZoomLayerView {
+    var onPress: ((NSRect, NSPoint) -> Void)?
 
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }
         let rectInWindow = convert(bounds, to: nil)
         let point = window.convertPoint(toScreen: event.locationInWindow)
         onPress?(window.convertToScreen(rectInWindow), point)
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        guard event.momentumPhase.isEmpty else { return }
-        CameraPanelState.shared.adjustPreviewZoom(by: event.zoomScrollDelta)
     }
 }
 
@@ -442,6 +468,13 @@ final class CameraPanelState: ObservableObject {
         guard abs(next - previewZoom) > 0.001 else { return }
         DebugLog.line("camera zoom " + String(format: "%.2f", next) + " delta=" + String(format: "%.1f", delta))
         withAnimation(.easeOut(duration: 0.12)) { previewZoom = next }
+    }
+
+    /// 二指捏合直接给目标缩放值：手势开始时的缩放 × (1 + magnification)，再夹到 1×–3×。
+    func setPreviewZoom(_ value: CGFloat) {
+        let next = min(Self.zoomRange.upperBound, max(Self.zoomRange.lowerBound, value))
+        guard abs(next - previewZoom) > 0.001 else { return }
+        withAnimation(.easeOut(duration: 0.06)) { previewZoom = next }
     }
 
     private init() {}

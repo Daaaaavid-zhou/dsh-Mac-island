@@ -104,7 +104,7 @@ struct CollapsedCapsuleView: View {
             let available = geo.size.width
             let iconWidth: CGFloat = 12
             let spacing: CGFloat = 7
-            let textWidth = MarqueeText.measure(text, fontSize: 12, weight: .semibold)
+            let textWidth = MarqueeText.measure(text, fontSize: 14, weight: .semibold)
             let fits = iconWidth + spacing + textWidth <= available - 2
 
             HStack(spacing: spacing) {
@@ -113,14 +113,14 @@ struct CollapsedCapsuleView: View {
                     .foregroundStyle(.white.opacity(0.42))
                 if fits {
                     Text(text)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 } else {
                     MarqueeText(
                         text: text,
-                        fontSize: 12,
+                        fontSize: 14,
                         weight: .semibold,
                         color: NSColor.white.withAlphaComponent(0.92)
                     )

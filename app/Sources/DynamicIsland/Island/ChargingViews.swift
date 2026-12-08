@@ -102,6 +102,7 @@ struct ChargingEarsView: View {
                 value: Double(power.percentage),
                 size: .compact,
                 charging: !power.isFull,
+                lowPowerMode: power.isLowPowerMode,
                 animateOnAppear: false,
                 full: power.isFull
             )
@@ -134,6 +135,7 @@ struct ChargingFlashView: View {
                 value: Double(power.percentage),
                 size: .expanded,
                 charging: !power.isFull,
+                lowPowerMode: power.isLowPowerMode,
                 animateOnAppear: false,
                 showsDigits: showPercentage,
                 full: power.isFull
@@ -170,6 +172,7 @@ struct ChargingPanelView: View {
                 value: Double(power.percentage),
                 size: .expanded,
                 charging: !power.isFull,
+                lowPowerMode: power.isLowPowerMode,
                 animateOnAppear: false,
                 showsDigits: showPercentage,
                 full: power.isFull

@@ -174,6 +174,7 @@ struct BatteryNavIcon: View {
             value: Double(power.percentage),
             size: .compact,
             charging: power.isPluggedIn && !power.isFull,
+            lowPowerMode: power.isLowPowerMode,
             animateOnAppear: false,
             showsDigits: false,
             full: power.isFull

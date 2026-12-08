@@ -10,6 +10,8 @@ final class PowerService: ObservableObject {
     @Published private(set) var isCharging = false
     @Published private(set) var isFull = false
     @Published private(set) var percentage = 0
+    /// 系统低电量模式；只有这个状态让环形电量保持黄色。
+    @Published private(set) var isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     /// 接入电源后短暂显示充电动画；3 秒后岛回到原来的内容。
     @Published private(set) var showsCharging = false
     /// 充到设定容量时回调（每个插电周期只触发一次）。
@@ -20,6 +22,7 @@ final class PowerService: ObservableObject {
 
     private var lastPercentage: Int?
     private var remindedTarget: Int?
+    private var lowPowerObserver: NSObjectProtocol?
     private var timer: Timer?
     private var runLoopSource: CFRunLoopSource?
     private var started = false
@@ -32,6 +35,16 @@ final class PowerService: ObservableObject {
         guard !started else { return }
         started = true
         update()
+        isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        lowPowerObserver = NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+            }
+        }
         let source = IOPSNotificationCreateRunLoopSource({ context in
             guard let context else { return }
             let service = Unmanaged<PowerService>.fromOpaque(context).takeUnretainedValue()
@@ -149,11 +162,10 @@ final class PowerService: ObservableObject {
         }
     }
 
-    /// 收起/展开两种状态共用的电量配色：20% 以下红，80% 以下黄，其余绿。
+    /// 收起/展开两种状态共用的电量配色：低电量模式黄；其余 20% 起绿，低于 20% 红。
     var levelColor: ChargingColor {
-        if percentage <= 20 { return .red }
-        if percentage <= 75 { return .yellow }
-        return .green
+        if isLowPowerMode { return .yellow }
+        return percentage < 20 ? .red : .green
     }
 }
 

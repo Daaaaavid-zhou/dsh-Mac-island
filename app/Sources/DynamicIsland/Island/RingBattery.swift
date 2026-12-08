@@ -57,6 +57,8 @@ public struct RingBattery: View {
     public var value: Double
     public var size: RingBatterySize
     public var charging: Bool
+    /// 系统低电量模式；只有这个状态用黄色。
+    public var lowPowerMode: Bool
     /// 是否显示数字；默认跟随 size。
     public var showsDigits: Bool
     /// 是否已充满。中心不再画勾，充满时只显示 100%。
@@ -70,6 +72,7 @@ public struct RingBattery: View {
         value: Double,
         size: RingBatterySize = .expanded,
         charging: Bool = false,
+        lowPowerMode: Bool = false,
         animateOnAppear: Bool = true,
         showsDigits: Bool? = nil,
         full: Bool = false
@@ -77,6 +80,7 @@ public struct RingBattery: View {
         self.value = value
         self.size = size
         self.charging = charging
+        self.lowPowerMode = lowPowerMode
         self.animateOnAppear = animateOnAppear
         self.showsDigits = showsDigits ?? size.showsDigits
         self.full = full
@@ -185,16 +189,15 @@ public struct RingBattery: View {
         LinearGradient(colors: palette, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    /// 分级配色：≤20% 红 / 20–75% 黄 / >75% 绿
-    /// 边界约定：20 归红，75 归黄（绿要求严格 >75），76 起归绿
+    /// 低电量模式黄；其余 20% 起绿，低于 20% 红。20 本身归绿。
     private var palette: [Color] {
-        if clamped <= 20 {
-            return [Color(red: 1.00, green: 0.27, blue: 0.23),
-                    Color(red: 1.00, green: 0.23, blue: 0.19)]
-        }
-        if clamped <= 75 {
+        if lowPowerMode {
             return [Color(red: 1.00, green: 0.84, blue: 0.04),
                     Color(red: 1.00, green: 0.69, blue: 0.00)]
+        }
+        if clamped < 20 {
+            return [Color(red: 1.00, green: 0.27, blue: 0.23),
+                    Color(red: 1.00, green: 0.23, blue: 0.19)]
         }
         return [Color(red: 0.20, green: 0.84, blue: 0.29),
                 Color(red: 0.19, green: 0.82, blue: 0.35)]

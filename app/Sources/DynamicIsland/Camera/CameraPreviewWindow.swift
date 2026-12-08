@@ -254,13 +254,30 @@ final class CameraPreviewWindowController {
         let point = screenLocation(of: event)
         let growX = point.x - mouse.x
         let growY = mouse.y - point.y
-        let width = min(max(start.width + growX, 148), 720)
-        let height = min(max(start.height + growY, 148), 720)
+        // 窗口按取景帧的宽高比缩放：画面始终等比填满，缩放窗口本身不会再裁一次画面。
+        let aspect = liveFrameAspect()
+        let delta = abs(growX) >= abs(growY) ? growX : growY * aspect
+        var width = min(max(start.width + delta, 148), 720)
+        var height = width / aspect
+        if height < 148 {
+            height = 148
+            width = height * aspect
+        }
+        if height > 720 {
+            height = 720
+            width = height * aspect
+        }
         var frame = start
         frame.origin.x = start.minX
         frame.origin.y = start.maxY - height
         frame.size = NSSize(width: width, height: height)
         panel.setFrame(frame, display: true)
+    }
+
+    /// 取景流的宽高比（当前 320×320 方形）；没有帧时按 1:1。
+    private func liveFrameAspect() -> CGFloat {
+        guard let size = CameraService.shared.frame?.size, size.width > 0, size.height > 0 else { return 1 }
+        return min(2.6, max(0.4, size.width / size.height))
     }
 
     func endResize() {
