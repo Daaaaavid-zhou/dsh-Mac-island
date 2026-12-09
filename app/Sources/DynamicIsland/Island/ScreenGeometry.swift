@@ -18,16 +18,25 @@ enum ScreenGeometry {
         return width > 40 ? width : nil
     }
 
-    /// 菜单栏（刘海）高度。
+    /// 15 英寸等无刘海屏没有物理刘海，不能让岛退化成 92×24 的小胶囊。
+    /// 用设计稿的刘海尺寸兜底，保证不同 Mac 上收起态的高度和圆角一致。
+    private static let fallbackBarHeight: CGFloat = 37.5
+    private static let fallbackNotchWidth: CGFloat = 208
+
+    /// 菜单栏（刘海）高度。无刘海屏也按刘海高度算，避免底角被压成 12pt。
     static func barHeight(_ screen: NSScreen) -> CGFloat {
-        let inset = screen.safeAreaInsets.top
-        return inset > 0 ? inset : 24
+        max(screen.safeAreaInsets.top, fallbackBarHeight)
+    }
+
+    /// 布局用的刘海宽度。无刘海屏返回设计稿宽度，收起态仍是 300pt 的岛。
+    static func layoutNotchWidth(_ screen: NSScreen) -> CGFloat {
+        notchWidth(screen) ?? fallbackNotchWidth
     }
 
     /// 收起态面板：贴着屏幕顶部居中，宽度略大于刘海。
     static func collapsedFrame(screen: NSScreen, extraWidth: CGFloat = 80, height: CGFloat? = nil, topOverhang: CGFloat = 0) -> CGRect {
         let h = height ?? barHeight(screen)
-        let w = (notchWidth(screen) ?? 0) + extraWidth
+        let w = layoutNotchWidth(screen) + extraWidth
         return CGRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h + topOverhang).integral
     }
 

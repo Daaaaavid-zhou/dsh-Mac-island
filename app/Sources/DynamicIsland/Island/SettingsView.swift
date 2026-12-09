@@ -9,7 +9,6 @@ struct SettingsView: View {
     @ObservedObject private var power = PowerService.shared
     @AppStorage("island.navigation.showBattery") private var showBattery = true
     @AppStorage("island.capsule.lyrics") private var lyricsCapsule = true
-
     private var unselectedItems: [IslandNavItem] { settings.availableItems }
 
     var body: some View {
@@ -59,6 +58,7 @@ struct SettingsView: View {
                             ForEach(unselectedItems) { item in
                                 pill(item, group: nil)
                                     .frame(width: 64)
+                                    .background(frameTag(dropKey(item)))
                             }
                         }
                     }
@@ -67,6 +67,11 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.white.opacity(drag.hoverTray ? 0.06 : 0))
+            )
+            .background(frameTag(dropKey("tray")))
             .onDrop(
                 of: [UTType.text],
                 delegate: NavTrayDropDelegate(settings: settings, drag: drag)
@@ -107,6 +112,8 @@ struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .coordinateSpace(name: "settings")
+        .onPreferenceChange(SettingsDropFrameKey.self) { drag.frames = $0 }
         .preferredColorScheme(.dark)
         .onAppear { drag.reset() }
         .onDisappear {
@@ -174,6 +181,7 @@ struct SettingsView: View {
                         style: StrokeStyle(lineWidth: 1, dash: [3, 3])
                     )
             )
+            .background(frameTag(dropKey(group)))
             .onDrop(
                 of: [UTType.text],
                 delegate: NavGroupDropDelegate(group: group, settings: settings, drag: drag)
@@ -197,21 +205,8 @@ struct SettingsView: View {
                             lineWidth: 1
                         )
                 )
-                .onDrag {
-                    drag.restoreNow(settings)
-                    drag.reset()
-                    drag.startedUnselected = !settings.items.contains(item)
-                    drag.dragging = item
-                    return NSItemProvider(object: item.rawValue as NSString)
-                }
-                .onDrop(
-                    of: [UTType.text],
-                    delegate: NavPillDropDelegate(
-                        target: item,
-                        settings: settings,
-                        drag: drag
-                    )
-                )
+                .background(frameTag(dropKey(item)))
+                .gesture(dragGesture(for: item))
                 .help(selected
                     ? "拖动排序；拖到另一只耳朵会插位或换位；拖到未装载按钮上可移除"
                     : "拖到已装载按钮上加入或替换")
@@ -282,6 +277,99 @@ struct SettingsView: View {
             .help(isOn ? "关闭\(title)" : "开启\(title)")
         }
     }
+
+    /// 用 DragGesture 自己做拖动，不用 AppKit 的 NSDraggingSession。
+    /// 设置面板是 nonactivating panel，App 在后台时 .onDrag 在别的电脑上起不来；
+    /// 这条路径只依赖窗口内的鼠标事件。
+    private func dragGesture(for item: IslandNavItem) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named("settings"))
+            .onChanged { value in
+                if drag.dragging == nil {
+                    drag.restoreNow(settings)
+                    drag.reset()
+                    drag.startedUnselected = !settings.items.contains(item)
+                    drag.dragging = item
+                }
+                guard drag.dragging == item else { return }
+                drag.pointer = value.location
+                updateDropTarget(at: value.location, dragged: item)
+            }
+            .onEnded { value in
+                guard drag.dragging == item else { return }
+                updateDropTarget(at: value.location, dragged: item)
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                    applyDrop(dragged: item)
+                }
+                drag.finish()
+            }
+    }
+
+    private func updateDropTarget(at point: CGPoint, dragged: IslandNavItem) {
+        for candidate in IslandNavItem.allCases {
+            guard candidate != .settings, candidate != dragged,
+                  let frame = drag.frames[dropKey(candidate)],
+                  frame.contains(point) else { continue }
+            drag.hoverTarget = candidate
+            drag.hoverGroup = nil
+            drag.hoverTray = false
+            return
+        }
+
+        for group in [IslandNavGroup.left, .right] where settings.group(of: dragged) != group {
+            if let frame = drag.frames[dropKey(group)], frame.contains(point) {
+                drag.hoverGroup = group
+                drag.hoverTarget = nil
+                drag.hoverTray = false
+                return
+            }
+        }
+
+        if let tray = drag.frames[dropKey("tray")], tray.contains(point) {
+            drag.hoverTray = true
+            drag.hoverTarget = nil
+            drag.hoverGroup = nil
+            return
+        }
+
+        drag.hoverTarget = nil
+        drag.hoverGroup = nil
+        drag.hoverTray = false
+    }
+
+    private func applyDrop(dragged: IslandNavItem) {
+        if let target = drag.hoverTarget {
+            settings.drop(dragged, onto: target)
+        } else if let group = drag.hoverGroup {
+            if settings.group(of: dragged) != nil {
+                settings.move(dragged, to: group)
+            } else {
+                settings.add(dragged, to: group)
+            }
+        } else if drag.hoverTray, settings.items.contains(dragged) {
+            settings.remove(dragged)
+        }
+    }
+
+    private func dropKey(_ item: IslandNavItem) -> String { "nav.pill.\(item.rawValue)" }
+    private func dropKey(_ group: IslandNavGroup) -> String { "nav.group.\(group.rawValue)" }
+    private func dropKey(_ raw: String) -> String { "nav.\(raw)" }
+
+    private func frameTag(_ key: String) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: SettingsDropFrameKey.self,
+                value: [key: proxy.frame(in: .named("settings"))]
+            )
+        }
+    }
+}
+
+private struct SettingsDropFrameKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
 }
 
 @MainActor
@@ -290,6 +378,10 @@ final class SettingsDragState: ObservableObject {
     @Published var dragging: IslandNavItem?
     @Published var hoverTarget: IslandNavItem?
     @Published var hoverGroup: IslandNavGroup?
+    @Published var hoverTray = false
+    @Published var pointer: CGPoint = .zero
+    /// 每个胶囊 / 空槽 / 未装载区在设置页坐标系里的位置；自定义拖动用它做命中测试。
+    @Published var frames: [String: CGRect] = [:]
     @Published var liveDropApplied = false
     /// 这次拖动是不是从「未装载」区开始的；回到未装载区时要弹回预览。
     var startedUnselected = false
@@ -343,6 +435,7 @@ final class SettingsDragState: ObservableObject {
         dragging = nil
         hoverTarget = nil
         hoverGroup = nil
+        hoverTray = false
         liveDropApplied = false
         startedUnselected = false
         previewing = false
@@ -353,6 +446,7 @@ final class SettingsDragState: ObservableObject {
         dragging = nil
         hoverTarget = nil
         hoverGroup = nil
+        hoverTray = false
         liveDropApplied = false
         startedUnselected = false
         previewing = false

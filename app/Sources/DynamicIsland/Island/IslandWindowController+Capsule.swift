@@ -283,7 +283,7 @@ extension IslandWindowController {
 
     func screenChanged() {
         model.topInset = ScreenGeometry.barHeight(ScreenGeometry.targetScreen())
-        model.notchWidth = ScreenGeometry.notchWidth(ScreenGeometry.targetScreen()) ?? 0
+        model.notchWidth = ScreenGeometry.layoutNotchWidth(ScreenGeometry.targetScreen())
         let screen = ScreenGeometry.targetScreen()
         let target = model.expanded
             ? ScreenGeometry.expandedFrame(

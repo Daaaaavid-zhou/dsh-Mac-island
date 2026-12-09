@@ -24,7 +24,30 @@ extension IslandWindowController {
         }
     }
 
+    /// 岛窗口比可见岛体大一圈（左右 surfaceBleed、顶部 surfaceOverhang）。
+    /// 这些透明区域如果照常接收鼠标，就会挡住下方窗口的标题栏——表现为「窗口拖不动」。
+    func updateMousePassthrough() {
+        let inside = visibleIslandRect().contains(NSEvent.mouseLocation)
+        let shouldIgnore = !inside
+        guard panel.ignoresMouseEvents != shouldIgnore else { return }
+        panel.ignoresMouseEvents = shouldIgnore
+    }
+
+    /// 去掉透明外延后的可见矩形，仍然包含四角圆角外的一点点透明区域，可以接受。
+    func visibleIslandRect() -> CGRect {
+        let frame = panel.frame
+        let bleed = IslandMetrics.surfaceBleed
+        let top = frame.maxY - IslandMetrics.surfaceOverhang
+        return CGRect(
+            x: frame.minX + bleed,
+            y: frame.minY,
+            width: max(0, frame.width - bleed * 2),
+            height: max(0, top - frame.minY)
+        )
+    }
+
     func pollPointer() {
+        updateMousePassthrough()
         // 提示条显示期间不响应悬停，免得提示还没看完岛就自己收起来；
         // 只有取景框正在被拖出时保持展开，拖出完成后岛仍按正常逻辑收起。
         guard !pinned, !noticeActive,

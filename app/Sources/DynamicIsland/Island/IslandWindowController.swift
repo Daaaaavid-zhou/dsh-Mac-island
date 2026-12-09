@@ -69,7 +69,7 @@ final class IslandWindowController {
         panel = IslandPanel(contentRect: frame)
         capsulePanel = CapsulePanel(contentRect: Self.capsuleFrame(below: frame, screen: screen))
         model.topInset = ScreenGeometry.barHeight(screen)
-        model.notchWidth = ScreenGeometry.notchWidth(screen) ?? 0
+        model.notchWidth = ScreenGeometry.layoutNotchWidth(screen)
 
         let root = IslandRootView(
             media: media,
