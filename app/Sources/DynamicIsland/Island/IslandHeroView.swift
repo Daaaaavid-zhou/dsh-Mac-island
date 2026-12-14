@@ -9,7 +9,9 @@ import SwiftUI
 struct IslandHeroView: View {
     var track: NowPlaying
     var accent: NSColor
-    var expanded: Bool
+    /// 展开 / 收起共用的进度：0 = 收起态两侧耳朵，1 = 展开态左列。
+    /// 位置与尺寸逐帧跟窗口 frame 走，不再自己跑一条 SwiftUI 隐式动画。
+    @ObservedObject var motion: IslandTransitionDriver
     var topInset: CGFloat
     var notchWidth: CGFloat
     var hostWidth: CGFloat
@@ -23,29 +25,34 @@ struct IslandHeroView: View {
 
     private var wing: CGFloat { IslandMetrics.collapsedExtraWidth / 2 }
     private var contentTop: CGFloat { topInset + 6 }
-    private var coverSize: CGFloat { expanded ? 34 : 24 }
+    private var progress: CGFloat { min(1, max(0, motion.progress)) }
+    private var coverSize: CGFloat { 24 + 10 * progress }
 
     /// 展开态：左列里 18pt 内边距 + 34pt 封面。
     /// 收起态：窗口正中两侧的"耳朵"中心，左侧那块再往左上挪一点贴住刘海。
     private var coverCenter: CGPoint {
-        if expanded {
-            return CGPoint(x: surfaceInset + 18 + 17, y: contentTop + 17)
-        }
-        return CGPoint(
+        let expanded = CGPoint(x: surfaceInset + 18 + 17, y: contentTop + 17)
+        let collapsed = CGPoint(
             x: (hostWidth - collapsedWidth) / 2 + wing / 2 - 4,
             y: topInset / 2 - 2.5
         )
+        return CGPoint(x: Self.lerp(collapsed.x, expanded.x, progress),
+                       y: Self.lerp(collapsed.y, expanded.y, progress))
     }
 
     /// 展开态：贴在左列右边缘（标题右侧）；收起态：右耳正中。
     private var waveCenter: CGPoint {
-        if expanded {
-            return CGPoint(x: surfaceInset + 18 + 200 - 9, y: contentTop + 17)
-        }
-        return CGPoint(
+        let expanded = CGPoint(x: surfaceInset + 18 + 200 - 9, y: contentTop + 17)
+        let collapsed = CGPoint(
             x: (hostWidth + collapsedWidth) / 2 - wing / 2,
             y: topInset / 2
         )
+        return CGPoint(x: Self.lerp(collapsed.x, expanded.x, progress),
+                       y: Self.lerp(collapsed.y, expanded.y, progress))
+    }
+
+    private static func lerp(_ from: CGFloat, _ to: CGFloat, _ progress: CGFloat) -> CGFloat {
+        from + (to - from) * progress
     }
 
     var body: some View {
@@ -55,15 +62,11 @@ struct IslandHeroView: View {
                 .position(coverCenter)
 
             wave
-                .scaleEffect(expanded ? 0.82 : 1.0)
+                .scaleEffect(1 - 0.18 * progress)
                 .position(waveCenter)
         }
         .frame(width: hostWidth, height: IslandMetrics.expandedHeight + topInset, alignment: .topLeading)
         .allowsHitTesting(false)
-        .animation(
-            .timingCurve(0.33, 0, 0.2, 1, duration: expanded ? 0.36 : 0.24),
-            value: expanded
-        )
         .animation(.easeInOut(duration: 0.22), value: track.title + "|" + track.artist)
     }
 
@@ -79,7 +82,7 @@ struct IslandHeroView: View {
                     .transition(.opacity)
             } else {
                 Image(systemName: "music.note")
-                    .font(.system(size: expanded ? 14 : 11, weight: .medium))
+                    .font(.system(size: 11 + 3 * progress, weight: .medium))
                     .foregroundStyle(accentColor.opacity(0.9))
             }
         }

@@ -348,18 +348,9 @@ extension IslandWindowController {
             model.sourcePickerOpen = false
             model.agendaExpanded = false
         }
-        // 展开时先让胶囊从岛面剥离出去，再让岛体长开；收起时反过来，让胶囊先从岛底浮出。
-        // 两条路径都接管胶囊的 frame/alpha，岛体与胶囊用同一个节拍。
-        let peeled = expanded && !noticeActive && peelCapsuleForExpansion()
-        let revealing = !expanded && !noticeActive && revealCapsuleOnCollapse()
-        let capsuleDuration: TimeInterval? = peeled
-            ? capsulePeelDuration
-            : (revealing ? capsuleRevealDuration : nil)
-        animateFrame(expanded: expanded, notice: noticeActive,
-                     durationOverride: capsuleDuration)
-        if !peeled && !revealing {
-            updateCapsulePresentation(animated: true)
-        }
+        // 展开 / 收起统一交给同一条进度时间轴：岛体、内容、Hero、胶囊同步推进，
+        // 中途反向也不跳帧；胶囊的位置与淡出由 animateExpansion 逐帧接管。
+        animateExpansion(expanded: expanded)
         if expanded {
             media.refresh()
         }

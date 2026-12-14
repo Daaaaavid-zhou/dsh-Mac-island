@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 enum IslandMetrics {
@@ -30,6 +31,14 @@ enum IslandMetrics {
     static let capsuleGap: CGFloat = 8
     /// 独立胶囊的固定高度；比岛体薄一点，非刘海屏不超过岛体高度。
     static let capsuleHeight: CGFloat = 30
+    /// 展开 / 收起时长。Hero、展开内容淡入、下方胶囊都跟着同一条 progress 走，
+    /// 所以节奏只在这里改；提示条、内容高度这些局部 frame 动画也用它。
+    static let motionExpandDuration: TimeInterval = 0.42
+    static let motionCollapseDuration: TimeInterval = 0.30
+    /// 按目标状态取展开或收起时长。
+    static func motionDuration(expanded: Bool) -> TimeInterval {
+        expanded ? motionExpandDuration : motionCollapseDuration
+    }
 
 }
 
@@ -77,6 +86,8 @@ struct IslandNotice: Equatable {
 
 final class IslandViewModel: ObservableObject {
     @Published var expanded = false
+    /// 展开 / 收起过渡进行中：内容仍留在视图树里，等同一 progress 走到端点再移除。
+    @Published var motionActive = false
     /// 顶部导航当前选中的分区：媒体播放 / 日历日程。
     @Published var section: IslandSection = .media
     /// 日历右栏是否展开全部日程；展开时窗口跟着变高。

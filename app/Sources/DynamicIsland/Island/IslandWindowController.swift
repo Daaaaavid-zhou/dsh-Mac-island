@@ -7,6 +7,8 @@ import QuartzCore
 final class IslandWindowController {
     let panel: IslandPanel
     let model = IslandViewModel()
+    /// 展开 / 收起共用的单条进度时间轴。
+    let transition = IslandTransitionDriver()
     let media = MediaController.shared
     let lyrics = LyricsEngine.shared
 
@@ -21,10 +23,6 @@ final class IslandWindowController {
     var capsuleSub: AnyCancellable?
     var capsuleClickMonitor: Any?
     var capsuleVisible = false
-    /// 展开时胶囊正在播放「剥离」退场，期间忽略常规显隐与点击。
-    var capsulePeeling = false
-    /// 收起时胶囊正从岛底浮出，期间同样忽略常规显隐。
-    var capsuleRevealing = false
     var hoverTimer: Timer?
     var pinned = Demo.enabled
 
@@ -76,6 +74,7 @@ final class IslandWindowController {
             lyrics: lyrics,
             model: model,
             harness: HarnessService.shared,
+            motion: transition,
             onAirdrop: { Task { @MainActor in self.pickFilesAndAirDrop() } },
             onSettings: { Task { @MainActor in self.openSettings() } }
         )
@@ -168,7 +167,7 @@ final class IslandWindowController {
 
         // 链接胶囊不是 key window，首击同样用本地事件兜住；只有链接态接收鼠标。
         capsuleClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
-            guard let self, self.capsuleVisible,
+            guard let self, self.capsuleVisible, !self.model.motionActive,
                   case .link = self.capsuleModel.content,
                   self.capsulePanel.frame.contains(NSEvent.mouseLocation) else { return event }
             self.capsuleModel.openLink()
@@ -184,6 +183,7 @@ final class IslandWindowController {
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
         taskCycleTimer?.invalidate()
         finishingWork?.cancel()
+        transition.cancel()
     }
 
     /// 新建日程时把面板变成 key window 并短暂激活应用，确保输入框能接收键盘。
@@ -287,6 +287,7 @@ final class IslandWindowController {
                 }
             }
 
+        warmUpExpandedRender()
         panel.orderFrontRegardless()
         updateCapsulePresentation(animated: false)
 
@@ -322,11 +323,14 @@ final class IslandWindowController {
                 self.panel.alphaValue = 1
                 self.panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
                 // Space 动画会把窗口一起拖走；切换完成后把位置拉回屏幕顶部中心。
-                self.panel.setFrame(
-                    self.targetFrame(expanded: self.model.expanded, notice: self.noticeActive),
-                    display: false
-                )
+                let target = self.targetFrame(expanded: self.model.expanded, notice: self.noticeActive)
+                if self.transition.isRunning {
+                    self.transition.snap(to: target, progress: self.model.expanded ? 1 : 0)
+                    self.model.motionActive = false
+                }
+                self.panel.setFrame(target, display: false)
                 self.panel.orderFrontRegardless()
+                self.updateCapsulePresentation(animated: false)
                 if self.capsuleVisible { self.capsulePanel.orderFrontRegardless() }
             }
         }
@@ -348,6 +352,18 @@ final class IslandWindowController {
         if Demo.enabled {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
                 self?.setExpanded(true)
+            }
+        }
+
+        // 调试：ISLAND_MOTION_TEST=1 自动走一遍「展开 → 收起 → 再展开 → 收起」，
+        // 配合 ISLAND_MOTION_LOG=1 检查反向时窗口 frame 与进度是否连续。
+        if ProcessInfo.processInfo.environment["ISLAND_MOTION_TEST"] == "1" {
+            pinned = true
+            let steps: [(TimeInterval, Bool)] = [(0.8, true), (2.0, false), (3.2, true), (4.4, false)]
+            for (delay, expanded) in steps {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    MainActor.assumeIsolated { self?.setExpanded(expanded) }
+                }
             }
         }
 
@@ -392,5 +408,26 @@ final class IslandWindowController {
                 }
             }
         }
+    }
+
+    /// 启动时把展开内容离屏画一遍，让 CoreText 的字形位图与 SwiftUI 的首个显示列表在
+    /// 这里完成，而不是拖到第一次展开动画的中途（实测首次展开会因此掉 50–90ms）。
+    private func warmUpExpandedRender() {
+        guard ProcessInfo.processInfo.environment["ISLAND_WARM"] != "0" else { return }
+        let content = ExpandedIslandView(
+            media: media,
+            lyrics: lyrics,
+            model: model,
+            topInset: model.topInset
+        )
+        .frame(
+            width: IslandMetrics.expandedWidth,
+            height: model.contentHeight + model.topInset
+        )
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 2
+        let started = CACurrentMediaTime()
+        _ = renderer.cgImage
+        DebugLog.line("warm expanded \(String(format: "%.1f", (CACurrentMediaTime() - started) * 1000))ms")
     }
 }

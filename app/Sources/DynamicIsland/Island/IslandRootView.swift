@@ -5,6 +5,8 @@ struct IslandRootView: View {
     @ObservedObject var lyrics: LyricsEngine
     @ObservedObject var model: IslandViewModel
     @ObservedObject var harness: HarnessService
+    /// 展开 / 收起的单条进度时间轴，只往下传给 Hero 与展开内容容器，不在这里订阅。
+    var motion: IslandTransitionDriver
     @ObservedObject private var power: PowerService = PowerService.shared
     /// 导航里点隔空投送时执行（由窗口控制器接管，避免视图里塞 AppKit 逻辑）。
     var onAirdrop: () -> Void = {}
@@ -54,7 +56,13 @@ struct IslandRootView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
 
-                if model.expanded {
+                // 常驻在视图树里并保持 opacity 0：第一次展开时不再新建整棵展开界面，
+                // 避免起手那一帧因为 SwiftUI 同步布局而错过 vsync（实测首帧拖到 40–75ms）。
+                ExpansionContainer(
+                    motion: motion,
+                    hidden: model.notice != nil,
+                    interactive: model.expanded
+                ) {
                     ExpandedIslandView(
                         media: media,
                         lyrics: lyrics,
@@ -63,11 +71,12 @@ struct IslandRootView: View {
                         onAirdrop: onAirdrop,
                         onSettings: onSettings
                     )
+                    // 440 的展开宽度放在容器内部；容器本身跟随宿主宽度，
+                    // 否则 ZStack 会被 440 撑宽，收起态的任务条、提示条等
+                    // 都会按 440 排版后被 320 的岛裁掉两端。
                     .frame(width: IslandMetrics.expandedWidth, height: fullHeight, alignment: .top)
-                    .opacity(model.notice == nil ? 1 : 0)
-                    .allowsHitTesting(model.notice == nil)
-                    .transition(.opacity)
                 }
+                .frame(width: geo.size.width, height: fullHeight, alignment: .top)
 
                 // 封面与音波只画一次：展开时在左列，收起时滑到刘海两侧的耳朵里。
                 // 接入电源时让位给电池耳朵/充电面板，拔掉后自动恢复。
@@ -75,7 +84,7 @@ struct IslandRootView: View {
                     IslandHeroView(
                         track: media.nowPlaying,
                         accent: media.accent,
-                        expanded: model.expanded,
+                        motion: motion,
                         topInset: model.topInset,
                         notchWidth: model.notchWidth,
                         hostWidth: geo.size.width,
@@ -162,5 +171,40 @@ struct IslandRootView: View {
         .contextMenu {
             Button("退出灵动岛") { NSApp.terminate(nil) }
         }
+    }
+}
+
+/// 展开内容的容器：淡入与点击接管都由同一条 progress 决定，
+/// 收起动画期间内容不提前从视图树里消失，避免岛缩回去时内容硬切。
+private struct ExpansionContainer<Content: View>: View {
+    @ObservedObject var motion: IslandTransitionDriver
+    let hidden: Bool
+    let interactive: Bool
+    let content: Content
+
+    init(
+        motion: IslandTransitionDriver,
+        hidden: Bool,
+        interactive: Bool,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.motion = motion
+        self.hidden = hidden
+        self.interactive = interactive
+        self.content = content()
+    }
+
+    private var fade: Double {
+        guard !hidden else { return 0 }
+        let progress = Double(min(1, max(0, motion.progress)))
+        // 收起态保留一个肉眼不可见的非零 alpha：让 Core Animation 提前为展开内容建好
+        // backing store。否则展开淡入的第一帧会在主线程同步栅格化整页文字，实测掉 50–90ms。
+        return min(1, max(0.01, (progress - 0.08) / 0.72))
+    }
+
+    var body: some View {
+        content
+            .opacity(fade)
+            .allowsHitTesting(interactive && fade > 0.95)
     }
 }

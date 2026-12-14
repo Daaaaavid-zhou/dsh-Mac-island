@@ -58,7 +58,9 @@ extension IslandWindowController {
         model.notice = nil
         animateFrame(expanded: model.expanded, notice: false)
         // 等提示的淡出动画走完再恢复任务条，避免两行文字短暂叠在一起。
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + IslandMetrics.motionDuration(expanded: model.expanded)
+        ) { [weak self] in
             guard let self, !self.noticeActive, self.model.notice == nil else { return }
             self.syncTaskBar()
             self.updateCapsulePresentation(animated: true)
@@ -92,14 +94,16 @@ extension IslandWindowController {
     }
 
     /// 展开慢一点、收得快一点，都是先快后缓的缓出。
-    /// durationOverride 用于胶囊剥离：把岛体也拉到胶囊的时长，避免胶囊先停、岛还在长。
     func animateFrame(expanded: Bool, notice: Bool, durationOverride: TimeInterval? = nil) {
+        // 内容高度 / 提示条自己的 frame 动画开始前，先把展开收起过渡收口到目标状态，
+        // 避免两条 NSAnimationContext 同时改同一个窗口。
+        transition.finishImmediately()
         let target = targetFrame(expanded: expanded, notice: notice)
-        let duration: TimeInterval = durationOverride ?? (expanded ? 0.36 : 0.24)
+        let duration: TimeInterval = durationOverride ?? IslandMetrics.motionDuration(expanded: expanded)
         let curve = CAMediaTimingFunction(controlPoints: 0.33, 0.0, 0.2, 1.0)
         let radius = expanded ? IslandMetrics.expandedCorner : IslandMetrics.collapsedCorner
         let screen = ScreenGeometry.targetScreen()
-        if !expanded, !notice, capsuleVisible, !capsuleRevealing {
+        if !expanded, !notice, capsuleVisible {
             let capsuleTarget = Self.capsuleFrame(below: target, screen: screen)
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = duration
@@ -122,5 +126,46 @@ extension IslandWindowController {
         } completionHandler: { [weak self] in
             Task { @MainActor in self?.syncTaskBar() }
         }
+    }
+
+    /// 展开 / 收起：窗口 frame、Hero 位置、展开内容淡入、下方胶囊位置全部由同一条
+    /// progress 时间轴驱动；动画中途反向时从当前帧和进度接着走。
+    func animateExpansion(expanded: Bool) {
+        let target = targetFrame(expanded: expanded, notice: noticeActive)
+        let current = panel.frame
+        let targetProgress: CGFloat = expanded ? 1 : 0
+        let baseDuration: TimeInterval = IslandMetrics.motionDuration(expanded: expanded)
+        let slowmo = max(
+            1,
+            (ProcessInfo.processInfo.environment["ISLAND_MOTION_SLOWMO"]
+                ?? ProcessInfo.processInfo.environment["ISLAND_CAPSULE_PEEL_SLOWMO"])
+                .flatMap(Double.init) ?? 1
+        )
+        model.motionActive = true
+        transition.onFrame = { [weak self] frame in
+            guard let self else { return }
+            self.panel.setFrame(frame, display: false)
+            self.updateMousePassthrough()
+        }
+        transition.onProgress = { [weak self] progress in
+            self?.updateCapsuleForTransition(progress: progress)
+        }
+        transition.onFinish = { [weak self] in
+            guard let self else { return }
+            self.panel.setFrame(target, display: false)
+            self.model.motionActive = false
+            self.syncTaskBar()
+            self.updateCapsulePresentation(animated: false)
+            self.updateMousePassthrough()
+            DebugLog.line("expand done expanded=\(expanded) frame=\(self.panel.frame)")
+        }
+        transition.start(
+            fromFrame: current,
+            fromProgress: transition.progress,
+            toFrame: target,
+            toProgress: targetProgress,
+            duration: baseDuration * slowmo
+        )
+        DebugLog.line("expand start expanded=\(expanded) frame=\(current) -> \(target) slowmo=\(slowmo)")
     }
 }
