@@ -112,6 +112,18 @@ extension IslandWindowController {
             }
         }
 
+        if IslandFlags.fixedPanel {
+            // 窗口尺寸固定不动：提示条 / 任务条 / 内容高度变化时，形状由 SwiftUI
+            // 按 model 的变化自己补间；这里只收口鼠标穿透与任务条状态。
+            updateMousePassthrough()
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+                guard let self else { return }
+                self.syncTaskBar()
+                self.updateMousePassthrough()
+            }
+            return
+        }
+
         CATransaction.begin()
         CATransaction.setAnimationDuration(duration)
         CATransaction.setAnimationTimingFunction(curve)
@@ -132,7 +144,7 @@ extension IslandWindowController {
     /// progress 时间轴驱动；动画中途反向时从当前帧和进度接着走。
     func animateExpansion(expanded: Bool) {
         let target = targetFrame(expanded: expanded, notice: noticeActive)
-        let current = panel.frame
+        let current = IslandFlags.fixedPanel ? currentIslandFrame() : panel.frame
         let targetProgress: CGFloat = expanded ? 1 : 0
         let baseDuration: TimeInterval = IslandMetrics.motionDuration(expanded: expanded)
         let slowmo = max(
@@ -144,7 +156,9 @@ extension IslandWindowController {
         model.motionActive = true
         transition.onFrame = { [weak self] frame in
             guard let self else { return }
-            self.panel.setFrame(frame, display: false)
+            if !IslandFlags.fixedPanel {
+                self.panel.setFrame(frame, display: false)
+            }
             self.updateMousePassthrough()
         }
         transition.onProgress = { [weak self] progress in
@@ -152,7 +166,9 @@ extension IslandWindowController {
         }
         transition.onFinish = { [weak self] in
             guard let self else { return }
-            self.panel.setFrame(target, display: false)
+            if !IslandFlags.fixedPanel {
+                self.panel.setFrame(target, display: false)
+            }
             self.model.motionActive = false
             self.syncTaskBar()
             self.updateCapsulePresentation(animated: false)

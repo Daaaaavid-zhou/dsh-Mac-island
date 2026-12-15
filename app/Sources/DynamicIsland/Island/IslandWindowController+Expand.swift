@@ -13,7 +13,54 @@ extension IslandWindowController {
     var isExpanded: Bool { model.expanded }
     /// 相机面板当前是否真正显示：岛展开且分区停在相机。
     var isCameraPanelVisible: Bool { model.expanded && model.section == .camera }
-    var panelFrame: CGRect { panel.frame }
+    var panelFrame: CGRect { IslandFlags.fixedPanel ? currentIslandFrame() : panel.frame }
+
+    /// 固定大窗口 PoC 下，当前可见岛体的宽度（不含左右 bleed），由同一条 progress 插值。
+    var currentSurfaceWidth: CGFloat {
+        let collapsed = model.notice != nil
+            ? IslandMetrics.expandedWidth
+            : model.notchWidth + IslandMetrics.collapsedExtraWidth
+        let expanded = IslandMetrics.expandedWidth
+        let progress = min(1, max(0, transition.progress))
+        return collapsed + (expanded - collapsed) * progress
+    }
+
+    /// 固定大窗口 PoC 下，当前可见岛体的高度，由同一条 progress 插值。
+    var currentSurfaceHeight: CGFloat {
+        let collapsed: CGFloat
+        if model.notice != nil {
+            collapsed = model.topInset + IslandMetrics.noticeHeight
+        } else if model.taskActive {
+            collapsed = model.taskExtraCount > 0
+                ? IslandMetrics.collapsedTaskStackHeight
+                : IslandMetrics.collapsedTaskHeight
+        } else {
+            collapsed = model.topInset
+        }
+        let expanded = model.contentHeight + model.topInset
+        let progress = min(1, max(0, transition.progress))
+        return collapsed + (expanded - collapsed) * progress
+    }
+
+    /// 固定大窗口 PoC 下，把当前可见岛体换算成旧路径里「那一刻窗口应有的 frame」。
+    /// 这样胶囊定位、相机命中、任务条和鼠标命中都还能复用旧的几何语义。
+    func currentIslandFrame() -> CGRect {
+        let frame = panel.frame
+        let visibleHeight = currentSurfaceHeight
+        let width = currentSurfaceWidth + IslandMetrics.surfaceBleed * 2
+        let maxVisibleHeight = frame.height - IslandMetrics.surfaceOverhang
+        return CGRect(
+            x: frame.midX - width / 2,
+            y: frame.minY + (maxVisibleHeight - visibleHeight),
+            width: width,
+            height: visibleHeight + IslandMetrics.surfaceOverhang
+        )
+    }
+
+    /// 鼠标进出判断用的矩形：固定模式下不能拿整个大面板，要按当前可见岛体算。
+    func interactionFrame() -> CGRect {
+        IslandFlags.fixedPanel ? currentIslandFrame() : panel.frame
+    }
 
     /// 相机取景框拖出后，岛不再跟鼠标离开而收起。
     func pinForCameraPreview() {
@@ -35,7 +82,7 @@ extension IslandWindowController {
 
     /// 去掉透明外延后的可见矩形，仍然包含四角圆角外的一点点透明区域，可以接受。
     func visibleIslandRect() -> CGRect {
-        let frame = panel.frame
+        let frame = IslandFlags.fixedPanel ? currentIslandFrame() : panel.frame
         let bleed = IslandMetrics.surfaceBleed
         let top = frame.maxY - IslandMetrics.surfaceOverhang
         return CGRect(
@@ -58,7 +105,7 @@ extension IslandWindowController {
         lastPointer = mouse
         // 展开时用的是展开后的矩形，所以离开展开区域才收起，天然有滞回。
         // 进出都加一点确认时间：扫过边缘不会触发，也不会来回抖。
-        let inside = panel.frame.contains(mouse)
+        let inside = interactionFrame().contains(mouse)
         if inside {
             collapseWork?.cancel()
             collapseWork = nil
@@ -81,7 +128,7 @@ extension IslandWindowController {
             let work = DispatchWorkItem { [weak self] in
                 self?.expandWork = nil
                 guard let self else { return }
-                guard self.panel.frame.contains(NSEvent.mouseLocation) else { return }
+                guard self.interactionFrame().contains(NSEvent.mouseLocation) else { return }
                 self.setExpanded(true)
             }
             expandWork = work
@@ -157,8 +204,13 @@ extension IslandWindowController {
             height: collapsedTaskHeight,
             topOverhang: IslandMetrics.surfaceOverhang
         )
-        let settled = abs(panel.frame.width - collapsed.width) < 1
-            && abs(panel.frame.height - collapsed.height) < 1
+        let settled: Bool
+        if IslandFlags.fixedPanel {
+            settled = !model.motionActive && !transition.isRunning
+        } else {
+            settled = abs(panel.frame.width - collapsed.width) < 1
+                && abs(panel.frame.height - collapsed.height) < 1
+        }
         let show = model.taskActive && !model.expanded && !noticeActive && settled
         taskBar.isHidden = !show
         taskHit.isHidden = !show
@@ -186,12 +238,30 @@ extension IslandWindowController {
             // 用目标高度而不是 container.bounds：窗口从 38 长到 72 的动画期间，
             // bounds 还是旧值，按它算会把命中层放到窗口外面去。
             let targetHeight = collapsedTaskHeight ?? IslandMetrics.collapsedTaskHeight
-            taskHit.frame = NSRect(
-                x: IslandMetrics.surfaceBleed,
-                y: targetHeight - model.topInset - 18,
-                width: collapsed.width - IslandMetrics.surfaceBleed * 2,
-                height: 18
-            )
+            if IslandFlags.fixedPanel {
+                let bodyWidth = collapsed.width - IslandMetrics.surfaceBleed * 2
+                let x = (panel.frame.width - bodyWidth) / 2
+                let maxVisibleHeight = panel.frame.height - IslandMetrics.surfaceOverhang
+                taskBar.frame = NSRect(
+                    x: x,
+                    y: maxVisibleHeight - targetHeight + 4,
+                    width: bodyWidth,
+                    height: 4
+                )
+                taskHit.frame = NSRect(
+                    x: x,
+                    y: maxVisibleHeight - model.topInset - 18,
+                    width: bodyWidth,
+                    height: 18
+                )
+            } else {
+                taskHit.frame = NSRect(
+                    x: IslandMetrics.surfaceBleed,
+                    y: targetHeight - model.topInset - 18,
+                    width: collapsed.width - IslandMetrics.surfaceBleed * 2,
+                    height: 18
+                )
+            }
             taskRowScreenRect = CGRect(
                 x: panel.frame.minX + taskHit.frame.minX,
                 y: panel.frame.minY + taskHit.frame.minY,
@@ -337,6 +407,11 @@ extension IslandWindowController {
         guard model.expanded != expanded else { return }
         DebugLog.line("setExpanded \(expanded) section=\(model.section.rawValue)")
         model.expanded = expanded
+        // 固定大窗口下没有窗口 frame 变化可用来判断「还在过渡」，先把过渡标记立起来，
+        // 让 syncTaskBar 在收起动画一开始就藏掉任务条。
+        if IslandFlags.fixedPanel {
+            model.motionActive = true
+        }
         // 收起时设置页一并关闭，下次展开回到媒体，避免一悬停又弹回设置。
         if !expanded, model.section == .settings {
             model.section = .media

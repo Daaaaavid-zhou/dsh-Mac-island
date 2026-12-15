@@ -80,7 +80,7 @@ dsh plugin --profile web add github:Daaaaavid-zhou/dsh-Mac-island
 
 ### 方式二：独立 App（DMG）
 
-从 [Releases](https://github.com/Daaaaavid-zhou/dsh-Mac-island/releases/latest) 下载 `DynamicIsland-0.5.86.dmg`，打开后把 `DynamicIsland` 拖进「应用程序」。
+从 [Releases](https://github.com/Daaaaavid-zhou/dsh-Mac-island/releases/latest) 下载 `DynamicIsland-0.5.87.dmg`，打开后把 `DynamicIsland` 拖进「应用程序」。
 
 独立版不要求安装或运行 DeepSeek Harness。AI 任务面板保留：DSH 任务读本机 `~/.dsh` 会话缓存，装了 DSH 就能看到；ChatGPT 任务读本地 Codex 日志；其他已安装的 AI 客户端在面板里显示入口。
 
@@ -216,6 +216,7 @@ NSSharingService(.sendViaAirDrop) ▶ 隔空投送
 - 天气只走定位 + Open-Meteo，不打开也不读取系统「天气」；定位被拒绝或接口失败时直接显示错误。没有城市搜索，只能取当前位置。
 - 没有音源时，左列是「暂未播放」和打开网易云、刷新按钮，右栏是可上下滚动的播放源列表；运行中的专用播放器即使还没出声也在列表里，点一行只切岛内显示，不打开、不激活对应应用。
 - 岛窗口比可见岛体大一圈（左右 10pt、顶部 60pt 透明外延），这些透明区域不接收鼠标，避免挡住下方窗口的标题栏。
+- 源码里带默认关闭的固定大窗口 + 单进度 PoC 开关 `ISLAND_FIXED_PANEL=1`；不设置时仍走逐帧窗口缩放路径，不影响正常使用。
 - 发布用的是自签名证书而非 Apple 开发者证书，首次打开需要右键「打开」绕过 Gatekeeper；签名身份固定，所以日历授权能一直沿用。
 
 ## 开发
@@ -256,6 +257,8 @@ codesign --verify --strict vendor/DynamicIsland.app && npm pack
 > 0.5.82 同步了 0.5.81 之后的 5 个文件（岛窗口鼠标穿透、无刘海圆角、设置拖动），没有暂缓项。
 
 > 0.5.86 整批同步了 0.5.83–0.5.86 的 8 个文件（单条展开时间轴、动画节奏、展开预热与防降频、收起态文字裁切修复），没有暂缓项。
+
+> 0.5.87 同步了 0.5.86 之后的 7 个文件（新增 IslandFlags.swift、固定大窗口 PoC 默认关闭、胶囊水平中心固定、去掉胶囊内容层缩放/旋转），没有暂缓项。
 
 ## License
 

@@ -78,9 +78,13 @@ extension IslandWindowController {
         let screen = ScreenGeometry.targetScreen()
         let height = min(IslandMetrics.capsuleHeight, ScreenGeometry.barHeight(screen))
         let width = model.notchWidth + IslandMetrics.collapsedExtraWidth
-        let island = panel.frame
+        let island = IslandFlags.fixedPanel ? currentIslandFrame() : panel.frame
+        // 旧路径动画期间主窗口 frame 由进度插值后再被 AppKit 取整，宽度奇偶会让
+        // panel.midX 在 x.5 和 x 之间来回跳，导致胶囊每帧横移 1px。胶囊的水平
+        // 中心固定用收起目标 frame 的中心，纵向仍跟着岛底走。
+        let centerX = targetFrame(expanded: false, notice: false).midX
         let frame = CGRect(
-            x: island.midX - width / 2,
+            x: centerX - width / 2,
             y: island.minY - IslandMetrics.capsuleGap - height,
             width: width,
             height: height
@@ -103,20 +107,13 @@ extension IslandWindowController {
         }
         capsulePanel.alphaValue = fade
 
-        // 与旧剥离动画一致的轻微「先顶一下再缩小」：0.18 处略微放大，随后收到 0.96/0.92。
-        let pop = sin(min(1, progress / 0.18) * .pi / 2) * (1 - progress) * 0.025
-        var transform = CATransform3DScale(
-            CATransform3DIdentity,
-            1 - 0.04 * progress + pop,
-            1 - 0.08 * progress + pop,
-            1
-        )
-        transform = CATransform3DRotate(transform, -0.03 * progress, 0, 0, 1)
-        transform = CATransform3DTranslate(transform, 2 * progress, 0, 0)
+        // 只跟随岛体移动和淡入淡出。不要对 capsuleHost.layer 做缩放/旋转：
+        // 这会把已经渲染好的 SwiftUI 文字按亚像素重采样并逐帧改变字宽，
+        // 收起时看起来就是文字在抖。胶囊的宽度由窗口 frame 固定保证。
         if let layer = capsuleHost?.layer {
             layer.removeAllAnimations()
             layer.opacity = 1
-            layer.transform = transform
+            layer.transform = CATransform3DIdentity
         }
     }
 
@@ -173,14 +170,20 @@ extension IslandWindowController {
     }
 
     func screenChanged() {
-        model.topInset = ScreenGeometry.barHeight(ScreenGeometry.targetScreen())
-        model.notchWidth = ScreenGeometry.layoutNotchWidth(ScreenGeometry.targetScreen())
+        let screen = ScreenGeometry.targetScreen()
+        model.topInset = ScreenGeometry.barHeight(screen)
+        model.notchWidth = ScreenGeometry.layoutNotchWidth(screen)
         let target = targetFrame(expanded: model.expanded, notice: noticeActive)
         if transition.isRunning {
             transition.snap(to: target, progress: model.expanded ? 1 : 0)
             model.motionActive = false
         }
-        panel.setFrame(target, display: true)
+        if IslandFlags.fixedPanel {
+            panel.setFrame(Self.fixedPanelFrame(screen: screen), display: true)
+        } else {
+            panel.setFrame(target, display: true)
+        }
         updateCapsulePresentation(animated: false)
+        updateMousePassthrough()
     }
 }

@@ -12,6 +12,8 @@ enum IslandMetrics {
     static let expandedWindowWidth: CGFloat = expandedWidth + surfaceBleed * 2
     /// 展开态内容区默认高度（不含刘海 inset）：媒体和天气保持矮状。
     static let expandedHeight: CGFloat = 126
+    /// 收起态提示条的内容高度（不含刘海 inset）。
+    static let noticeHeight: CGFloat = 56
     /// 设置页内容区高度：和媒体 / 天气一样保持矮态。
     static let settingsHeight: CGFloat = 126
     /// 日历展开全部日程后的内容区高度。

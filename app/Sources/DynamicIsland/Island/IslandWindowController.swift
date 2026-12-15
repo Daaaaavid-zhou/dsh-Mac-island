@@ -55,17 +55,32 @@ final class IslandWindowController {
     var finishingTask: HarnessTask?
     var finishingWork: DispatchWorkItem?
     /// 提示条高度（不含刘海那一段）。
-    static let noticeHeight: CGFloat = 56
+    static let noticeHeight: CGFloat = IslandMetrics.noticeHeight
+
+    /// 固定大窗口 PoC：主面板尺寸固定为能容纳最高展开内容的大小，
+    /// 动画期间不再改窗口 frame，只改 SwiftUI 里当前可见的形状。
+    static func fixedPanelFrame(screen: NSScreen) -> CGRect {
+        let visibleHeight = ScreenGeometry.barHeight(screen) + IslandMetrics.cameraHeight
+        return ScreenGeometry.expandedFrame(
+            screen: screen,
+            width: IslandMetrics.expandedWindowWidth,
+            height: visibleHeight,
+            topOverhang: IslandMetrics.surfaceOverhang
+        )
+    }
 
     init() {
         let screen = ScreenGeometry.targetScreen()
-        let frame = ScreenGeometry.collapsedFrame(
+        let collapsedFrame = ScreenGeometry.collapsedFrame(
             screen: screen,
             extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
             topOverhang: IslandMetrics.surfaceOverhang
         )
+        let frame = IslandFlags.fixedPanel
+            ? Self.fixedPanelFrame(screen: screen)
+            : collapsedFrame
         panel = IslandPanel(contentRect: frame)
-        capsulePanel = CapsulePanel(contentRect: Self.capsuleFrame(below: frame, screen: screen))
+        capsulePanel = CapsulePanel(contentRect: Self.capsuleFrame(below: collapsedFrame, screen: screen))
         model.topInset = ScreenGeometry.barHeight(screen)
         model.notchWidth = ScreenGeometry.layoutNotchWidth(screen)
 
@@ -141,7 +156,7 @@ final class IslandWindowController {
             guard let self else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 guard let self else { return }
-                if !self.panel.frame.contains(NSEvent.mouseLocation) {
+                if !self.visibleIslandRect().contains(NSEvent.mouseLocation) {
                     self.model.dropActive = false
                 }
             }
@@ -290,6 +305,9 @@ final class IslandWindowController {
         warmUpExpandedRender()
         panel.orderFrontRegardless()
         updateCapsulePresentation(animated: false)
+        if IslandFlags.fixedPanel {
+            syncTaskBar()
+        }
 
         // 调试：ISLAND_CAPSULE_CORNER_DEMO=1 在岛下方并排显示两种圆角方案，便于截图对比
         CapsuleCornerDemo.showIfRequested(islandFrame: panel.frame)
@@ -328,7 +346,14 @@ final class IslandWindowController {
                     self.transition.snap(to: target, progress: self.model.expanded ? 1 : 0)
                     self.model.motionActive = false
                 }
-                self.panel.setFrame(target, display: false)
+                if IslandFlags.fixedPanel {
+                    self.panel.setFrame(
+                        Self.fixedPanelFrame(screen: ScreenGeometry.targetScreen()),
+                        display: false
+                    )
+                } else {
+                    self.panel.setFrame(target, display: false)
+                }
                 self.panel.orderFrontRegardless()
                 self.updateCapsulePresentation(animated: false)
                 if self.capsuleVisible { self.capsulePanel.orderFrontRegardless() }
@@ -360,6 +385,20 @@ final class IslandWindowController {
         if ProcessInfo.processInfo.environment["ISLAND_MOTION_TEST"] == "1" {
             pinned = true
             let steps: [(TimeInterval, Bool)] = [(0.8, true), (2.0, false), (3.2, true), (4.4, false)]
+            for (delay, expanded) in steps {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    MainActor.assumeIsolated { self?.setExpanded(expanded) }
+                }
+            }
+        }
+
+        // 调试：ISLAND_RAPID_TEST=1 在展开/收起动画中途连续反向，检查单进度是否可中断、可续走。
+        if ProcessInfo.processInfo.environment["ISLAND_RAPID_TEST"] == "1" {
+            pinned = true
+            let steps: [(TimeInterval, Bool)] = [
+                (0.8, true), (1.05, false), (1.20, true), (1.45, false),
+                (1.60, true), (1.85, false), (2.10, true), (2.80, false), (3.40, true),
+            ]
             for (delay, expanded) in steps {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                     MainActor.assumeIsolated { self?.setExpanded(expanded) }

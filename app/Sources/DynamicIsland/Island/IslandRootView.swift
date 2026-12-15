@@ -43,9 +43,68 @@ struct IslandRootView: View {
         return max(0, harness.tasks.filter { $0.running }.count - 1)
     }
 
+    /// 固定大窗口 PoC：收起态的岛体宽度（不含左右透明 bleed）。
+    private var fixedCollapsedWidth: CGFloat {
+        model.notice != nil
+            ? IslandMetrics.expandedWidth
+            : model.notchWidth + IslandMetrics.collapsedExtraWidth
+    }
+
+    /// 固定大窗口 PoC：收起态的可见高度，跟窗口控制器里的 targetFrame 一致。
+    private var fixedCollapsedHeight: CGFloat {
+        if model.notice != nil { return model.topInset + IslandMetrics.noticeHeight }
+        if model.taskActive {
+            return model.taskExtraCount > 0
+                ? IslandMetrics.collapsedTaskStackHeight
+                : IslandMetrics.collapsedTaskHeight
+        }
+        return model.topInset
+    }
+
     var body: some View {
         let fullHeight = model.contentHeight + model.topInset
         GeometryReader { geo in
+            if IslandFlags.fixedPanel {
+                FixedPanelSurface(
+                    motion: motion,
+                    collapsedWidth: fixedCollapsedWidth,
+                    expandedWidth: IslandMetrics.expandedWidth,
+                    collapsedHeight: fixedCollapsedHeight,
+                    expandedHeight: fullHeight,
+                    bottomRadius: surfaceCorner,
+                    containerSize: geo.size
+                ) {
+                    surfaceContent(geo: geo, fullHeight: fullHeight)
+                }
+            } else {
+                surfaceContent(geo: geo, fullHeight: fullHeight)
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                    .clipShape(
+                        IslandSurfaceShape(
+                            bottomRadius: surfaceCorner,
+                            surfaceBleed: IslandMetrics.surfaceBleed
+                        )
+                    )
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.expanded)
+        .animation(.easeOut(duration: 0.16), value: model.dropActive)
+        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: model.notice)
+        .animation(.easeOut(duration: 0.2), value: model.taskActive)
+        .animation(.easeOut(duration: 0.2), value: model.taskExtraCount)
+        .animation(.easeInOut(duration: 0.24), value: model.displayedTask?.id)
+        .animation(.easeOut(duration: 0.24), value: power.showsCharging)
+        .animation(
+            IslandFlags.fixedPanel ? .easeInOut(duration: 0.24) : nil,
+            value: model.contentHeight
+        )
+        .contextMenu {
+            Button("退出灵动岛") { NSApp.terminate(nil) }
+        }
+    }
+
+    @ViewBuilder
+    private func surfaceContent(geo: GeometryProxy, fullHeight: CGFloat) -> some View {
             ZStack(alignment: .top) {
                 // 黑色底由这里画：上沿旧肩线，下面两角连续圆角。
                 IslandSurfaceShape(
@@ -113,6 +172,11 @@ struct IslandRootView: View {
                         HarnessLink.open(task: task)
                     }
                     .id(task.id)
+                    .frame(
+                        maxWidth: IslandFlags.fixedPanel
+                            ? model.notchWidth + IslandMetrics.collapsedExtraWidth
+                            : .infinity
+                    )
                     .padding(.horizontal, IslandMetrics.surfaceBleed)
                     .transition(.opacity)
                     .zIndex(5)
@@ -152,25 +216,59 @@ struct IslandRootView: View {
                     .transition(.opacity)
                 }
             }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-            .clipShape(
+    }
+}
+
+/// 固定大窗口 PoC 的画布：窗口尺寸不变，只按同一条 progress 画出当前可见的岛体形状，
+/// 并用同一个形状裁切内容。展开内容始终按最终 440 宽排版，不再随窗口逐帧重排。
+private struct FixedPanelSurface<Content: View>: View {
+    @ObservedObject var motion: IslandTransitionDriver
+    let collapsedWidth: CGFloat
+    let expandedWidth: CGFloat
+    let collapsedHeight: CGFloat
+    let expandedHeight: CGFloat
+    let bottomRadius: CGFloat
+    let containerSize: CGSize
+    let content: Content
+
+    init(
+        motion: IslandTransitionDriver,
+        collapsedWidth: CGFloat,
+        expandedWidth: CGFloat,
+        collapsedHeight: CGFloat,
+        expandedHeight: CGFloat,
+        bottomRadius: CGFloat,
+        containerSize: CGSize,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.motion = motion
+        self.collapsedWidth = collapsedWidth
+        self.expandedWidth = expandedWidth
+        self.collapsedHeight = collapsedHeight
+        self.expandedHeight = expandedHeight
+        self.bottomRadius = bottomRadius
+        self.containerSize = containerSize
+        self.content = content()
+    }
+
+    var body: some View {
+        let progress = min(1, max(0, motion.progress))
+        let width = collapsedWidth + (expandedWidth - collapsedWidth) * progress
+        let height = collapsedHeight + (expandedHeight - collapsedHeight) * progress
+        content
+            .frame(width: containerSize.width, height: containerSize.height, alignment: .top)
+            .mask(alignment: .top) {
                 IslandSurfaceShape(
-                    bottomRadius: surfaceCorner,
+                    bottomRadius: bottomRadius,
                     surfaceBleed: IslandMetrics.surfaceBleed
                 )
-            )
-
-        }
-        .animation(.easeOut(duration: 0.2), value: model.expanded)
-        .animation(.easeOut(duration: 0.16), value: model.dropActive)
-        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: model.notice)
-        .animation(.easeOut(duration: 0.2), value: model.taskActive)
-        .animation(.easeOut(duration: 0.2), value: model.taskExtraCount)
-        .animation(.easeInOut(duration: 0.24), value: model.displayedTask?.id)
-        .animation(.easeOut(duration: 0.24), value: power.showsCharging)
-        .contextMenu {
-            Button("退出灵动岛") { NSApp.terminate(nil) }
-        }
+                .fill(Color.white)
+                .frame(
+                    width: width + IslandMetrics.surfaceBleed * 2,
+                    height: height
+                )
+                .frame(width: containerSize.width, height: containerSize.height, alignment: .top)
+            }
     }
 }
 
