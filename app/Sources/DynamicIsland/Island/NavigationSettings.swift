@@ -343,6 +343,21 @@ final class NavigationSettings: ObservableObject {
         persist()
     }
 
+    /// 拖动中的实时预览：只改内存里的左右分组，不写 UserDefaults。
+    /// 松手时由 commitPreview 落盘；取消或面板收起时回到 original 即可。
+    func preview(left: [IslandNavItem], right: [IslandNavItem]) {
+        let nextLeft = Array(Self.unique(left).prefix(Self.leftCapacity))
+        let nextRight = Array(Self.unique(right.filter { !nextLeft.contains($0) }).prefix(Self.rightCapacity))
+        if leftFeatures != nextLeft { leftFeatures = nextLeft }
+        if rightFeatures != nextRight { rightFeatures = nextRight }
+    }
+
+    /// 松手后提交实时预览的最终排列。
+    func commitPreview(left: [IslandNavItem], right: [IslandNavItem]) {
+        preview(left: left, right: right)
+        persist()
+    }
+
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {

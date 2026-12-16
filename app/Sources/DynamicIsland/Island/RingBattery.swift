@@ -189,15 +189,19 @@ public struct RingBattery: View {
         LinearGradient(colors: palette, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
-    /// 低电量模式黄；其余 20% 起绿，低于 20% 红。20 本身归绿。
+    /// 充满（或 100%）绿；20% 及以下红（包括低电量模式）；低电量模式黄；其余绿。
     private var palette: [Color] {
+        if full || clamped >= 100 {
+            return [Color(red: 0.20, green: 0.84, blue: 0.29),
+                    Color(red: 0.19, green: 0.82, blue: 0.35)]
+        }
+        if clamped <= 20 {
+            return [Color(red: 1.00, green: 0.27, blue: 0.23),
+                    Color(red: 1.00, green: 0.23, blue: 0.19)]
+        }
         if lowPowerMode {
             return [Color(red: 1.00, green: 0.84, blue: 0.04),
                     Color(red: 1.00, green: 0.69, blue: 0.00)]
-        }
-        if clamped < 20 {
-            return [Color(red: 1.00, green: 0.27, blue: 0.23),
-                    Color(red: 1.00, green: 0.23, blue: 0.19)]
         }
         return [Color(red: 0.20, green: 0.84, blue: 0.29),
                 Color(red: 0.19, green: 0.82, blue: 0.35)]
@@ -299,4 +303,3 @@ private struct CountingNumber: View, Animatable {
             .minimumScaleFactor(0.5)
     }
 }
-

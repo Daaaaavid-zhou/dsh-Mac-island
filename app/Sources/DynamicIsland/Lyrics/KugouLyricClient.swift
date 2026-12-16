@@ -67,7 +67,11 @@ enum KugouLyricClient {
     }
 
     static func bestMatch(title: String, artist: String, in candidates: [KugouLyricCandidate]) -> KugouLyricCandidate? {
-        LyricsMatcher.bestMatch(
+        ranked(title: title, artist: artist, in: candidates).first
+    }
+
+    static func ranked(title: String, artist: String, in candidates: [KugouLyricCandidate]) -> [KugouLyricCandidate] {
+        LyricsMatcher.ranked(
             title: title,
             artist: artist,
             in: candidates,

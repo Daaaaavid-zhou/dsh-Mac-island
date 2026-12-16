@@ -4,13 +4,13 @@ import SwiftUI
 struct ChargeNoticeView: View {
     var title: String
 
-    private let amber = Color(red: 1.00, green: 0.72, blue: 0.20)
+    private let green = Color(red: 0.30, green: 0.85, blue: 0.52)
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "battery.100percent.bolt")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(amber)
+                .foregroundStyle(green)
 
             Text(title)
                 .font(.system(size: 13, weight: .semibold))

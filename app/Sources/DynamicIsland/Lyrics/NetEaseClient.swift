@@ -5,6 +5,7 @@ struct NetEaseSong {
     let name: String
     let artist: String
     let duration: Double
+    let album: String
     /// 云搜索返回 al.picUrl，旧接口返回 album.picUrl；第三方播放器没有封面时用它兜底。
     let coverURL: String?
 }
@@ -98,6 +99,7 @@ enum NetEaseClient {
             name: s["name"] as? String ?? "",
             artist: names.joined(separator: "/"),
             duration: milliseconds(s["dt"] ?? s["duration"]) / 1000,
+            album: album?["name"] as? String ?? "",
             coverURL: album?["picUrl"] as? String
         )
     }
@@ -126,55 +128,39 @@ enum NetEaseClient {
 
     // MARK: - 匹配
 
-    private static func normalize(_ s: String) -> String {
-        let banned = CharacterSet(charactersIn: " -_()[]（）【】·.,!?！？")
-        return s.lowercased().components(separatedBy: banned).joined()
+    /// 用标题 + 歌手 + 时长 + 专辑 + 版本标记排序候选。
+    /// 网易云的时长与专辑来自接口的 dt / al.name，能有效区分同名原版、Live 和伴奏。
+    static func ranked(
+        title: String,
+        artist: String,
+        duration: Double,
+        album: String,
+        in songs: [NetEaseSong]
+    ) -> [NetEaseSong] {
+        rankedMatches(title: title, artist: artist, duration: duration, album: album, in: songs).map(\.item)
     }
 
-    private static func artistParts(_ value: String) -> [String] {
-        let separators = CharacterSet(charactersIn: "/、,&;；，")
-        return value.components(separatedBy: separators)
-            .map(normalize)
-            .filter { !$0.isEmpty }
+    static func rankedMatches(
+        title: String,
+        artist: String,
+        duration: Double,
+        album: String,
+        in songs: [NetEaseSong]
+    ) -> [LyricsMatcher.Match<NetEaseSong>] {
+        LyricsMatcher.rankedMatches(
+            title: title,
+            artist: artist,
+            in: songs,
+            name: { $0.name },
+            artistName: { $0.artist },
+            targetDuration: duration,
+            targetAlbum: album,
+            candidateDuration: { $0.duration },
+            candidateAlbum: { $0.album }
+        )
     }
 
-    private static func artistMatches(_ query: String, _ candidate: String) -> Bool {
-        let q = artistParts(query)
-        let c = artistParts(candidate)
-        guard !q.isEmpty, !c.isEmpty else { return false }
-        for left in q {
-            for right in c where left == right || left.contains(right) || right.contains(left) {
-                return true
-            }
-        }
-        return false
-    }
-
-    /// 在候选里挑最可能的那首：标题完全一致优先，其次标题包含 + 歌手一致。
-    /// 歌手信息存在时必须是同一位/同一组艺人，避免拿同名其他歌的歌词。
     static func bestMatch(title: String, artist: String, in songs: [NetEaseSong]) -> NetEaseSong? {
-        guard !title.isEmpty else { return nil }
-        let nt = normalize(title)
-        let requireArtist = !normalize(artist).isEmpty
-
-        var best: (NetEaseSong, Double)?
-        for song in songs {
-            let st = normalize(song.name)
-            var score = 0.0
-            if st == nt { score += 10 }
-            else if st.contains(nt) || nt.contains(st) { score += 5 }
-            else { continue }
-
-            let artistMatched = artistMatches(artist, song.artist)
-            if requireArtist && !artistMatched { continue }
-            if artistMatched { score += 4 }
-
-            if let current = best {
-                if score > current.1 { best = (song, score) }
-            } else {
-                best = (song, score)
-            }
-        }
-        return best?.0
+        ranked(title: title, artist: artist, duration: 0, album: "", in: songs).first
     }
 }

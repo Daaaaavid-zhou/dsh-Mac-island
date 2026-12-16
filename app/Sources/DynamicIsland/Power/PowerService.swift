@@ -10,7 +10,7 @@ final class PowerService: ObservableObject {
     @Published private(set) var isCharging = false
     @Published private(set) var isFull = false
     @Published private(set) var percentage = 0
-    /// 系统低电量模式；只有这个状态让环形电量保持黄色。
+    /// 系统低电量模式；黄色只在这个状态下出现（充满和 20% 及以下除外）。
     @Published private(set) var isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
     /// 接入电源后短暂显示充电动画；3 秒后岛回到原来的内容。
     @Published private(set) var showsCharging = false
@@ -162,10 +162,13 @@ final class PowerService: ObservableObject {
         }
     }
 
-    /// 收起/展开两种状态共用的电量配色：低电量模式黄；其余 20% 起绿，低于 20% 红。
+    /// 收起/展开两种状态共用的电量配色：
+    /// 充满（或 100%）绿；20% 及以下红（包括低电量模式）；低电量模式黄；其余绿。
     var levelColor: ChargingColor {
+        if isFull || percentage >= 100 { return .green }
+        if percentage <= 20 { return .red }
         if isLowPowerMode { return .yellow }
-        return percentage < 20 ? .red : .green
+        return .green
     }
 }
 

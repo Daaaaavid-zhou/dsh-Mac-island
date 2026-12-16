@@ -13,6 +13,8 @@ struct NowPlaying: Equatable {
     var artworkData: Data?
     /// 外部音源的应用名（网易云留空）。非空表示只检测到"这个应用在出声"，没有曲目信息。
     var appName: String = ""
+    /// 网易云页面 data-log 里读到的歌曲 ID；网易云播放时优先用它直取歌词。
+    var neteaseSongID: Int64 = 0
 
     /// 网易云等 CEF 应用会把来源写进客户端信息，暂时按标题/歌手判断。
     var isPlaying: Bool { rate > 0.01 }
@@ -33,6 +35,7 @@ struct NowPlaying: Equatable {
             && lhs.rate == rhs.rate
             && lhs.artwork === rhs.artwork
             && lhs.appName == rhs.appName
+            && lhs.neteaseSongID == rhs.neteaseSongID
     }
 
     static func parse(_ raw: [String: Any]) -> NowPlaying {

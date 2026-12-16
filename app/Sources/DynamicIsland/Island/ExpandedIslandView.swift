@@ -16,6 +16,8 @@ struct ExpandedIslandView: View {
     var onSettings: () -> Void = {}
 
     private var track: NowPlaying { media.nowPlaying }
+    /// 没有曲目信息，或者调试强制空态。
+    private var isEmptyMedia: Bool { !track.hasTrack || IslandFlags.emptyPreview }
     /// B站 只展示进度：没有可靠的 seek 通道，拖动还会把 B站 短暂切到前台。
     private var isBilibili: Bool { media.currentSourceID == BiliRemote.bundleID }
 
@@ -80,10 +82,10 @@ struct ExpandedIslandView: View {
                             WeatherPanelView()
                         } else if model.section == .media && power.showsCharging {
                             ChargingPanelView()
-                        } else if track.hasTrack {
-                            mediaColumn
-                        } else {
+                        } else if isEmptyMedia {
                             emptyColumn
+                        } else {
+                            mediaColumn
                         }
                     }
                     .frame(width: 200)
@@ -113,17 +115,18 @@ struct ExpandedIslandView: View {
     /// 左列内容身份：换音源（网易云 ↔ 外部应用）或从空到有歌时整块淡入淡出，不硬切。
     private var mediaIdentity: String {
         if model.section == .media && power.showsCharging { return "charging" }
+        if isEmptyMedia { return "empty" }
         if track.isExternal { return "external:" + track.appName }
-        return track.hasTrack ? "track" : "empty"
+        return "track"
     }
 
     /// 右栏内容身份：歌词 / 外部来源 / 日程 / 天气 / 空。
     private var lyricIdentity: String {
         if model.section == .weather { return "weather" }
         if showAgenda { return "agenda" }
+        if isEmptyMedia { return "empty" }
         if track.isExternal { return "external" }
-        if track.hasTrack { return "lyrics" }
-        return "empty"
+        return "lyrics"
     }
 
     // MARK: - 右栏（歌词 / 日程）
@@ -136,7 +139,9 @@ struct ExpandedIslandView: View {
             AgendaView(expanded: $model.agendaExpanded)
         } else if track.isExternal {
             externalColumn
-        } else if track.hasTrack {
+        } else if isEmptyMedia {
+            LyricsPanelView(lines: [], elapsed: 0, loading: false)
+        } else {
             LyricsPanelView(
                 lines: lyrics.lines,
                 elapsed: track.elapsed,
@@ -147,8 +152,6 @@ struct ExpandedIslandView: View {
                     media.seek(to: min(max(0, seconds), track.duration))
                 }
             )
-        } else {
-            sourceListColumn
         }
     }
 
@@ -168,26 +171,31 @@ struct ExpandedIslandView: View {
     // MARK: - 空状态
 
     private var emptyColumn: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Image(systemName: "music.note")
-                .font(.system(size: 15, weight: .light))
-                .foregroundStyle(.white.opacity(0.3))
-            Text("暂未播放")
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.5))
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 6) {
-                if !netease.appRunning {
-                    EmptyChip(title: "打开网易云") { openNetEase() }
+        VStack(alignment: .leading, spacing: 0) {
+            emptySourceList
+            Spacer(minLength: 8)
+            VStack(spacing: 5) {
+                ProgressBar(progress: 0, interactive: false) { _ in }
+                HStack {
+                    Text("0:00")
+                    Spacer()
+                    Text("0:00")
                 }
-                EmptyChip(title: "刷新") {
-                    AudioActivity.shared.promoteBaseline()
-                    netease.autoTakeOverIfNeeded(after: 1.0)
-                    media.refresh()
-                }
+                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.32))
             }
-            .padding(.top, 3)
-            Spacer(minLength: 0)
+            Spacer(minLength: 6)
+            HStack(spacing: 18) {
+                Button {} label: {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 19))
+                }
+                .disabled(true)
+                .help("暂无播放")
+            }
+            .buttonStyle(IslandButtonStyle())
+            .foregroundStyle(.white.opacity(0.38))
+            .frame(maxWidth: .infinity)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         // 没有播放时直接自己尝试接管网易云，不再显示「接管网易云」按钮。
@@ -197,55 +205,78 @@ struct ExpandedIslandView: View {
         }
     }
 
-    /// 没有在播放时，右栏改成最近播放源列表：点一行就把那个播放器带到前台，
-    /// 等它出声后左栏自动切成对应内容；刷新按钮仍留在左栏。
-    private var sourceListColumn: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("播放源")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.38))
-            if media.sources.isEmpty {
-                Text("暂无可选播放器")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.28))
+    /// 空态里额外列出的已安装音乐软件（按常用顺序）。
+    /// 不包含视频播放器和浏览器；没装的应用会被过滤掉。
+    private static let installedMusicPlayers: [(id: String, name: String)] = [
+        ("com.apple.Music", "Apple Music"),
+        ("com.tencent.QQMusicMac", "QQ 音乐"),
+        ("com.spotify.client", "Spotify"),
+        ("com.kugou.mac.Music", "酷狗音乐"),
+        ("com.kuwo.mac", "酷我音乐")
+    ]
+
+    /// 空态的软件列表：网易云音乐固定第一位（关着也能点开），接着是其他已安装的音乐软件，
+    /// 最后是最近使用 / 已经打开的其他播放源。
+    private var emptySources: [PlaybackSource] {
+        let neteaseSource = media.sources.first(where: { $0.id == "netease" }) ?? PlaybackSource(
+            id: "netease",
+            name: "网易云音乐",
+            icon: AudioActivity.shared.icon(forBundleID: "com.netease.163music"),
+            isCurrent: false
+        )
+        var list: [PlaybackSource] = [neteaseSource]
+        var seen: Set<String> = ["netease"]
+        for app in Self.installedMusicPlayers where NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id) != nil {
+            let id = AudioActivity.normalizedBundleID(app.id)
+            guard seen.insert(id).inserted else { continue }
+            if let existing = media.sources.first(where: { $0.id == id }) {
+                list.append(existing)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(media.sources) { source in
-                            sourceRow(source)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: .infinity)
+                list.append(PlaybackSource(
+                    id: id,
+                    name: app.name,
+                    icon: AudioActivity.shared.icon(forBundleID: id),
+                    isCurrent: false
+                ))
             }
-            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        for source in media.sources {
+            let id = source.id == "netease" ? "netease" : AudioActivity.normalizedBundleID(source.id)
+            guard seen.insert(id).inserted else { continue }
+            list.append(source)
+        }
+        return list
     }
 
-    private func sourceRow(_ source: PlaybackSource) -> some View {
-        Button {
-            media.selectSource(source.id)
-        } label: {
+    /// 占住播放页标题/封面的位置：和播放页的播放源选择器一样的横向图标列表，
+    /// 展示网易云、已安装音乐软件和最近用过的软件。
+    private var emptySourceList: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                SourceIconView(image: source.icon, size: 22, highlighted: source.isCurrent)
-                Text(source.name)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(source.isCurrent ? 0.92 : 0.68))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if source.isCurrent {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.55))
+                ForEach(emptySources) { source in
+                    Button {
+                        activateSource(source)
+                    } label: {
+                        SourceIconView(image: source.icon, size: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .help("打开 \(source.name)")
                 }
             }
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
+            .padding(.trailing, 2)
         }
-        .buttonStyle(.plain)
-        .help("显示 \(source.name)")
+        .frame(height: 34)
+    }
+
+    private func activateSource(_ source: PlaybackSource) {
+        DebugLog.line("empty source activate \(source.id)")
+        if source.id == "netease" {
+            openNetEase()
+        } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: source.id) {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        } else if let running = NSRunningApplication.runningApplications(withBundleIdentifier: source.id).first {
+            running.activate(options: [.activateAllWindows])
+        }
     }
 
     // MARK: - 左列

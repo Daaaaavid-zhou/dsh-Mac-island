@@ -139,7 +139,7 @@ struct IslandRootView: View {
 
                 // 封面与音波只画一次：展开时在左列，收起时滑到刘海两侧的耳朵里。
                 // 接入电源时让位给电池耳朵/充电面板，拔掉后自动恢复。
-                if media.nowPlaying.hasTrack && !power.showsCharging {
+                if media.nowPlaying.hasTrack && !power.showsCharging && !IslandFlags.emptyPreview {
                     IslandHeroView(
                         track: media.nowPlaying,
                         accent: media.accent,

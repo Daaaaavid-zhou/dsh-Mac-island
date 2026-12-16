@@ -13,6 +13,9 @@ struct NeteaseState: Equatable {
     var cover = ""
     /// 网易云的播放模式：order / loop / singleloop / shuffle。
     var mode = ""
+    /// 当前歌曲在网易云的 ID；直接从页面 data-log 读取，用来精准获取歌词。
+    var songId: Int64 = 0
+    var album = ""
 
     var hasTrack: Bool { !title.isEmpty && duration > 0.5 }
 }
@@ -174,6 +177,12 @@ final class NeteaseBridge: ObservableObject {
             next.duration = dict["dur"] as? Double ?? 0
             next.cover = dict["cover"] as? String ?? ""
             next.mode = dict["mode"] as? String ?? ""
+            next.album = (dict["album"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let number = dict["sid"] as? NSNumber {
+                next.songId = number.int64Value
+            } else if let text = dict["sid"] as? String {
+                next.songId = Int64(text) ?? 0
+            }
             if next != self.state { self.state = next }
             self.updateCover(next.cover)
         }
@@ -405,5 +414,5 @@ final class NeteaseBridge: ObservableObject {
         }.resume()
     }
 
-    private static let snapshotJS = "(()=>{const t=document.querySelector('[data-testid=tid_minibar_title]');const b=document.querySelector('[data-testid=tid_playbar_play_btn]');const s=[...document.querySelectorAll('.slider-default')].find(e=>(e.getAttribute('aria-label')||'').includes('进度'));const i=s?s.querySelector('input'):null;const lc=document.querySelector('li.line.current');const lt=lc?parseFloat(lc.getAttribute('data-time')||'-1'):-1;let ti='';if(t){const m=t.querySelector('.main-title');if(m){const d=m.querySelector('div');ti=((d?d.textContent:m.textContent)||'').split(String.fromCharCode(10)).join(' ').trim();}}const an=t?t.querySelector('.author'):null;const ar=an?((an.textContent||'').split(String.fromCharCode(10)).join(' ').trim()):'';const pl=b?!!b.querySelector('.cmd-icon-pause'):false;const pm=document.querySelector('[data-testid=tid_playmode_btn]');const ms=pm?pm.querySelector('span[aria-label]'):null;const md=ms?(ms.getAttribute('aria-label')||''):'';const v=document.querySelector('[data-testid=tid_btn_pc_minibar_vinyl] img');let cv=v?(v.getAttribute('src')||''):'';if(cv.indexOf('orpheus://cache/?')===0)cv=cv.slice(17);cv=cv.replace('http://','https://');return JSON.stringify({title:ti,artist:ar,playing:pl,el:i?parseFloat(i.value):0,dur:i?parseFloat(i.max):0,cover:cv,mode:md,lyric:isFinite(lt)?lt:-1});})()"
+    private static let snapshotJS = "(()=>{const t=document.querySelector('[data-testid=tid_minibar_title]');const b=document.querySelector('[data-testid=tid_playbar_play_btn]');const s=[...document.querySelectorAll('.slider-default')].find(e=>(e.getAttribute('aria-label')||'').includes('进度'));const i=s?s.querySelector('input'):null;const lc=document.querySelector('li.line.current');const lt=lc?parseFloat(lc.getAttribute('data-time')||'-1'):-1;let ti='';if(t){const m=t.querySelector('.main-title');if(m){const d=m.querySelector('div');ti=((d?d.textContent:m.textContent)||'').split(String.fromCharCode(10)).join(' ').trim();}}const an=t?t.querySelector('.author'):null;const ar=an?((an.textContent||'').split(String.fromCharCode(10)).join(' ').trim()):'';const pl=b?!!b.querySelector('.cmd-icon-pause'):false;const pm=document.querySelector('[data-testid=tid_playmode_btn]');const ms=pm?pm.querySelector('span[aria-label]'):null;const md=ms?(ms.getAttribute('aria-label')||''):'';const v=document.querySelector('[data-testid=tid_btn_pc_minibar_vinyl] img');let cv=v?(v.getAttribute('src')||''):'';if(cv.indexOf('orpheus://cache/?')===0)cv=cv.slice(17);cv=cv.replace('http://','https://');let sid=0;const dls=document.querySelectorAll('[data-log]');for(const e of dls){const raw=e.getAttribute('data-log')||'';if(raw.indexOf('page_pc_songplay')<0&&raw.indexOf('page_pc_mini_bar')<0)continue;try{const o=JSON.parse(raw);if((o.oid==='page_pc_songplay'||o.oid==='page_pc_mini_bar')&&o.params&&o.params.s_ctype==='song'&&o.params.s_cid){const n=parseInt(o.params.s_cid,10);if(n>0){sid=n;break;}}}catch(x){}}const albEl=document.querySelector('[data-testid=tid_tracktitle_album]');let al=albEl?(albEl.textContent||''):'';al=al.split('：').pop().split(':').pop().trim();return JSON.stringify({title:ti,artist:ar,playing:pl,el:i?parseFloat(i.value):0,dur:i?parseFloat(i.max):0,cover:cv,mode:md,lyric:isFinite(lt)?lt:-1,sid:sid,album:al});})()"
 }

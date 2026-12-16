@@ -1,8 +1,18 @@
 import SwiftUI
-import UniformTypeIdentifiers
+
+private enum NavMotion {
+    /// 胶囊让位、松手落位、取消弹回统一用这一条弹簧，避免两段动画叠在一起。
+    static let reorder: Animation = .spring(response: 0.38, dampingFraction: 0.86)
+    static let lift: Animation = .spring(response: 0.24, dampingFraction: 0.78)
+    static let hover: Animation = .easeOut(duration: 0.14)
+    static let liftScale: CGFloat = 1.05
+    static let leaveDelay: TimeInterval = 0.12
+    static let settleDelay: TimeInterval = 0.42
+}
 
 /// 灵动岛内的设置页：导航分上下两行，上行已装载（再分左右两组），下行未装载。
-/// 已装载按钮可在两只耳朵之间拖动，未装载按钮拖上去会实时预览替换；没松手就移开会自动弹回。
+/// 拖动由整行容器接管：实时预览会移除、移动被拖动的胶囊，
+/// 手势如果挂在胶囊自己身上会在重排瞬间中断。
 struct SettingsView: View {
     @ObservedObject var settings: NavigationSettings
     @ObservedObject private var drag = SettingsDragState.shared
@@ -31,19 +41,19 @@ struct SettingsView: View {
                 HStack(alignment: .center, spacing: gap) {
                     groupBlock(group: .left, items: settings.leftFeatures)
                         .frame(width: groupWidth)
+                        .background(frameTag(dropKey(IslandNavGroup.left)))
                     RoundedRectangle(cornerRadius: 0.75, style: .continuous)
                         .fill(Color.white.opacity(0.26))
                         .frame(width: dividerWidth, height: 30)
                     groupBlock(group: .right, items: settings.rightFeatures)
                         .frame(width: groupWidth)
+                        .background(frameTag(dropKey(IslandNavGroup.right)))
                 }
             }
             .frame(height: 28)
-            // 拖动过程中不要给布局加动画：胶囊移动会让投放目标从指针下跑开，
-            // 触发连续的 enter/exit，看起来就是一闪一闪。
-            .animation(drag.dragging == nil
-                ? .spring(response: 0.34, dampingFraction: 0.82)
-                : nil, value: settings.items)
+            .contentShape(Rectangle())
+            .gesture(navDragGesture())
+            .animation(NavMotion.reorder, value: settings.items)
 
             HStack(alignment: .center, spacing: 9) {
                 if unselectedItems.isEmpty {
@@ -53,29 +63,30 @@ struct SettingsView: View {
                         .frame(height: 26)
                     Spacer(minLength: 0)
                 } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                    GeometryReader { geo in
+                        let pillWidth = Self.pillWidth(count: unselectedItems.count, width: geo.size.width)
                         HStack(spacing: 4) {
                             ForEach(unselectedItems) { item in
                                 pill(item, group: nil)
-                                    .frame(width: 64)
-                                    .background(frameTag(dropKey(item)))
+                                    .frame(width: pillWidth)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(height: 26)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 26)
             .contentShape(Rectangle())
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.white.opacity(drag.hoverTray ? 0.06 : 0))
             )
             .background(frameTag(dropKey("tray")))
-            .onDrop(
-                of: [UTType.text],
-                delegate: NavTrayDropDelegate(settings: settings, drag: drag)
-            )
+            .gesture(navDragGesture())
+            .animation(NavMotion.reorder, value: unselectedItems)
+            .animation(NavMotion.hover, value: drag.hoverTray)
 
             Divider().overlay(Color.white.opacity(0.07))
 
@@ -112,12 +123,13 @@ struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay(alignment: .topLeading) { dragGhostLayer }
         .coordinateSpace(name: "settings")
         .onPreferenceChange(SettingsDropFrameKey.self) { drag.frames = $0 }
         .preferredColorScheme(.dark)
         .onAppear { drag.reset() }
         .onDisappear {
-            drag.restoreNow(settings)
+            drag.cancel(settings)
             drag.reset()
         }
         .onChange(of: lyricsCapsule) { _, _ in
@@ -143,6 +155,24 @@ struct SettingsView: View {
         .fixedSize()
     }
 
+    @ViewBuilder
+    private var dragGhostLayer: some View {
+        if let item = drag.dragging {
+            let selected = settings.items.contains(item)
+            pillBody(item, selected: selected)
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.45), radius: 8, x: 0, y: 4)
+                .frame(width: drag.ghostFrame.width, height: drag.ghostFrame.height)
+                .scaleEffect(drag.ghostScale)
+                .position(x: drag.ghostFrame.midX, y: drag.ghostFrame.midY)
+                .animation(NavMotion.hover, value: selected)
+                .allowsHitTesting(false)
+        }
+    }
+
     private func groupBlock(
         group: IslandNavGroup,
         items: [IslandNavItem]
@@ -152,8 +182,7 @@ struct SettingsView: View {
                 if items.isEmpty {
                     emptyGroupSlot(group)
                 } else {
-                    let count = CGFloat(items.count)
-                    let pillWidth = min(64, max(34, (geo.size.width - (count - 1) * 4) / count))
+                    let pillWidth = Self.pillWidth(count: items.count, width: geo.size.width)
                     ForEach(items) { item in
                         pill(item, group: group)
                             .frame(width: pillWidth)
@@ -181,11 +210,7 @@ struct SettingsView: View {
                         style: StrokeStyle(lineWidth: 1, dash: [3, 3])
                     )
             )
-            .background(frameTag(dropKey(group)))
-            .onDrop(
-                of: [UTType.text],
-                delegate: NavGroupDropDelegate(group: group, settings: settings, drag: drag)
-            )
+            .animation(NavMotion.hover, value: drag.hoverGroup)
     }
 
     @ViewBuilder
@@ -195,22 +220,33 @@ struct SettingsView: View {
                 .help("设置固定在最右")
         } else {
             let selected = settings.items.contains(item)
-            pillBody(item, selected: selected)
-                .opacity(drag.dragging == item ? 0.42 : 1)
-                .scaleEffect(drag.dragging == item ? 1.04 : 1)
-                .overlay(
-                    Capsule(style: .continuous)
-                        .strokeBorder(
-                            Color.white.opacity(drag.hoverTarget == item ? 0.55 : 0),
-                            lineWidth: 1
-                        )
-                )
-                .background(frameTag(dropKey(item)))
-                .gesture(dragGesture(for: item))
-                .help(selected
-                    ? "拖动排序；拖到另一只耳朵会插位或换位；拖到未装载按钮上可移除"
-                    : "拖到已装载按钮上加入或替换")
+            let isDragged = drag.dragging == item
+            ZStack {
+                pillBody(item, selected: selected)
+                    .opacity(isDragged ? 0 : 1)
+                if isDragged {
+                    placeholderPill()
+                }
+            }
+            .background(frameTag(dropKey(item)))
+            .help(selected
+                ? "拖动排序；拖到另一组会插位或换位；拖到未装载区可移除"
+                : "拖到上方左右两组加入或替换")
         }
+    }
+
+    private func placeholderPill() -> some View {
+        Capsule(style: .continuous)
+            .fill(Color.white.opacity(0.025))
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(
+                        Color.white.opacity(0.18),
+                        style: StrokeStyle(lineWidth: 1, dash: [3, 3])
+                    )
+            )
+            .frame(maxWidth: .infinity)
+            .frame(height: 26)
     }
 
     private func pillBody(_ item: IslandNavItem, selected: Bool) -> some View {
@@ -281,73 +317,225 @@ struct SettingsView: View {
     /// 用 DragGesture 自己做拖动，不用 AppKit 的 NSDraggingSession。
     /// 设置面板是 nonactivating panel，App 在后台时 .onDrag 在别的电脑上起不来；
     /// 这条路径只依赖窗口内的鼠标事件。
-    private func dragGesture(for item: IslandNavItem) -> some Gesture {
+    private func navDragGesture() -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named("settings"))
             .onChanged { value in
-                if drag.dragging == nil {
-                    drag.restoreNow(settings)
-                    drag.reset()
-                    drag.startedUnselected = !settings.items.contains(item)
-                    drag.dragging = item
-                }
-                guard drag.dragging == item else { return }
-                drag.pointer = value.location
-                updateDropTarget(at: value.location, dragged: item)
+                handleDragChanged(value)
             }
             .onEnded { value in
-                guard drag.dragging == item else { return }
-                updateDropTarget(at: value.location, dragged: item)
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                    applyDrop(dragged: item)
-                }
-                drag.finish()
+                finishDrag(at: value.location)
             }
     }
 
-    private func updateDropTarget(at point: CGPoint, dragged: IslandNavItem) {
-        for candidate in IslandNavItem.allCases {
-            guard candidate != .settings, candidate != dragged,
-                  let frame = drag.frames[dropKey(candidate)],
-                  frame.contains(point) else { continue }
-            drag.hoverTarget = candidate
-            drag.hoverGroup = nil
-            drag.hoverTray = false
-            return
+    private func handleDragChanged(_ value: DragGesture.Value) {
+        if drag.dragging == nil || drag.isSettling {
+            guard let item = item(at: value.startLocation),
+                  let source = drag.frames[dropKey(item)] else { return }
+            if drag.isSettling {
+                drag.finishSettling()
+            }
+            let grabOffset = CGSize(
+                width: value.startLocation.x - source.minX,
+                height: value.startLocation.y - source.minY
+            )
+            drag.begin(
+                item: item,
+                sourceFrame: source,
+                grabOffset: grabOffset,
+                pointer: value.location,
+                settings: settings
+            )
+            logDrag("begin \(item.rawValue) start=\(format(value.startLocation)) source=\(format(source))")
         }
 
-        for group in [IslandNavGroup.left, .right] where settings.group(of: dragged) != group {
-            if let frame = drag.frames[dropKey(group)], frame.contains(point) {
-                drag.hoverGroup = group
-                drag.hoverTarget = nil
-                drag.hoverTray = false
-                return
+        guard drag.dragging != nil, !drag.isSettling else { return }
+        drag.moveGhost(to: value.location)
+        updateLivePreview(at: value.location)
+    }
+
+    private func updateLivePreview(at point: CGPoint) {
+        guard let dragged = drag.dragging else { return }
+
+        let proposal = preview(at: point, dragged: dragged)
+        let nextGroup: IslandNavGroup? = proposal.valid ? proposal.group : nil
+        let wasSelected = drag.originalLeft.contains(dragged) || drag.originalRight.contains(dragged)
+        let nextTray = proposal.valid && proposal.tray && wasSelected
+        if drag.hoverGroup != nextGroup { drag.hoverGroup = nextGroup }
+        if drag.hoverTray != nextTray { drag.hoverTray = nextTray }
+
+        guard proposal.valid else {
+            drag.scheduleRestore(settings)
+            return
+        }
+        drag.cancelRestore()
+        if proposal.left != settings.leftFeatures || proposal.right != settings.rightFeatures {
+            settings.preview(left: proposal.left, right: proposal.right)
+            logDrag("preview \(dragged.rawValue) L[\(names(proposal.left))] R[\(names(proposal.right))]")
+        }
+    }
+
+    private func finishDrag(at point: CGPoint) {
+        guard let dragged = drag.dragging, !drag.isSettling else { return }
+        drag.cancelRestore()
+
+        let proposal = preview(at: point, dragged: dragged)
+        let finalLeft = proposal.valid ? proposal.left : drag.originalLeft
+        let finalRight = proposal.valid ? proposal.right : drag.originalRight
+        let changed = finalLeft != drag.originalLeft || finalRight != drag.originalRight
+
+        if changed {
+            settings.commitPreview(left: finalLeft, right: finalRight)
+        } else if settings.leftFeatures != finalLeft || settings.rightFeatures != finalRight {
+            settings.preview(left: finalLeft, right: finalRight)
+        }
+
+        let target = slotFrame(for: dragged, left: finalLeft, right: finalRight) ?? drag.ghostFrame
+        logDrag("end \(dragged.rawValue) valid=\(proposal.valid) L[\(names(finalLeft))] R[\(names(finalRight))]")
+        drag.beginSettling(to: target)
+    }
+
+    private func item(at point: CGPoint) -> IslandNavItem? {
+        for item in IslandNavItem.allCases where item != .settings {
+            if let frame = drag.frames[dropKey(item)], frame.contains(point) {
+                return item
             }
+        }
+        return nil
+    }
+
+    private func preview(at point: CGPoint, dragged: IslandNavItem) -> DragProposal {
+        let left = drag.originalLeft
+        let right = drag.originalRight
+        guard let leftFrame = drag.frames[dropKey(IslandNavGroup.left)],
+              let rightFrame = drag.frames[dropKey(IslandNavGroup.right)] else {
+            return DragProposal(valid: false, left: left, right: right, group: nil, tray: false)
+        }
+
+        let rowMinY = min(leftFrame.minY, rightFrame.minY)
+        let rowMaxY = max(leftFrame.maxY, rightFrame.maxY)
+        if point.y >= rowMinY && point.y <= rowMaxY,
+           point.x >= leftFrame.minX && point.x <= rightFrame.maxX {
+            let dividerMidX = (leftFrame.maxX + rightFrame.minX) / 2
+            let group: IslandNavGroup = point.x < dividerMidX ? .left : .right
+            let frame = group == .left ? leftFrame : rightFrame
+            let arranged = arrange(
+                dragged,
+                in: group,
+                frame: frame,
+                point: point,
+                originalLeft: left,
+                originalRight: right
+            )
+            return DragProposal(
+                valid: true,
+                left: arranged.left,
+                right: arranged.right,
+                group: group,
+                tray: false
+            )
         }
 
         if let tray = drag.frames[dropKey("tray")], tray.contains(point) {
-            drag.hoverTray = true
-            drag.hoverTarget = nil
-            drag.hoverGroup = nil
-            return
+            var nextLeft = left
+            var nextRight = right
+            if nextLeft.contains(dragged) {
+                nextLeft.removeAll { $0 == dragged }
+            } else if nextRight.contains(dragged) {
+                nextRight.removeAll { $0 == dragged }
+            }
+            return DragProposal(valid: true, left: nextLeft, right: nextRight, group: nil, tray: true)
         }
 
-        drag.hoverTarget = nil
-        drag.hoverGroup = nil
-        drag.hoverTray = false
+        return DragProposal(valid: false, left: left, right: right, group: nil, tray: false)
     }
 
-    private func applyDrop(dragged: IslandNavItem) {
-        if let target = drag.hoverTarget {
-            settings.drop(dragged, onto: target)
-        } else if let group = drag.hoverGroup {
-            if settings.group(of: dragged) != nil {
-                settings.move(dragged, to: group)
-            } else {
-                settings.add(dragged, to: group)
-            }
-        } else if drag.hoverTray, settings.items.contains(dragged) {
-            settings.remove(dragged)
+    private func arrange(
+        _ dragged: IslandNavItem,
+        in group: IslandNavGroup,
+        frame: CGRect,
+        point: CGPoint,
+        originalLeft: [IslandNavItem],
+        originalRight: [IslandNavItem]
+    ) -> (left: [IslandNavItem], right: [IslandNavItem]) {
+        var nextLeft = originalLeft
+        var nextRight = originalRight
+        let originalGroup: IslandNavGroup? =
+            originalLeft.contains(dragged) ? .left :
+            (originalRight.contains(dragged) ? .right : nil)
+        let destination = group == .left ? originalLeft : originalRight
+        let capacity = group == .left ? NavigationSettings.leftCapacity : NavigationSettings.rightCapacity
+
+        func index(for slotWidth: CGFloat, limit: Int) -> Int {
+            let raw = Int(floor((point.x - frame.minX) / (slotWidth + 4)))
+            return min(max(0, raw), max(0, limit))
         }
+
+        // 1. 同组排序：把原位置的胶囊拿出来，按落点槽位重新插入。
+        if originalGroup == group {
+            let slotWidth = Self.pillWidth(count: destination.count, width: frame.width)
+            let targetIndex = index(for: slotWidth, limit: destination.count - 1)
+            var reordered = destination
+            reordered.removeAll { $0 == dragged }
+            reordered.insert(dragged, at: min(targetIndex, reordered.count))
+            if group == .left { nextLeft = reordered } else { nextRight = reordered }
+            return (nextLeft, nextRight)
+        }
+
+        // 2. 目标组还有空位：插到落点槽位；来源组同步移除。
+        if destination.count < capacity {
+            let slotWidth = Self.pillWidth(count: destination.count + 1, width: frame.width)
+            let targetIndex = index(for: slotWidth, limit: destination.count)
+            var inserted = destination
+            inserted.insert(dragged, at: targetIndex)
+            if originalGroup == .left { nextLeft.removeAll { $0 == dragged } }
+            if originalGroup == .right { nextRight.removeAll { $0 == dragged } }
+            if group == .left { nextLeft = inserted } else { nextRight = inserted }
+            return (nextLeft, nextRight)
+        }
+
+        // 3. 目标组已满：替换落点槽位；从另一组来的把原位置换成被替换的胶囊。
+        let slotWidth = Self.pillWidth(count: destination.count, width: frame.width)
+        let targetIndex = index(for: slotWidth, limit: destination.count - 1)
+        var replaced = destination
+        let victim = replaced[targetIndex]
+        replaced[targetIndex] = dragged
+        if originalGroup == .left, let sourceIndex = nextLeft.firstIndex(of: dragged) {
+            nextLeft[sourceIndex] = victim
+        } else if originalGroup == .right, let sourceIndex = nextRight.firstIndex(of: dragged) {
+            nextRight[sourceIndex] = victim
+        }
+        if group == .left { nextLeft = replaced } else { nextRight = replaced }
+        return (nextLeft, nextRight)
+    }
+
+    private func slotFrame(
+        for item: IslandNavItem,
+        left: [IslandNavItem],
+        right: [IslandNavItem]
+    ) -> CGRect? {
+        if let index = left.firstIndex(of: item), let frame = drag.frames[dropKey(IslandNavGroup.left)] {
+            let width = Self.pillWidth(count: left.count, width: frame.width)
+            let y = frame.minY + max(0, (frame.height - 26) / 2)
+            return CGRect(x: frame.minX + CGFloat(index) * (width + 4), y: y, width: width, height: 26)
+        }
+        if let index = right.firstIndex(of: item), let frame = drag.frames[dropKey(IslandNavGroup.right)] {
+            let width = Self.pillWidth(count: right.count, width: frame.width)
+            let y = frame.minY + max(0, (frame.height - 26) / 2)
+            return CGRect(x: frame.minX + CGFloat(index) * (width + 4), y: y, width: width, height: 26)
+        }
+        let selected = left + right
+        let unselected = IslandNavItem.allCases.filter { $0 != .settings && !selected.contains($0) }
+        if let index = unselected.firstIndex(of: item), let frame = drag.frames[dropKey("tray")] {
+            let width = Self.pillWidth(count: unselected.count, width: frame.width)
+            let y = frame.minY + max(0, (frame.height - 26) / 2)
+            return CGRect(x: frame.minX + CGFloat(index) * (width + 4), y: y, width: width, height: 26)
+        }
+        return nil
+    }
+
+    private static func pillWidth(count: Int, width: CGFloat) -> CGFloat {
+        let n = CGFloat(max(1, count))
+        return min(64, max(34, (width - max(0, n - 1) * 4) / n))
     }
 
     private func dropKey(_ item: IslandNavItem) -> String { "nav.pill.\(item.rawValue)" }
@@ -362,6 +550,31 @@ struct SettingsView: View {
             )
         }
     }
+
+    private func names(_ items: [IslandNavItem]) -> String {
+        items.map(\.rawValue).joined(separator: ",")
+    }
+
+    private func format(_ point: CGPoint) -> String {
+        String(format: "%.1f,%.1f", point.x, point.y)
+    }
+
+    private func format(_ rect: CGRect) -> String {
+        String(format: "%.1f,%.1f %.1fx%.1f", rect.minX, rect.minY, rect.width, rect.height)
+    }
+
+    private func logDrag(_ message: @autoclosure () -> String) {
+        guard ProcessInfo.processInfo.environment["ISLAND_DRAG_DEBUG"] == "1" else { return }
+        DebugLog.line("navdrag: \(message())")
+    }
+}
+
+private struct DragProposal {
+    let valid: Bool
+    let left: [IslandNavItem]
+    let right: [IslandNavItem]
+    let group: IslandNavGroup?
+    let tray: Bool
 }
 
 private struct SettingsDropFrameKey: PreferenceKey {
@@ -375,44 +588,88 @@ private struct SettingsDropFrameKey: PreferenceKey {
 @MainActor
 final class SettingsDragState: ObservableObject {
     static let shared = SettingsDragState()
+
     @Published var dragging: IslandNavItem?
-    @Published var hoverTarget: IslandNavItem?
     @Published var hoverGroup: IslandNavGroup?
     @Published var hoverTray = false
-    @Published var pointer: CGPoint = .zero
-    /// 每个胶囊 / 空槽 / 未装载区在设置页坐标系里的位置；自定义拖动用它做命中测试。
-    @Published var frames: [String: CGRect] = [:]
-    @Published var liveDropApplied = false
-    /// 这次拖动是不是从「未装载」区开始的；回到未装载区时要弹回预览。
-    var startedUnselected = false
+    @Published var ghostFrame: CGRect = .zero
+    @Published var ghostScale: CGFloat = 1
 
-    private(set) var previewing = false
-    private(set) var previewLeft: [IslandNavItem] = []
-    private(set) var previewRight: [IslandNavItem] = []
+    /// 每个胶囊 / 分组 / 未装载区在设置页坐标系里的位置。
+    /// 不参与 UI 渲染，不需要触发视图刷新。
+    var frames: [String: CGRect] = [:]
+
+    private(set) var originalLeft: [IslandNavItem] = []
+    private(set) var originalRight: [IslandNavItem] = []
+    private(set) var isSettling = false
+
+    private var grabOffset: CGSize = .zero
     private var restoreWork: DispatchWorkItem?
+    private var settleWork: DispatchWorkItem?
+    private var session = 0
 
     private init() {}
 
-    /// 第一次进入投放目标时记住原始排列；后续换目标都基于这份原始排列预演。
-    func capture(_ settings: NavigationSettings) {
-        guard !previewing else { return }
-        previewLeft = settings.leftFeatures
-        previewRight = settings.rightFeatures
-        previewing = true
+    func begin(
+        item: IslandNavItem,
+        sourceFrame: CGRect,
+        grabOffset: CGSize,
+        pointer: CGPoint,
+        settings: NavigationSettings
+    ) {
+        if isSettling { finishSettling() }
+        cancelRestore()
+        session += 1
+        let token = session
+
+        originalLeft = settings.leftFeatures
+        originalRight = settings.rightFeatures
+        self.grabOffset = grabOffset
+        ghostFrame = CGRect(
+            x: pointer.x - grabOffset.width,
+            y: pointer.y - grabOffset.height,
+            width: sourceFrame.width,
+            height: sourceFrame.height
+        )
+        ghostScale = 1
+        dragging = item
+        hoverGroup = nil
+        hoverTray = false
+        isSettling = false
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.session == token,
+                  self.dragging == item, !self.isSettling else { return }
+            withAnimation(NavMotion.lift) {
+                self.ghostScale = NavMotion.liftScale
+            }
+        }
     }
 
-    /// 离开投放目标后延迟弹回，给“从一个胶囊滑到隔壁”留一点缓冲。
+    func moveGhost(to point: CGPoint) {
+        guard dragging != nil, !isSettling else { return }
+        ghostFrame.origin = CGPoint(
+            x: point.x - grabOffset.width,
+            y: point.y - grabOffset.height
+        )
+    }
+
+    /// 离开有效投放区后等一小段再弹回，给“从一个槽位滑到隔壁”留缓冲。
     func scheduleRestore(_ settings: NavigationSettings) {
         cancelRestore()
+        guard dragging != nil, !isSettling,
+              (settings.leftFeatures != originalLeft || settings.rightFeatures != originalRight) else {
+            return
+        }
+        let token = session
         let work = DispatchWorkItem { [weak self, weak settings] in
-            guard let self, let settings, self.previewing, self.dragging != nil else { return }
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                settings.restore(left: self.previewLeft, right: self.previewRight)
-            }
-            self.previewing = false
+            guard let self, let settings, self.session == token,
+                  self.dragging != nil, !self.isSettling else { return }
+            self.restoreWork = nil
+            settings.preview(left: self.originalLeft, right: self.originalRight)
         }
         restoreWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + NavMotion.leaveDelay, execute: work)
     }
 
     func cancelRestore() {
@@ -420,148 +677,65 @@ final class SettingsDragState: ObservableObject {
         restoreWork = nil
     }
 
-    /// 拖到未装载区域时立即恢复，不留中间态。
-    func restoreNow(_ settings: NavigationSettings) {
+    /// 松手后先让浮起的胶囊落到最终槽位，等落位动画结束再撤掉它和占位。
+    func beginSettling(to target: CGRect) {
         cancelRestore()
-        guard previewing else { return }
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-            settings.restore(left: previewLeft, right: previewRight)
-        }
-        previewing = false
-    }
-
-    func finish() {
-        cancelRestore()
-        dragging = nil
-        hoverTarget = nil
+        settleWork?.cancel()
+        settleWork = nil
+        let token = session
+        isSettling = true
         hoverGroup = nil
         hoverTray = false
-        liveDropApplied = false
-        startedUnselected = false
-        previewing = false
+
+        withAnimation(NavMotion.reorder) {
+            ghostFrame = target
+            ghostScale = 1
+        }
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.session == token, self.isSettling else { return }
+            self.settleWork = nil
+            self.isSettling = false
+            self.dragging = nil
+            self.hoverGroup = nil
+            self.hoverTray = false
+        }
+        settleWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NavMotion.settleDelay, execute: work)
+    }
+
+    func finishSettling() {
+        guard isSettling else { return }
+        settleWork?.cancel()
+        settleWork = nil
+        isSettling = false
+        dragging = nil
+        hoverGroup = nil
+        hoverTray = false
+    }
+
+    /// 面板收起时若还在拖动，只把内存预览退回原始排列，不写 UserDefaults。
+    func cancel(_ settings: NavigationSettings) {
+        cancelRestore()
+        guard dragging != nil, !isSettling else { return }
+        if settings.leftFeatures != originalLeft || settings.rightFeatures != originalRight {
+            settings.preview(left: originalLeft, right: originalRight)
+        }
     }
 
     func reset() {
         cancelRestore()
+        settleWork?.cancel()
+        settleWork = nil
+        session += 1
         dragging = nil
-        hoverTarget = nil
         hoverGroup = nil
         hoverTray = false
-        liveDropApplied = false
-        startedUnselected = false
-        previewing = false
-    }
-}
-
-/// 每个胶囊自己的投放目标。SwiftUI 在这个 macOS SDK 上只暴露 delegate 版本。
-private struct NavPillDropDelegate: DropDelegate {
-    let target: IslandNavItem
-    let settings: NavigationSettings
-    let drag: SettingsDragState
-
-    func dropEntered(info: DropInfo) {
-        guard let dragged = drag.dragging, dragged != .settings,
-              target != .settings, dragged != target else { return }
-
-        // 从「未装载」拖上来做了替换预览，又移回未装载区：先弹回，不要当成移除。
-        if drag.previewing, drag.startedUnselected, !settings.items.contains(target) {
-            drag.restoreNow(settings)
-            return
-        }
-
-        // 只在松手时重排。拖动中重排会让胶囊从指针下移开，
-        // 触发连续的 dropEntered / dropExited，看起来就是一闪一闪。
-        drag.cancelRestore()
-        drag.hoverTarget = target
-        drag.hoverGroup = nil
-    }
-
-    func dropExited(info: DropInfo) {
-        if drag.hoverTarget == target {
-            drag.hoverTarget = nil
-        }
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        drag.cancelRestore()
-        guard let dragged = drag.dragging else { return false }
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-            settings.drop(dragged, onto: target)
-        }
-        drag.finish()
-        return true
-    }
-}
-
-/// 空组的投放目标：可接收未装载项，也可把另一只耳朵的按钮移进来。
-private struct NavGroupDropDelegate: DropDelegate {
-    let group: IslandNavGroup
-    let settings: NavigationSettings
-    let drag: SettingsDragState
-
-    private func place(_ item: IslandNavItem) {
-        if settings.group(of: item) != nil {
-            settings.move(item, to: group)
-        } else {
-            settings.add(item, to: group)
-        }
-    }
-
-    func dropEntered(info: DropInfo) {
-        guard let dragged = drag.dragging, dragged != .settings,
-              settings.group(of: dragged) != group else { return }
-        drag.cancelRestore()
-        drag.hoverGroup = group
-        drag.hoverTarget = nil
-    }
-
-    func dropExited(info: DropInfo) {
-        if drag.hoverGroup == group {
-            drag.hoverGroup = nil
-        }
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        drag.cancelRestore()
-        guard let dragged = drag.dragging else { return false }
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-            place(dragged)
-        }
-        drag.finish()
-        return true
-    }
-}
-
-/// 未装载区域：拖回来立即把预览的替换弹回；在这里松手则把一个已装载项移除。
-private struct NavTrayDropDelegate: DropDelegate {
-    let settings: NavigationSettings
-    let drag: SettingsDragState
-
-    func dropEntered(info: DropInfo) {
-        drag.hoverTarget = nil
-        drag.hoverGroup = nil
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        guard let dragged = drag.dragging else { return false }
-        if settings.items.contains(dragged) {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                settings.remove(dragged)
-            }
-        }
-        drag.reset()
-        return true
+        ghostFrame = .zero
+        ghostScale = 1
+        isSettling = false
+        originalLeft = []
+        originalRight = []
+        grabOffset = .zero
     }
 }

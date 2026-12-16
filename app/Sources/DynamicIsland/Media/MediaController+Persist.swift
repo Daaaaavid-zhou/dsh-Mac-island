@@ -442,6 +442,7 @@ extension MediaController {
             || nowPlaying.title != state.title
             || nowPlaying.artist != state.artist
             || abs(nowPlaying.duration - state.duration) > 0.5
+            || nowPlaying.neteaseSongID != state.songId
         if isNewTrack { lastNeteaseLyricTime = -1 }
         // 刚点播放时先别让本地时钟起跑：等网易云进度第一次真正前进，
         // 或者等满 3.5 秒（按钮丢了会有一次补点），再按它报的位置继续。
@@ -503,6 +504,8 @@ extension MediaController {
         if isNewTrack { next = NowPlaying() }
         next.title = state.title
         next.artist = state.artist
+        next.album = state.album
+        next.neteaseSongID = state.songId
         next.duration = state.duration
         let displayElapsed = shouldSnap ? baseElapsed : localElapsed
         next.elapsed = state.duration > 0

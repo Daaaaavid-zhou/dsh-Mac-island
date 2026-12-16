@@ -62,7 +62,11 @@ enum QQMusicClient {
     }
 
     static func bestMatch(title: String, artist: String, in songs: [QQMusicSong]) -> QQMusicSong? {
-        LyricsMatcher.bestMatch(
+        ranked(title: title, artist: artist, in: songs).first
+    }
+
+    static func ranked(title: String, artist: String, in songs: [QQMusicSong]) -> [QQMusicSong] {
+        LyricsMatcher.ranked(
             title: title,
             artist: artist,
             in: songs,

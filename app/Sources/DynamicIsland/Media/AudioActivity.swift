@@ -73,6 +73,8 @@ final class AudioActivity: ObservableObject {
                 // 旧版本曾把音频 Helper（com.bilibili.bilibiliPC.helper）写进 recent，
                 // 归一成宿主后会和正常条目显示成两个相同图标，必须在这里去重。
                 let bundleID = Self.normalizedBundleID(raw)
+                // 剪映这类剪辑软件可能带着 video 分类被旧版本记进 recent，加载时一并清理。
+                guard !AudioScanner.isExcluded(bundleID) else { continue }
                 guard seen.insert(bundleID).inserted else { continue }
                 loaded.append(KnownSource(bundleID: bundleID, name: name))
             }
@@ -263,6 +265,7 @@ private enum AudioScanner {
     /// 自己 / 系统进程 / 网易云（走 CDP，能拿到封面、歌词和控制）都不算外部来源。
     private static let excludedBundles: Set<String> = [
         "com.netease.163music",
+        "com.lemon.lvpro", // 剪映专业版：剪辑软件，不算播放源
         "local.dsh.dynamicisland",
         "com.deepseek.dsh.helper",
         "com.deepseek.dsh",
@@ -350,7 +353,7 @@ private enum AudioScanner {
 
     // MARK: 选择
 
-    private static func isExcluded(_ bundleID: String) -> Bool {
+    static func isExcluded(_ bundleID: String) -> Bool {
         if excludedBundles.contains(bundleID) { return true }
         if bundleID.hasPrefix("com.apple.speech") { return true }
         if bundleID.hasPrefix("com.apple.Siri") { return true }
