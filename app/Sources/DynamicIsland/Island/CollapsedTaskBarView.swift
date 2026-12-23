@@ -11,11 +11,20 @@ final class CollapsedTaskBarView: NSView {
     /// 装 fill / spill / glow 的容器。
     private let segment = CALayer()
     private let inset: CGFloat = 0
-    private let barHeight: CGFloat = 4
     private let maskLayer = CAShapeLayer()
     private let normalColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1)
     private let successColor = NSColor(calibratedRed: 0.30, green: 0.85, blue: 0.52, alpha: 1)
     var onClick: (() -> Void)?
+    /// 与岛画布一致的等比缩放系数。
+    var designScale: CGFloat = 1 {
+        didSet {
+            guard oldValue != designScale else { return }
+            applyDesignScale()
+            needsLayout = true
+        }
+    }
+
+    private var barHeight: CGFloat { 4 * designScale }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -25,20 +34,17 @@ final class CollapsedTaskBarView: NSView {
         layer?.mask = maskLayer
 
         track.backgroundColor = NSColor.clear.cgColor
-        track.cornerRadius = 2
         fill.backgroundColor = normalColor.cgColor
-        fill.cornerRadius = 1.5
         spill.colors = [NSColor.white.withAlphaComponent(0).cgColor, NSColor.white.withAlphaComponent(0.9).cgColor]
         spill.startPoint = CGPoint(x: 0, y: 0.5)
         spill.endPoint = CGPoint(x: 1, y: 0.5)
         // 渐变本身是矩形，裁成小胶囊，避免条尾露出直角。
-        spill.cornerRadius = 1.5
         spill.masksToBounds = true
         glow.backgroundColor = NSColor.white.withAlphaComponent(0.96).cgColor
         glow.shadowColor = NSColor.white.cgColor
         glow.shadowOpacity = 0.6
-        glow.shadowRadius = 3
         glow.shadowOffset = .zero
+        applyDesignScale()
 
         layer?.addSublayer(track)
         layer?.addSublayer(segment)
@@ -50,6 +56,14 @@ final class CollapsedTaskBarView: NSView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    private func applyDesignScale() {
+        let scale = max(0.1, designScale)
+        track.cornerRadius = 2 * scale
+        fill.cornerRadius = 1.5 * scale
+        spill.cornerRadius = 1.5 * scale
+        glow.shadowRadius = 3 * scale
     }
 
     func update(progress: Double?, running: Bool, animated: Bool = false, duration: CFTimeInterval = 0.32) {
@@ -83,7 +97,7 @@ final class CollapsedTaskBarView: NSView {
         let w = bounds.width
         let h = bounds.height
         guard w > 0, h > 0 else { return }
-        let r = min(IslandMetrics.collapsedCorner, w / 2)
+        let r = min(IslandMetrics.collapsedCorner * designScale, w / 2)
         let path = CGMutablePath()
         path.move(to: CGPoint(x: r, y: 0))
         path.addLine(to: CGPoint(x: w - r, y: 0))
@@ -119,8 +133,8 @@ final class CollapsedTaskBarView: NSView {
         glow.backgroundColor = (completed ? successColor : NSColor.white.withAlphaComponent(0.96)).cgColor
         glow.shadowColor = (completed ? successColor : NSColor.white).cgColor
         let showLiveDot = running && segmentWidth < 1
-        let glowSpan = showLiveDot ? min(18, width) : segmentWidth
-        let spillWidth = min(glowSpan, 28)
+        let glowSpan = showLiveDot ? min(18 * designScale, width) : segmentWidth
+        let spillWidth = min(glowSpan, 28 * designScale)
         if showLiveDot {
             spill.colors = [
                 NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 0).cgColor,

@@ -2,6 +2,9 @@ import AppKit
 
 /// 计算灵动岛在目标屏幕上的落点。有刘海的屏幕以刘海为锚点，否则退化为菜单栏下方。
 enum ScreenGeometry {
+    /// 设计稿基准屏宽：MacBook Air 13.6（1710pt）。
+    static let referenceScreenWidth: CGFloat = 1710
+
     static func targetScreen() -> NSScreen {
         if let notched = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) {
             return notched
@@ -30,7 +33,18 @@ enum ScreenGeometry {
 
     /// 布局用的刘海宽度。无刘海屏返回设计稿宽度，收起态仍是 300pt 的岛。
     static func layoutNotchWidth(_ screen: NSScreen) -> CGFloat {
-        notchWidth(screen) ?? fallbackNotchWidth
+        notchWidth(screen) ?? fallbackNotchWidth * layoutScale(screen)
+    }
+
+    /// 不同尺寸 MacBook 的等比缩放系数。
+    /// 以 1710pt 宽屏幕为 1.0，按屏宽线性缩放，并在合理范围内兜底。
+    static func layoutScale(_ screen: NSScreen) -> CGFloat {
+        if let raw = ProcessInfo.processInfo.environment["ISLAND_LAYOUT_SCALE"],
+           let override = Double(raw), override > 0 {
+            return min(1.25, max(0.72, CGFloat(override)))
+        }
+        let ratio = screen.frame.width / referenceScreenWidth
+        return min(1.25, max(0.72, ratio))
     }
 
     /// 收起态面板：贴着屏幕顶部居中，宽度略大于刘海。

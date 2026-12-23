@@ -70,26 +70,27 @@ extension IslandWindowController {
     /// 岛的目标尺寸：提示态借用展开宽度，高度只留 topInset + 提示条。
     func targetFrame(expanded: Bool, notice: Bool) -> CGRect {
         let screen = ScreenGeometry.targetScreen()
+        let scale = model.screenScale
         if notice && !expanded {
             return ScreenGeometry.expandedFrame(
                 screen: screen,
-                width: IslandMetrics.expandedWindowWidth,
-                height: model.topInset + Self.noticeHeight,
-                topOverhang: IslandMetrics.surfaceOverhang
+                width: IslandMetrics.expandedWindowWidth * scale,
+                height: model.topInset + Self.noticeHeight * scale,
+                topOverhang: IslandMetrics.surfaceOverhang * scale
             )
         }
         return expanded
             ? ScreenGeometry.expandedFrame(
                 screen: screen,
-                width: IslandMetrics.expandedWindowWidth,
-                height: model.contentHeight + model.topInset,
-                topOverhang: IslandMetrics.surfaceOverhang
+                width: IslandMetrics.expandedWindowWidth * scale,
+                height: model.topInset + model.contentHeight * scale,
+                topOverhang: IslandMetrics.surfaceOverhang * scale
             )
             : ScreenGeometry.collapsedFrame(
                 screen: screen,
-                extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
+                extraWidth: (IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2) * scale,
                 height: collapsedTaskHeight,
-                topOverhang: IslandMetrics.surfaceOverhang
+                topOverhang: IslandMetrics.surfaceOverhang * scale
             )
     }
 
@@ -102,6 +103,7 @@ extension IslandWindowController {
         let duration: TimeInterval = durationOverride ?? IslandMetrics.motionDuration(expanded: expanded)
         let curve = CAMediaTimingFunction(controlPoints: 0.33, 0.0, 0.2, 1.0)
         let radius = expanded ? IslandMetrics.expandedCorner : IslandMetrics.collapsedCorner
+        let scale = model.screenScale
         let screen = ScreenGeometry.targetScreen()
         if !expanded, !notice, capsuleVisible {
             let capsuleTarget = Self.capsuleFrame(below: target, screen: screen)
@@ -127,7 +129,7 @@ extension IslandWindowController {
         CATransaction.begin()
         CATransaction.setAnimationDuration(duration)
         CATransaction.setAnimationTimingFunction(curve)
-        container.layer?.cornerRadius = radius
+        container.layer?.cornerRadius = radius * scale
         CATransaction.commit()
 
         NSAnimationContext.runAnimationGroup { context in

@@ -39,7 +39,7 @@ struct ExpandedIslandView: View {
             IslandNavBar(
                 section: $model.section,
                 pickerOpen: $model.sourcePickerOpen,
-                notchWidth: model.notchWidth,
+                notchWidth: model.designNotchWidth,
                 onAirdrop: onAirdrop,
                 onSettings: onSettings
             )

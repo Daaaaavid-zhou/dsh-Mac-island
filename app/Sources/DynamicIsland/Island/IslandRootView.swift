@@ -16,8 +16,8 @@ struct IslandRootView: View {
     /// 提示条占掉的高度：收起态时岛会临时长到 topInset + 56。
     private var noticeCenterY: CGFloat {
         model.expanded
-            ? model.topInset + model.contentHeight / 2
-            : model.topInset + 28
+            ? model.designTopInset + model.contentHeight / 2
+            : model.designTopInset + 28
     }
 
     private var heroOpacity: Double {
@@ -47,45 +47,24 @@ struct IslandRootView: View {
     private var fixedCollapsedWidth: CGFloat {
         model.notice != nil
             ? IslandMetrics.expandedWidth
-            : model.notchWidth + IslandMetrics.collapsedExtraWidth
+            : model.designNotchWidth + IslandMetrics.collapsedExtraWidth
     }
 
     /// 固定大窗口 PoC：收起态的可见高度，跟窗口控制器里的 targetFrame 一致。
     private var fixedCollapsedHeight: CGFloat {
-        if model.notice != nil { return model.topInset + IslandMetrics.noticeHeight }
+        if model.notice != nil { return model.designTopInset + IslandMetrics.noticeHeight }
         if model.taskActive {
-            return model.taskExtraCount > 0
+            let base = model.taskExtraCount > 0
                 ? IslandMetrics.collapsedTaskStackHeight
                 : IslandMetrics.collapsedTaskHeight
+            return model.designTopInset + base - IslandMetrics.referenceBarHeight
         }
-        return model.topInset
+        return model.designTopInset
     }
 
     var body: some View {
-        let fullHeight = model.contentHeight + model.topInset
-        GeometryReader { geo in
-            if IslandFlags.fixedPanel {
-                FixedPanelSurface(
-                    motion: motion,
-                    collapsedWidth: fixedCollapsedWidth,
-                    expandedWidth: IslandMetrics.expandedWidth,
-                    collapsedHeight: fixedCollapsedHeight,
-                    expandedHeight: fullHeight,
-                    bottomRadius: surfaceCorner,
-                    containerSize: geo.size
-                ) {
-                    surfaceContent(geo: geo, fullHeight: fullHeight)
-                }
-            } else {
-                surfaceContent(geo: geo, fullHeight: fullHeight)
-                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                    .clipShape(
-                        IslandSurfaceShape(
-                            bottomRadius: surfaceCorner,
-                            surfaceBleed: IslandMetrics.surfaceBleed
-                        )
-                    )
-            }
+        ScaledCanvas(scale: model.screenScale) { geo in
+            islandContent(geo: geo)
         }
         .animation(.easeOut(duration: 0.2), value: model.expanded)
         .animation(.easeOut(duration: 0.16), value: model.dropActive)
@@ -100,6 +79,33 @@ struct IslandRootView: View {
         )
         .contextMenu {
             Button("退出灵动岛") { NSApp.terminate(nil) }
+        }
+    }
+
+    @ViewBuilder
+    private func islandContent(geo: GeometryProxy) -> some View {
+        let fullHeight = model.contentHeight + model.designTopInset
+        if IslandFlags.fixedPanel {
+            FixedPanelSurface(
+                motion: motion,
+                collapsedWidth: fixedCollapsedWidth,
+                expandedWidth: IslandMetrics.expandedWidth,
+                collapsedHeight: fixedCollapsedHeight,
+                expandedHeight: fullHeight,
+                bottomRadius: surfaceCorner,
+                containerSize: geo.size
+            ) {
+                surfaceContent(geo: geo, fullHeight: fullHeight)
+            }
+        } else {
+            surfaceContent(geo: geo, fullHeight: fullHeight)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                .clipShape(
+                    IslandSurfaceShape(
+                        bottomRadius: surfaceCorner,
+                        surfaceBleed: IslandMetrics.surfaceBleed
+                    )
+                )
         }
     }
 
@@ -126,7 +132,7 @@ struct IslandRootView: View {
                         media: media,
                         lyrics: lyrics,
                         model: model,
-                        topInset: model.topInset,
+                        topInset: model.designTopInset,
                         onAirdrop: onAirdrop,
                         onSettings: onSettings
                     )
@@ -144,8 +150,8 @@ struct IslandRootView: View {
                         track: media.nowPlaying,
                         accent: media.accent,
                         motion: motion,
-                        topInset: model.topInset,
-                        notchWidth: model.notchWidth,
+                        topInset: model.designTopInset,
+                        notchWidth: model.designNotchWidth,
                         hostWidth: geo.size.width,
                         surfaceInset: IslandMetrics.surfaceBleed
                     )
@@ -159,8 +165,8 @@ struct IslandRootView: View {
 
                 if !model.expanded && power.showsCharging {
                     ChargingEarsView(
-                        topInset: model.topInset,
-                        notchWidth: model.notchWidth,
+                        topInset: model.designTopInset,
+                        notchWidth: model.designNotchWidth,
                         hostWidth: geo.size.width
                     )
                     .transition(.opacity)
@@ -168,13 +174,13 @@ struct IslandRootView: View {
                 }
 
                 if let task = collapsedTask {
-                    CollapsedTaskView(task: task, extraCount: collapsedExtraCount, topInset: model.topInset) {
+                    CollapsedTaskView(task: task, extraCount: collapsedExtraCount, topInset: model.designTopInset) {
                         HarnessLink.open(task: task)
                     }
                     .id(task.id)
                     .frame(
                         maxWidth: IslandFlags.fixedPanel
-                            ? model.notchWidth + IslandMetrics.collapsedExtraWidth
+                            ? model.designNotchWidth + IslandMetrics.collapsedExtraWidth
                             : .infinity
                     )
                     .padding(.horizontal, IslandMetrics.surfaceBleed)

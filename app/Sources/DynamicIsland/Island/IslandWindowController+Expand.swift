@@ -17,27 +17,30 @@ extension IslandWindowController {
 
     /// 固定大窗口 PoC 下，当前可见岛体的宽度（不含左右 bleed），由同一条 progress 插值。
     var currentSurfaceWidth: CGFloat {
+        let scale = model.screenScale
         let collapsed = model.notice != nil
-            ? IslandMetrics.expandedWidth
-            : model.notchWidth + IslandMetrics.collapsedExtraWidth
-        let expanded = IslandMetrics.expandedWidth
+            ? IslandMetrics.expandedWidth * scale
+            : model.notchWidth + IslandMetrics.collapsedExtraWidth * scale
+        let expanded = IslandMetrics.expandedWidth * scale
         let progress = min(1, max(0, transition.progress))
         return collapsed + (expanded - collapsed) * progress
     }
 
     /// 固定大窗口 PoC 下，当前可见岛体的高度，由同一条 progress 插值。
     var currentSurfaceHeight: CGFloat {
+        let scale = model.screenScale
         let collapsed: CGFloat
         if model.notice != nil {
-            collapsed = model.topInset + IslandMetrics.noticeHeight
+            collapsed = model.topInset + IslandMetrics.noticeHeight * scale
         } else if model.taskActive {
-            collapsed = model.taskExtraCount > 0
+            let base = model.taskExtraCount > 0
                 ? IslandMetrics.collapsedTaskStackHeight
                 : IslandMetrics.collapsedTaskHeight
+            collapsed = model.topInset + (base - IslandMetrics.referenceBarHeight) * scale
         } else {
             collapsed = model.topInset
         }
-        let expanded = model.contentHeight + model.topInset
+        let expanded = model.topInset + model.contentHeight * scale
         let progress = min(1, max(0, transition.progress))
         return collapsed + (expanded - collapsed) * progress
     }
@@ -46,14 +49,17 @@ extension IslandWindowController {
     /// 这样胶囊定位、相机命中、任务条和鼠标命中都还能复用旧的几何语义。
     func currentIslandFrame() -> CGRect {
         let frame = panel.frame
+        let scale = model.screenScale
+        let bleed = IslandMetrics.surfaceBleed * scale
+        let overhang = IslandMetrics.surfaceOverhang * scale
         let visibleHeight = currentSurfaceHeight
-        let width = currentSurfaceWidth + IslandMetrics.surfaceBleed * 2
-        let maxVisibleHeight = frame.height - IslandMetrics.surfaceOverhang
+        let width = currentSurfaceWidth + bleed * 2
+        let maxVisibleHeight = frame.height - overhang
         return CGRect(
             x: frame.midX - width / 2,
             y: frame.minY + (maxVisibleHeight - visibleHeight),
             width: width,
-            height: visibleHeight + IslandMetrics.surfaceOverhang
+            height: visibleHeight + overhang
         )
     }
 
@@ -83,8 +89,9 @@ extension IslandWindowController {
     /// 去掉透明外延后的可见矩形，仍然包含四角圆角外的一点点透明区域，可以接受。
     func visibleIslandRect() -> CGRect {
         let frame = IslandFlags.fixedPanel ? currentIslandFrame() : panel.frame
-        let bleed = IslandMetrics.surfaceBleed
-        let top = frame.maxY - IslandMetrics.surfaceOverhang
+        let scale = model.screenScale
+        let bleed = IslandMetrics.surfaceBleed * scale
+        let top = frame.maxY - IslandMetrics.surfaceOverhang * scale
         return CGRect(
             x: frame.minX + bleed,
             y: frame.minY,
@@ -191,18 +198,20 @@ extension IslandWindowController {
     /// 收起态高度：单任务 64，多任务 72（给标题行后面的折叠虚影留空间）。
     var collapsedTaskHeight: CGFloat? {
         guard model.taskActive else { return nil }
-        return model.taskExtraCount > 0
+        let base = model.taskExtraCount > 0
             ? IslandMetrics.collapsedTaskStackHeight
             : IslandMetrics.collapsedTaskHeight
+        return model.topInset + (base - IslandMetrics.referenceBarHeight) * model.screenScale
     }
 
     /// 任务条只在「收起态 + 有任务 + 没有完成提示」时露出来。
     func syncTaskBar() {
+        let scale = model.screenScale
         let collapsed = ScreenGeometry.collapsedFrame(
             screen: ScreenGeometry.targetScreen(),
-            extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
+            extraWidth: (IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2) * scale,
             height: collapsedTaskHeight,
-            topOverhang: IslandMetrics.surfaceOverhang
+            topOverhang: IslandMetrics.surfaceOverhang * scale
         )
         let settled: Bool
         if IslandFlags.fixedPanel {
@@ -237,29 +246,30 @@ extension IslandWindowController {
             )
             // 用目标高度而不是 container.bounds：窗口从 38 长到 72 的动画期间，
             // bounds 还是旧值，按它算会把命中层放到窗口外面去。
-            let targetHeight = collapsedTaskHeight ?? IslandMetrics.collapsedTaskHeight
+            let targetHeight = collapsedTaskHeight
+                ?? (model.topInset + (IslandMetrics.collapsedTaskHeight - IslandMetrics.referenceBarHeight) * scale)
             if IslandFlags.fixedPanel {
-                let bodyWidth = collapsed.width - IslandMetrics.surfaceBleed * 2
+                let bodyWidth = collapsed.width - IslandMetrics.surfaceBleed * 2 * scale
                 let x = (panel.frame.width - bodyWidth) / 2
-                let maxVisibleHeight = panel.frame.height - IslandMetrics.surfaceOverhang
+                let maxVisibleHeight = panel.frame.height - IslandMetrics.surfaceOverhang * scale
                 taskBar.frame = NSRect(
                     x: x,
-                    y: maxVisibleHeight - targetHeight + 4,
+                    y: maxVisibleHeight - targetHeight + 4 * scale,
                     width: bodyWidth,
-                    height: 4
+                    height: 4 * scale
                 )
                 taskHit.frame = NSRect(
                     x: x,
-                    y: maxVisibleHeight - model.topInset - 18,
+                    y: maxVisibleHeight - model.topInset - 18 * scale,
                     width: bodyWidth,
-                    height: 18
+                    height: 18 * scale
                 )
             } else {
                 taskHit.frame = NSRect(
-                    x: IslandMetrics.surfaceBleed,
-                    y: targetHeight - model.topInset - 18,
-                    width: collapsed.width - IslandMetrics.surfaceBleed * 2,
-                    height: 18
+                    x: IslandMetrics.surfaceBleed * scale,
+                    y: targetHeight - model.topInset - 18 * scale,
+                    width: collapsed.width - IslandMetrics.surfaceBleed * 2 * scale,
+                    height: 18 * scale
                 )
             }
             taskRowScreenRect = CGRect(

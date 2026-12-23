@@ -19,7 +19,7 @@ final class IslandWindowController {
     /// 收起态下方独立的歌词 / 链接胶囊。
     let capsulePanel: CapsulePanel
     let capsuleModel = CapsuleModel.shared
-    var capsuleHost: NSHostingView<CollapsedCapsuleView>?
+    var capsuleHost: NSHostingView<ScaledCapsuleHost>?
     var capsuleSub: AnyCancellable?
     var capsuleClickMonitor: Any?
     var capsuleVisible = false
@@ -43,6 +43,13 @@ final class IslandWindowController {
     /// 收起态任务行的屏幕矩形：非激活面板的首击偶尔落到宿主上，用本地事件兜一层。
     var taskRowScreenRect: CGRect?
     var clickMonitor: Any?
+    /// 展开态媒体快捷键：空格播放/暂停，⌘←/⌘→ 上一首/下一首。
+    /// 优先用可拦截的全局 event tap，拿不到权限时退回 NSEvent 监视器。
+    var mediaKeyTap: CFMachPort?
+    var mediaKeyTapSource: CFRunLoopSource?
+    var mediaKeyMonitors: [Any] = []
+    /// 已经被我们拦下的按键，keyUp 也要一起吞掉，避免漏给当前应用。
+    var mediaKeyConsumedKeys: Set<Int64> = []
     /// 收起态多任务轮播：每 6 秒换一个正在跑的任务。
     static let taskCycleInterval: TimeInterval = 6.0
     var runningTasks: [HarnessTask] = []
@@ -60,21 +67,23 @@ final class IslandWindowController {
     /// 固定大窗口 PoC：主面板尺寸固定为能容纳最高展开内容的大小，
     /// 动画期间不再改窗口 frame，只改 SwiftUI 里当前可见的形状。
     static func fixedPanelFrame(screen: NSScreen) -> CGRect {
-        let visibleHeight = ScreenGeometry.barHeight(screen) + IslandMetrics.cameraHeight
+        let s = ScreenGeometry.layoutScale(screen)
+        let visibleHeight = ScreenGeometry.barHeight(screen) + IslandMetrics.cameraHeight * s
         return ScreenGeometry.expandedFrame(
             screen: screen,
-            width: IslandMetrics.expandedWindowWidth,
+            width: IslandMetrics.expandedWindowWidth * s,
             height: visibleHeight,
-            topOverhang: IslandMetrics.surfaceOverhang
+            topOverhang: IslandMetrics.surfaceOverhang * s
         )
     }
 
     init() {
         let screen = ScreenGeometry.targetScreen()
+        let scale = ScreenGeometry.layoutScale(screen)
         let collapsedFrame = ScreenGeometry.collapsedFrame(
             screen: screen,
-            extraWidth: IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2,
-            topOverhang: IslandMetrics.surfaceOverhang
+            extraWidth: (IslandMetrics.collapsedExtraWidth + IslandMetrics.surfaceBleed * 2) * scale,
+            topOverhang: IslandMetrics.surfaceOverhang * scale
         )
         let frame = IslandFlags.fixedPanel
             ? Self.fixedPanelFrame(screen: screen)
@@ -83,6 +92,7 @@ final class IslandWindowController {
         capsulePanel = CapsulePanel(contentRect: Self.capsuleFrame(below: collapsedFrame, screen: screen))
         model.topInset = ScreenGeometry.barHeight(screen)
         model.notchWidth = ScreenGeometry.layoutNotchWidth(screen)
+        model.screenScale = scale
 
         let root = IslandRootView(
             media: media,
@@ -108,15 +118,16 @@ final class IslandWindowController {
             x: 0,
             y: 0,
             width: container.bounds.width,
-            height: container.bounds.height - IslandMetrics.surfaceOverhang
+            height: container.bounds.height - IslandMetrics.surfaceOverhang * scale
         )
         hostView = host
         container.addSubview(host)
 
         // 收起态下方的独立胶囊：单独一个面板，和岛隔 8pt；展开时直接收起。
         // A 方案：30 高、上下 15（半径 = 高度/2），剥离/浮出动画不变。
-        let capsuleRoot = CollapsedCapsuleView(
-            model: capsuleModel,
+        let capsuleRoot = ScaledCapsuleHost(
+            model: model,
+            capsule: capsuleModel,
             topRadius: IslandMetrics.capsuleHeight / 2,
             bottomRadius: IslandMetrics.capsuleHeight / 2
         )
@@ -130,11 +141,12 @@ final class IslandWindowController {
         // 进度条用 AppKit 子视图叠在 SwiftUI 宿主之上：收起态底部区域由它自己画，不参与 SwiftUI 布局。
         // 高度收到 3pt，贴住窗口下边界，左右不再留 18pt 内缩。
         taskBar.frame = NSRect(
-            x: IslandMetrics.surfaceBleed,
-            y: 4,
-            width: container.bounds.width - IslandMetrics.surfaceBleed * 2,
-            height: 4
+            x: IslandMetrics.surfaceBleed * scale,
+            y: 4 * scale,
+            width: container.bounds.width - IslandMetrics.surfaceBleed * 2 * scale,
+            height: 4 * scale
         )
+        taskBar.designScale = scale
         taskBar.autoresizingMask = [.minXMargin, .maxXMargin]
         taskBar.onClick = { [weak self] in self?.openDisplayedTask() }
         container.addSubview(taskBar, positioned: .above, relativeTo: host)
@@ -188,9 +200,15 @@ final class IslandWindowController {
             self.capsuleModel.openLink()
             return nil
         }
+        installMediaKeyShortcuts()
     }
 
     deinit {
+        for monitor in mediaKeyMonitors { NSEvent.removeMonitor(monitor) }
+        if let source = mediaKeyTapSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        if let mediaKeyTap { CFMachPortInvalidate(mediaKeyTap) }
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         if let capsuleClickMonitor { NSEvent.removeMonitor(capsuleClickMonitor) }
         capsuleSub?.cancel()
@@ -457,14 +475,14 @@ final class IslandWindowController {
             media: media,
             lyrics: lyrics,
             model: model,
-            topInset: model.topInset
+            topInset: model.designTopInset
         )
         .frame(
             width: IslandMetrics.expandedWidth,
-            height: model.contentHeight + model.topInset
+            height: model.contentHeight + model.designTopInset
         )
         let renderer = ImageRenderer(content: content)
-        renderer.scale = 2
+        renderer.scale = 2 * model.screenScale
         let started = CACurrentMediaTime()
         _ = renderer.cgImage
         DebugLog.line("warm expanded \(String(format: "%.1f", (CACurrentMediaTime() - started) * 1000))ms")

@@ -9,11 +9,12 @@ extension IslandWindowController {
 
     /// 胶囊贴着收起态岛底边、留固定空隙；宽度与岛体一致，高度比岛体薄。
     static func capsuleFrame(below island: CGRect, screen: NSScreen) -> CGRect {
-        let height = min(IslandMetrics.capsuleHeight, ScreenGeometry.barHeight(screen))
-        let width = island.width - IslandMetrics.surfaceBleed * 2
+        let scale = ScreenGeometry.layoutScale(screen)
+        let height = min(IslandMetrics.capsuleHeight * scale, ScreenGeometry.barHeight(screen))
+        let width = island.width - IslandMetrics.surfaceBleed * 2 * scale
         return CGRect(
             x: island.midX - width / 2,
-            y: island.minY - IslandMetrics.capsuleGap - height,
+            y: island.minY - IslandMetrics.capsuleGap * scale - height,
             width: width,
             height: height
         ).integral
@@ -75,9 +76,10 @@ extension IslandWindowController {
         }
 
         let progress = min(1, max(0, rawProgress))
+        let scale = model.screenScale
         let screen = ScreenGeometry.targetScreen()
-        let height = min(IslandMetrics.capsuleHeight, ScreenGeometry.barHeight(screen))
-        let width = model.notchWidth + IslandMetrics.collapsedExtraWidth
+        let height = min(IslandMetrics.capsuleHeight * scale, ScreenGeometry.barHeight(screen))
+        let width = model.notchWidth + IslandMetrics.collapsedExtraWidth * scale
         let island = IslandFlags.fixedPanel ? currentIslandFrame() : panel.frame
         // 旧路径动画期间主窗口 frame 由进度插值后再被 AppKit 取整，宽度奇偶会让
         // panel.midX 在 x.5 和 x 之间来回跳，导致胶囊每帧横移 1px。胶囊的水平
@@ -85,7 +87,7 @@ extension IslandWindowController {
         let centerX = targetFrame(expanded: false, notice: false).midX
         let frame = CGRect(
             x: centerX - width / 2,
-            y: island.minY - IslandMetrics.capsuleGap - height,
+            y: island.minY - IslandMetrics.capsuleGap * scale - height,
             width: width,
             height: height
         )
@@ -171,8 +173,11 @@ extension IslandWindowController {
 
     func screenChanged() {
         let screen = ScreenGeometry.targetScreen()
+        let scale = ScreenGeometry.layoutScale(screen)
         model.topInset = ScreenGeometry.barHeight(screen)
         model.notchWidth = ScreenGeometry.layoutNotchWidth(screen)
+        model.screenScale = scale
+        taskBar.designScale = scale
         let target = targetFrame(expanded: model.expanded, notice: noticeActive)
         if transition.isRunning {
             transition.snap(to: target, progress: model.expanded ? 1 : 0)
@@ -183,6 +188,19 @@ extension IslandWindowController {
         } else {
             panel.setFrame(target, display: true)
         }
+        hostView?.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: container.bounds.width,
+            height: container.bounds.height - IslandMetrics.surfaceOverhang * scale
+        )
+        taskBar.frame = NSRect(
+            x: IslandMetrics.surfaceBleed * scale,
+            y: 4 * scale,
+            width: container.bounds.width - IslandMetrics.surfaceBleed * 2 * scale,
+            height: 4 * scale
+        )
+        syncTaskBar()
         updateCapsulePresentation(animated: false)
         updateMousePassthrough()
     }

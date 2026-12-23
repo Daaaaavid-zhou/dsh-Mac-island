@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 
 enum IslandMetrics {
+    /// 设计稿基准的刘海 / 菜单栏高度。
+    static let referenceBarHeight: CGFloat = 37.5
     /// 展开态内容宽度（岛体）。
     static let expandedWidth: CGFloat = 440
     /// 窗口左右比黑色岛体多出的透明边宽度。
@@ -97,6 +99,8 @@ final class IslandViewModel: ObservableObject {
     @Published var topInset: CGFloat = 0
     /// 刘海宽度，收起态内容要绕开中间被遮住的部分。
     @Published var notchWidth: CGFloat = 208
+    /// 当前屏幕相对 1710pt 设计稿的等比缩放系数。
+    @Published var screenScale: CGFloat = 1
     /// 有文件悬停在岛上（显示投放提示）。
     @Published var dropActive = false
     @Published var dropCount = 0
@@ -112,6 +116,15 @@ final class IslandViewModel: ObservableObject {
     @Published var displayedTask: HarnessTask?
     /// 当前轮播下标，从 0 开始。
     @Published var taskCycleIndex = 0
+
+    /// SwiftUI 画布使用的设计坐标（外层统一 scaleEffect）。
+    var designTopInset: CGFloat {
+        topInset / max(0.1, screenScale)
+    }
+
+    var designNotchWidth: CGFloat {
+        notchWidth / max(0.1, screenScale)
+    }
 
     /// 展开态内容区高度：默认矮状；日历展开全部或切到任务时再延伸。
     var contentHeight: CGFloat {
