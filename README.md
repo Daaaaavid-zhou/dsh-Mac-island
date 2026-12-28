@@ -227,10 +227,15 @@ NSSharingService(.sendViaAirDrop) ▶ 隔空投送
 ```sh
 cd app
 ./scripts/build-app.sh          # swift build → build/DynamicIsland.app
-./scripts/build-dmg.sh          # 发布用 DMG → build/DynamicIsland-<version>.dmg
+./scripts/build-dmg.sh          # 发布用 DMG → ../backups/dmg/DynamicIsland-<version>.dmg
 ```
 
 只要 Command Line Tools 就够，不需要装 Xcode；代价是项目里不能用 `@State`/`@Binding` 宏（CLT 不带 SwiftUI 宏插件），状态统一用 `ObservableObject`，动画用 `TimelineView` 驱动。
+
+### 备份留存
+
+- DMG 备份放在 `backups/dmg/`，`build-dmg.sh` 生成新版本后自动按版本号保留最新 5 个，删除更早的。
+- npm 包备份放在 `backups/npm/`，根目录执行 `npm pack` 后由 `postpack` 自动移入并在超过 5 个时删除最早的版本。
 
 改完代码后把新构建复制回去：
 
@@ -238,7 +243,7 @@ cd app
 ./scripts/setup-signing.sh        # 只需一次：建固定自签名证书 DynamicIsland Dev
 cd app && ./scripts/build-app.sh  # 已自动用该证书签名
 cd .. && rm -rf vendor/DynamicIsland.app && ditto app/build/DynamicIsland.app vendor/DynamicIsland.app
-codesign --verify --strict vendor/DynamicIsland.app && npm pack
+codesign --verify --strict vendor/DynamicIsland.app && npm pack  # 自动归档到 backups/npm/，保留最新 5 个
 ```
 
 用固定证书而不是 ad-hoc 的意义：TCC 的 designated requirement 绑定在这里，重新构建不会让日历授权失效。
