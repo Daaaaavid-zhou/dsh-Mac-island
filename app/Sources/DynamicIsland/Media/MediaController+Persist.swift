@@ -273,6 +273,7 @@ extension MediaController {
         baseElapsed = 0
         baseStamp = Date()
         currentSourceID = bundleID
+        next.artworkIsPlaceholder = true
         nowPlaying = next
         updateAccent(next.artwork)
     }
@@ -407,6 +408,7 @@ extension MediaController {
         next.artist = artist
         next.appName = appName
         next.artwork = source.icon
+        next.artworkIsPlaceholder = true
         next.duration = snapshot?.duration ?? 0
         next.elapsed = snapshot?.elapsed ?? 0
         next.rate = hasAudio ? 1 : (isBili ? 0 : 1)
@@ -513,6 +515,7 @@ extension MediaController {
             : max(displayElapsed, 0)
         next.rate = (state.playing || awaitingStart) ? 1 : 0
         next.artwork = netease.cover
+        next.artworkIsPlaceholder = false
         nowPlaying = next
         updateAccent(netease.cover)
     }
@@ -525,10 +528,23 @@ extension MediaController {
         guard key != accentKey || image !== lastAccentSource else { return }
         accentKey = key
         lastAccentSource = image
-        // 没有封面、封面读不出来、或整张图取不到有意义的颜色时，都回到默认蓝，
-        // 绝不能沿用上一首的主色。
-        let color = image.flatMap { MediaController.dominantColor(of: $0) } ?? Self.defaultAccent
+        // 有真实封面就用封面；没有封面（或封面还在路上）时，用当前媒体源的应用图标取色。
+        // 网易云的内置通道只传封面，没有封面时也要补上它自己的应用图标，不能退成默认蓝。
+        // 两者都取不到有意义的颜色时回到默认蓝，绝不沿用上一首的主色。
+        let tintSource: NSImage?
+        if let image {
+            tintSource = image
+        } else if currentSourceID == "netease" {
+            tintSource = AudioActivity.shared.icon(forBundleID: "com.netease.163music")
+        } else {
+            tintSource = nil
+        }
+        let color = tintSource.flatMap { MediaController.dominantColor(of: $0) } ?? Self.defaultAccent
         if !accent.isEqual(color) { accent = color }
+        // 真实封面优先；暂未拿到封面时，QQ音乐/酷狗/外部媒体等占位 artwork 就是应用图标本身。
+        // 玻璃色板同样从这张图标里按像素取主色，后续真实封面到达时再自然切换。
+        let nextRecipe = tintSource.flatMap { MediaGlassTint.recipe(from: $0) }
+        if glassRecipe != nextRecipe { glassRecipe = nextRecipe }
     }
 
     /// 没有正在播放的内容时回到默认色，避免空态还留着上一首的主色。
@@ -536,6 +552,7 @@ extension MediaController {
         accentKey = ""
         lastAccentSource = nil
         if !accent.isEqual(Self.defaultAccent) { accent = Self.defaultAccent }
+        if glassRecipe != nil { glassRecipe = nil }
     }
 
     /// 取封面主色：先按色相聚类，挑出占面积最大的一簇鲜艳颜色，而不是把所有像素
@@ -606,7 +623,9 @@ extension MediaController {
             let average = NSColor(calibratedRed: r, green: g, blue: b, alpha: 1)
             var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
             average.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
-            guard saturation > 0.08 else {
+            // 黑白封面常有轻微的冷暖色偏（扫描、印刷或图片压缩）。色偏很低时
+            // 应保持中性，不能把它放大成高饱和的彩色音波。
+            guard saturation > 0.18 else {
                 return NSColor(calibratedWhite: min(0.92, max(0.62, brightness * 0.95)), alpha: 1)
             }
             return NSColor(
@@ -657,6 +676,12 @@ extension MediaController {
         )
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
         base.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        // 聚类时只把 sat≥0.14 的像素纳入候选，灰白封面里的少量冷色反光也会
+        // 形成一个“鲜艳簇”。这里再检查簇在提饱和之前的真实彩度：只是带一点
+        // 蓝灰色偏的灰度图仍归中性，不用后续的最低饱和兜底把它染成蓝色。
+        guard saturation >= 0.24 else {
+            return averageColor()
+        }
         return NSColor(
             calibratedHue: hue,
             saturation: min(1, max(saturation * 1.2, 0.58)),
@@ -666,6 +691,7 @@ extension MediaController {
     }
 
     func refresh() {
+        if Demo.enabled { return }
         guard !usingNetease, !usingScripted, !nowPlaying.isExternal else { return }
         bridge.fetchInfo { [weak self] raw in
             Task { @MainActor in
@@ -677,11 +703,13 @@ extension MediaController {
                 }
                 if !parsed.hasTrack {
                     self.nowPlaying = parsed
+                    self.resetAccent()
                     return
                 }
                 self.baseElapsed = parsed.elapsed
                 self.baseStamp = Date()
                 self.nowPlaying = parsed
+                self.updateAccent(parsed.artwork)
             }
         }
     }

@@ -38,7 +38,13 @@ final class DropContainerView: NSView {
         return (objects as? [URL]) ?? []
     }
 
+    /// 相机缩略图拖出的照片也不应该触发隔空投送：拖回岛内等于取消这次拖拽。
+    private func isCameraThumbnailDrag(_ sender: NSDraggingInfo) -> Bool {
+        sender.draggingPasteboard.types?.contains(.cameraPhotoThumbnail) == true
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard !isCameraThumbnailDrag(sender) else { return [] }
         let files = fileURLs(from: sender)
         guard !files.isEmpty else { return [] }
         logLine("enter count=\(files.count) frame=\(frame) mouse=\(NSEvent.mouseLocation)")
@@ -47,15 +53,19 @@ final class DropContainerView: NSView {
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        fileURLs(from: sender).isEmpty ? [] : .copy
+        guard !isCameraThumbnailDrag(sender) else { return [] }
+        let files = fileURLs(from: sender)
+        return files.isEmpty ? [] : .copy
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
+        guard let sender, !isCameraThumbnailDrag(sender) else { return }
         logLine("exit mouse=\(NSEvent.mouseLocation)")
         onExit?()
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard !isCameraThumbnailDrag(sender) else { return false }
         let files = fileURLs(from: sender)
         guard !files.isEmpty else { return false }
         logLine("performDrop count=\(files.count)")

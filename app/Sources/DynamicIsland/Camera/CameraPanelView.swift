@@ -53,7 +53,7 @@ struct CameraPanelView: View {
 
             if camera.previewDetached || camera.previewTearingOff {
                 Text("取景窗已拖出")
-                    .font(.system(size: 10.5))
+                    .islandFont(size: 10.5)
                     .foregroundStyle(.white.opacity(0.4))
                     .padding(.top, 5)
             }
@@ -85,7 +85,7 @@ struct CameraPanelView: View {
 
     private var title: some View {
         Text("相机")
-            .font(.system(size: 13.5, weight: .semibold))
+            .islandFont(size: 13.5, weight: .semibold)
             .foregroundStyle(.white.opacity(0.94))
     }
 
@@ -131,9 +131,7 @@ struct CameraPanelView: View {
     }
 
     private func shutterTapped() {
-        guard camera.canShoot else { return }
-        camera.shoot()
-        flashState.pulse()
+        camera.shootWithFlash()
     }
 
     private var reattachButton: some View {
@@ -144,7 +142,7 @@ struct CameraPanelView: View {
                 Image(systemName: "arrow.down.right.and.arrow.up.left")
                     .font(.system(size: 8.5, weight: .semibold))
                 Text("收回")
-                    .font(.system(size: 9.5, weight: .medium))
+                    .islandFont(size: 9.5, weight: .medium)
             }
             .foregroundStyle(.white.opacity(0.62))
             .frame(height: 24)
@@ -180,7 +178,7 @@ struct CameraPanelView: View {
                 Image(systemName: icon)
                     .font(.system(size: 9, weight: .medium))
                 Text(title)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .islandFont(size: 9.5, weight: .medium)
             }
             .foregroundStyle(.white.opacity(enabled ? 0.62 : 0.25))
             .frame(maxWidth: .infinity)
@@ -282,7 +280,7 @@ struct CameraPreviewSurface: View {
                 .font(.system(size: 22, weight: .light))
                 .foregroundStyle(.white.opacity(0.28))
             Text(placeholderText)
-                .font(.system(size: 9.5))
+                .islandFont(size: 9.5)
                 .foregroundStyle(.white.opacity(0.4))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
@@ -437,7 +435,7 @@ struct CameraThumbnailButton: View {
         }
         .frame(width: size, height: size)
         .offset(x: baseX + offset.width, y: baseY + offset.height)
-        .help("拖出为独立照片；岛内拖动换位置；单击打开原图")
+        .help("拖到对话框发送照片；岛内拖动换位置；单击打开原图")
     }
 
     static func clamp(_ value: CGSize, container: CGSize, size: CGFloat) -> CGSize {
@@ -478,6 +476,15 @@ final class CameraPanelState: ObservableObject {
     }
 
     private init() {}
+}
+
+extension CameraService {
+    /// 快门按钮与空格共用：先确认可拍，再走同一套拍摄、闪光和结果回传。
+    func shootWithFlash() {
+        guard canShoot else { return }
+        shoot()
+        CameraFlashState.shared.pulse()
+    }
 }
 
 @MainActor

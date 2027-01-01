@@ -32,7 +32,7 @@ extension IslandWindowController {
         let collapsed: CGFloat
         if model.notice != nil {
             collapsed = model.topInset + IslandMetrics.noticeHeight * scale
-        } else if model.taskActive {
+        } else if model.showsCollapsedTasks && !PowerService.shared.showsCharging {
             let base = model.taskExtraCount > 0
                 ? IslandMetrics.collapsedTaskStackHeight
                 : IslandMetrics.collapsedTaskHeight
@@ -102,9 +102,28 @@ extension IslandWindowController {
 
     func pollPointer() {
         updateMousePassthrough()
+        // 锁定后的收起态：悬停、经过、停留都不展开；只由点击右耳的锁或双击 / 双指点击唤出解锁入口。
+        if model.locked && !model.expanded {
+            expandWork?.cancel()
+            expandWork = nil
+            return
+        }
+        // 进场展开期间先不接受悬停展开，避免 0.6 秒的展开被一只刚放上来的指针打断。
+        if arrivalActive {
+            expandWork?.cancel()
+            expandWork = nil
+            return
+        }
+        // 相机缩略图正在作为文件拖出时先保持岛展开，松手后再按悬停规则收起。
+        if CameraPhotoWindowController.shared.isDraggingFile {
+            collapseWork?.cancel()
+            collapseWork = nil
+            return
+        }
         // 提示条显示期间不响应悬停，免得提示还没看完岛就自己收起来；
         // 只有取景框正在被拖出时保持展开，拖出完成后岛仍按正常逻辑收起。
-        guard !pinned, !noticeActive,
+        guard !pinned, !NotesService.shared.isEditingText, !noticeActive, !model.notificationVisible,
+              Date() >= notificationHoverSuppressedUntil,
               !CameraService.shared.previewTearingOff else { return }
         let mouse = NSEvent.mouseLocation
         // 指针没动、也没有待执行的进出动作时直接返回，省掉每秒 25 次的矩形命中。
@@ -160,7 +179,9 @@ extension IslandWindowController {
         if let finishing = finishingTask {
             // 收尾动画期间即使还有别的任务在跑，也先把这条任务的绿条播完；
             // 其余任务留在 runningTasks 里，动画结束后再接回去。
-            let running = tasks.filter { $0.running }
+            let running = tasks.filter { task in
+                task.running && model.isTaskSourceEnabled(task.source.taskSourceID)
+            }
             runningTasks = running
             taskCycleIndex = min(taskCycleIndex, max(0, running.count - 1))
             model.taskCycleIndex = taskCycleIndex
@@ -171,7 +192,9 @@ extension IslandWindowController {
             return
         }
 
-        let running = tasks.filter { $0.running }
+        let running = tasks.filter { task in
+            task.running && model.isTaskSourceEnabled(task.source.taskSourceID)
+        }
         runningTasks = running
         let active = !running.isEmpty
         let extra = max(0, running.count - 1)
@@ -188,16 +211,58 @@ extension IslandWindowController {
         model.taskActive = active
         model.taskExtraCount = extra
         syncTaskBar()
-        guard changed else { return }
+        guard changed, model.taskProgressEnabled else { return }
         DebugLog.line("task bar active=\(active) extra=\(extra)")
         // 展开态和提示条态有自己的尺寸，等回到收起态再按新状态重算
         guard !model.expanded, !noticeActive else { return }
         animateFrame(expanded: false, notice: false)
     }
 
+    /// 「AI 进度条」开关变化：收起态立即收掉或接回任务内容，后台任务采集和展开后的任务页不受影响。
+    func taskProgressPreferenceChanged(to enabled: Bool) {
+        if !enabled {
+            let hadTaskNotice = model.notice?.kind == .task
+            let wasPresentingTask = model.taskActive
+            cancelTaskFinishingPresentation()
+            if hadTaskNotice { hideNotice() }
+            // 放弃补条后按后台仍在跑的任务重算；开关关着时 apply 只更新模型和隐藏图层。
+            applyTaskActivity(HarnessService.shared.tasks)
+            if wasPresentingTask, !model.expanded, !noticeActive, !hadTaskNotice {
+                animateFrame(expanded: false, notice: false)
+            }
+            return
+        }
+
+        // 关着时后台仍在更新 taskActive；已经为 true 的话 apply 会认为状态没变，
+        // 所以这里补一次窗口尺寸与进度条恢复。其他情况 apply 自己会处理尺寸。
+        let wasActive = model.taskActive
+        applyTaskActivity(HarnessService.shared.tasks)
+        if wasActive, model.showsCollapsedTasks, !model.expanded, !noticeActive {
+            animateFrame(expanded: false, notice: false)
+        }
+    }
+
+    /// 撤销尚未完成的补条与待弹提示，并把控制器侧的任务条状态清干净。
+    /// 调用方随后会根据当前开关与任务列表重新计算。
+    private func cancelTaskFinishingPresentation() {
+        finishingWork?.cancel()
+        finishingWork = nil
+        finishingTask = nil
+        completionNoticeWork?.cancel()
+        completionNoticeWork = nil
+        completionNoticeGeneration &+= 1
+        stopTaskCycle()
+        taskBar.isHidden = true
+        taskHit.isHidden = true
+        taskBar.alphaValue = 0
+        taskRowScreenRect = nil
+        taskBarTaskID = nil
+        taskBar.update(progress: nil, running: false, animated: false)
+    }
+
     /// 收起态高度：单任务 64，多任务 72（给标题行后面的折叠虚影留空间）。
     var collapsedTaskHeight: CGFloat? {
-        guard model.taskActive else { return nil }
+        guard model.showsCollapsedTasks, !PowerService.shared.showsCharging else { return nil }
         let base = model.taskExtraCount > 0
             ? IslandMetrics.collapsedTaskStackHeight
             : IslandMetrics.collapsedTaskHeight
@@ -220,7 +285,8 @@ extension IslandWindowController {
             settled = abs(panel.frame.width - collapsed.width) < 1
                 && abs(panel.frame.height - collapsed.height) < 1
         }
-        let show = model.taskActive && !model.expanded && !noticeActive && settled
+        let show = model.showsCollapsedTasks && !PowerService.shared.showsCharging
+            && !model.expanded && !noticeActive && !model.notificationVisible && settled
         taskBar.isHidden = !show
         taskHit.isHidden = !show
         // 隐藏时连透明度一起收掉：窗口尺寸动画会短暂复用旧图层，只 isHidden 还会露出残影。
@@ -282,8 +348,22 @@ extension IslandWindowController {
         // 任务条不可见时（展开、提示、动画中）清掉命中矩形，别让它抢走提示条的点击。
         if !show {
             taskRowScreenRect = nil
-            if !model.taskActive { taskBarTaskID = nil }
+            if !model.showsCollapsedTasks { taskBarTaskID = nil }
         }
+        positionUnlockPrompt()
+    }
+
+    /// 充电闪屏开始或结束：收起态重新计算岛体高度与任务条显隐；展开态只需让出内容。
+    func chargingPresentationChanged() {
+        syncTaskBar()
+        if PowerService.shared.showsCharging, model.notificationVisible {
+            dismissNotificationQueue(reason: "charging-started")
+        }
+        if !PowerService.shared.showsCharging {
+            flushPendingNotificationsIfPossible()
+        }
+        guard !model.expanded, !noticeActive else { return }
+        animateFrame(expanded: false, notice: false)
     }
 
     /// 收起态没有展开面板的详细信息，先给一小段可见进度，再用慢指数往上爬；
@@ -303,18 +383,24 @@ extension IslandWindowController {
             && !noticeActive
             && (model.taskActive || model.displayedTask?.id == task.id || HarnessService.shared.tasks.contains { $0.running })
         DebugLog.line("finish branch can=\(canFinishBar) expanded=\(model.expanded) active=\(model.taskActive) hidden=\(taskBar.isHidden) displayed=\(model.displayedTask?.id ?? "nil") others=\(HarnessService.shared.tasks.contains { $0.running })")
+        guard model.taskProgressEnabled else { return }
         guard canFinishBar else {
             showNotice(title: task.title, lastActive: task.lastActive, source: task.source)
             return
         }
 
         finishingWork?.cancel()
+        completionNoticeWork?.cancel()
+        completionNoticeWork = nil
+        completionNoticeGeneration &+= 1
         let finishing = activeSnapshot(of: task)
         let timing = finishTiming(for: task)
         finishingTask = finishing
         model.displayedTask = finishing
         model.taskActive = true
-        model.taskExtraCount = max(0, HarnessService.shared.tasks.filter { $0.running }.count)
+        model.taskExtraCount = max(0, HarnessService.shared.tasks.filter { task in
+            task.running && model.isTaskSourceEnabled(task.source.taskSourceID)
+        }.count)
         syncTaskBar()
         // syncTaskBar 在窗口尚未稳定时可能仍把底条藏着；收尾动画必须可见。
         taskBar.isHidden = false
@@ -349,7 +435,10 @@ extension IslandWindowController {
         finishingTask = nil
         finishingWork = nil
 
-        let remaining = HarnessService.shared.tasks.filter { $0.running && $0.id != task.id }
+        let remaining = HarnessService.shared.tasks.filter {
+            $0.running && $0.id != task.id
+                && model.isTaskSourceEnabled($0.source.taskSourceID)
+        }
         runningTasks = remaining
         taskCycleIndex = 0
         model.taskCycleIndex = 0
@@ -361,12 +450,23 @@ extension IslandWindowController {
         taskHit.isHidden = true
         taskBar.alphaValue = 0
         // SwiftUI 的收起行还有 0.2s 淡出；等它走完再插提示，避免两行文字叠一帧。
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) { [weak self] in
+        // 这段延迟也会被关闭开关取消，并且有代次保护，抢跑的后台块不会补发提示。
+        completionNoticeGeneration &+= 1
+        let generation = completionNoticeGeneration
+        let work = DispatchWorkItem { [weak self] in
             Task { @MainActor in
-                guard let self, self.model.notice == nil else { return }
-                self.showNotice(title: task.title, lastActive: task.lastActive, source: task.source)
+                self?.presentCompletedTaskNotice(task, generation: generation)
             }
         }
+        completionNoticeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20, execute: work)
+    }
+
+    private func presentCompletedTaskNotice(_ task: HarnessTask, generation: Int) {
+        guard generation == completionNoticeGeneration else { return }
+        completionNoticeWork = nil
+        guard model.taskProgressEnabled, model.notice == nil else { return }
+        showNotice(title: task.title, lastActive: task.lastActive, source: task.source)
     }
 
     /// ChatGPT 的轮次短，收尾动画比 DSH 快一档。
@@ -376,7 +476,7 @@ extension IslandWindowController {
 
     /// 多任务时启动收起态轮播；单任务、展开态、提示条期间都停掉。
     func startTaskCycleIfNeeded() {
-        guard finishingTask == nil, runningTasks.count > 1, model.taskActive, !model.expanded, !noticeActive else {
+        guard finishingTask == nil, runningTasks.count > 1, model.showsCollapsedTasks, !model.expanded, !noticeActive else {
             stopTaskCycle()
             return
         }
@@ -395,7 +495,7 @@ extension IslandWindowController {
     }
 
     func advanceTaskCycle() {
-        guard finishingTask == nil, runningTasks.count > 1, model.taskActive, !model.expanded, !noticeActive else {
+        guard finishingTask == nil, runningTasks.count > 1, model.showsCollapsedTasks, !model.expanded, !noticeActive else {
             stopTaskCycle()
             return
         }
@@ -405,17 +505,22 @@ extension IslandWindowController {
         syncTaskBar()
     }
 
-    /// 打开岛内设置：设置键在展开态才可见，展开后只改分区，窗口高度由 sectionSub 跟进。
+    /// 点击岛上的设置键：打开独立的灵动岛设置软件，不再占用岛内分区。
     func openSettings() {
-        model.section = .settings
-        if !model.expanded {
-            setExpanded(true)
-        }
+        SettingsWindowController.shared.show()
     }
 
     func setExpanded(_ expanded: Bool) {
+        if expanded, model.locked {
+            DebugLog.line("expand blocked by lock")
+            return
+        }
         guard model.expanded != expanded else { return }
         DebugLog.line("setExpanded \(expanded) section=\(model.section.rawValue)")
+        // 展开时直接跳过进场遮罩，不让两个 shape 动画叠在一起。
+        if expanded {
+            cancelArrivalReveal()
+        }
         model.expanded = expanded
         // 固定大窗口下没有窗口 frame 变化可用来判断「还在过渡」，先把过渡标记立起来，
         // 让 syncTaskBar 在收起动画一开始就藏掉任务条。

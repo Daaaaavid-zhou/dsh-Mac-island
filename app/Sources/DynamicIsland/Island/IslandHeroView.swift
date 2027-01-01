@@ -17,6 +17,8 @@ struct IslandHeroView: View {
     var hostWidth: CGFloat
     /// 顶部外扩后，展开态内容相对窗口左边多出的偏移。
     var surfaceInset: CGFloat = 0
+    /// 收起态锁定后右耳改由锁形标记表示，隐藏音波但保留左侧封面。
+    var hidesWave: Bool = false
     private var accentColor: Color { Color(nsColor: accent) }
 
     private var collapsedWidth: CGFloat {
@@ -63,6 +65,7 @@ struct IslandHeroView: View {
 
             wave
                 .scaleEffect(1 - 0.18 * progress)
+                .opacity(hidesWave ? 0 : 1)
                 .position(waveCenter)
         }
         .frame(width: hostWidth, height: IslandMetrics.expandedHeight + topInset, alignment: .topLeading)

@@ -6,12 +6,18 @@ import IOKit.ps
 final class PowerService: ObservableObject {
     static let shared = PowerService()
 
+    /// 正常读取系统省电模式；调试时可用 ISLAND_LOW_POWER_DEMO=1 在本机预览整套省电外观。
+    private static var lowPowerEnabled: Bool {
+        ProcessInfo.processInfo.environment["ISLAND_LOW_POWER_DEMO"] == "1"
+            || ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
     @Published private(set) var isPluggedIn = false
     @Published private(set) var isCharging = false
     @Published private(set) var isFull = false
     @Published private(set) var percentage = 0
     /// 系统低电量模式；黄色只在这个状态下出现（充满和 20% 及以下除外）。
-    @Published private(set) var isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @Published private(set) var isLowPowerMode = PowerService.lowPowerEnabled
     /// 接入电源后短暂显示充电动画；3 秒后岛回到原来的内容。
     @Published private(set) var showsCharging = false
     /// 充到设定容量时回调（每个插电周期只触发一次）。
@@ -35,14 +41,14 @@ final class PowerService: ObservableObject {
         guard !started else { return }
         started = true
         update()
-        isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        isLowPowerMode = Self.lowPowerEnabled
         lowPowerObserver = NotificationCenter.default.addObserver(
             forName: .NSProcessInfoPowerStateDidChange,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+                self?.isLowPowerMode = Self.lowPowerEnabled
             }
         }
         let source = IOPSNotificationCreateRunLoopSource({ context in
@@ -61,6 +67,21 @@ final class PowerService: ObservableObject {
         t.tolerance = 3
         RunLoop.main.add(t, forMode: .common)
         timer = t
+    }
+
+    /// 显式停止所有系统回调；尤其要移除 IOKit runloop source，避免退出阶段回调访问已释放状态。
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        if let runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+            self.runLoopSource = nil
+        }
+        if let lowPowerObserver {
+            NotificationCenter.default.removeObserver(lowPowerObserver)
+            self.lowPowerObserver = nil
+        }
+        started = false
     }
 
     func update() {

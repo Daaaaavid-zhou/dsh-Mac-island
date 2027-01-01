@@ -52,9 +52,11 @@ extension IslandWindowController {
         modifiers: CGEventFlags,
         isRepeat: Bool
     ) -> IslandMediaShortcut? {
-        guard !isRepeat, !CalendarService.shared.isComposing,
+        // 相机页的空格是快门，不要求后台有歌在播；其他页面仍是媒体播放/暂停。
+        let cameraOwnsSpace = model.section == .camera
+        guard !isRepeat, !CalendarService.shared.isComposing, !NotesService.shared.isEditingText,
               model.expanded, !IslandFlags.emptyPreview,
-              media.nowPlaying.hasTrack else { return nil }
+              cameraOwnsSpace || media.nowPlaying.hasTrack else { return nil }
         if panel.isKeyWindow,
            let responder = panel.firstResponder,
            Self.isEditableTextResponder(responder) {
@@ -86,10 +88,17 @@ extension IslandWindowController {
     func performMediaShortcut(_ shortcut: IslandMediaShortcut) {
         DebugLog.line("media shortcut \(shortcut.rawValue)")
         // 交互自测时只验证按键是否被展开态接管，不真的切歌 / 暂停正在播放的音乐。
-        guard ProcessInfo.processInfo.environment["ISLAND_KEY_TEST"] != "1" else { return }
+        // 相机页的空格不是媒体控制，仍走真实快门，便于验证空格只拍照不切歌。
+        let cameraOwnsSpace = model.section == .camera
+        guard ProcessInfo.processInfo.environment["ISLAND_KEY_TEST"] != "1" || cameraOwnsSpace else { return }
         switch shortcut {
         case .togglePlayPause:
-            media.togglePlayPause()
+            if cameraOwnsSpace {
+                DebugLog.line("camera space shutter")
+                CameraService.shared.shootWithFlash()
+            } else {
+                media.togglePlayPause()
+            }
         case .previous:
             media.previous()
         case .next:

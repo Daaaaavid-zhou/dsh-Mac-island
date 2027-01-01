@@ -27,7 +27,7 @@ struct MonthCalendarView: View {
                 Image(systemName: "calendar")
                     .font(.system(size: 9.5, weight: .semibold))
                 Text(monthTitle)
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .islandFont(size: 9.5, weight: .semibold)
                     .fixedSize()
                 Spacer(minLength: 2)
                 if !calendar.isCurrentMonth {
@@ -35,7 +35,7 @@ struct MonthCalendarView: View {
                         calendar.select(Date())
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 9, weight: .semibold))
+                    .islandFont(size: 9, weight: .semibold)
                     .foregroundStyle(.white.opacity(0.55))
                 }
                 navButton("chevron.left", delta: -1, help: "上个月")
@@ -47,7 +47,7 @@ struct MonthCalendarView: View {
             HStack(spacing: 0) {
                 ForEach(Self.weekdays, id: \.self) { name in
                     Text(name)
-                        .font(.system(size: 8.5, weight: .medium))
+                        .islandFont(size: 8.5, weight: .medium)
                         .foregroundStyle(.white.opacity(0.24))
                         .frame(maxWidth: .infinity)
                 }
@@ -113,7 +113,7 @@ struct MonthCalendarView: View {
         } label: {
             VStack(spacing: 0) {
                 Text("\(cal.component(.day, from: day))")
-                    .font(.system(size: compact ? 8.5 : 9, weight: isSelected ? .semibold : .regular))
+                    .islandFont(size: compact ? 8.5 : 9, weight: isSelected ? .semibold : .regular)
                     .foregroundStyle(isSelected ? Color.black : (isToday ? Color.white : (markTint ?? Color.white.opacity(0.62))))
                     .frame(maxWidth: .infinity)
                     .frame(height: numberHeight)

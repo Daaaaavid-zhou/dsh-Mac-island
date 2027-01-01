@@ -91,13 +91,21 @@ final class CollapsedTaskBarView: NSView {
         onClick?()
     }
 
+    /// 岛体收起态的底角有效半径（物理 pt）：与 IslandViewModel.collapsedCornerRadius 同一套规则，
+    /// 以基准屏实际生效的 18.75pt 随 designScale 等比缩放，再受菜单栏物理高度的一半限制。
+    /// 任务态和普通收起态共用这条曲线，底条遮罩才能和岛体圆下沿保持一致。
+    private var effectiveCornerRadius: CGFloat {
+        let halfBar = ScreenGeometry.barHeight(ScreenGeometry.targetScreen()) / 2
+        return min(IslandMetrics.referenceCollapsedCorner * designScale, halfBar)
+    }
+
     /// 让底条和岛的圆下沿共用同一段曲线：左右端点贴边，但被底部圆角裁掉，
     /// 不会在透明角落里露出来。
     private func updateMask() {
         let w = bounds.width
         let h = bounds.height
         guard w > 0, h > 0 else { return }
-        let r = min(IslandMetrics.collapsedCorner * designScale, w / 2)
+        let r = min(effectiveCornerRadius, w / 2)
         let path = CGMutablePath()
         path.move(to: CGPoint(x: r, y: 0))
         path.addLine(to: CGPoint(x: w - r, y: 0))
@@ -178,6 +186,7 @@ final class CollapsedTaskBarView: NSView {
         liveTrackWidth = trackWidth
         segment.bounds = CGRect(x: 0, y: 0, width: dotWidth, height: height)
         segment.position = CGPoint(x: inset + dotWidth / 2, y: y + height / 2)
+        guard !LiquidGlassAccessibility.loopsSuppressed else { return }
 
         let animation = CAKeyframeAnimation(keyPath: "position.x")
         animation.values = [inset + dotWidth / 2, inset + trackWidth - dotWidth / 2]

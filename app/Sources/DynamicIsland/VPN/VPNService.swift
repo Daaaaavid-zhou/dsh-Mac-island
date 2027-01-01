@@ -417,8 +417,10 @@ final class VPNService: ObservableObject {
         process.standardError = pipe
         do {
             try process.run()
-            process.waitUntilExit()
+            // Drain while the child can still write; waiting first can deadlock
+            // once the combined stdout/stderr pipe buffer fills.
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
             let text = String(data: data, encoding: .utf8) ?? ""
             return (process.terminationStatus, text.trimmingCharacters(in: .whitespacesAndNewlines))
         } catch {

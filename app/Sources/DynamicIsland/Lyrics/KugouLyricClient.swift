@@ -60,8 +60,12 @@ enum KugouLyricClient {
             if let data = Data(base64Encoded: content),
                let text = String(data: data, encoding: .utf8) {
                 completion(text)
-            } else {
+            } else if content.contains("[00:") {
+                // 少数兼容接口直接返回未编码的 LRC。
                 completion(content)
+            } else {
+                // 解码失败时不能把 Base64 密文当歌词显示。
+                completion(nil)
             }
         }
     }

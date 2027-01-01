@@ -10,14 +10,37 @@ struct IslandNavBar: View {
     var notchWidth: CGFloat = 208
     var onAirdrop: () -> Void
     var onSettings: () -> Void
+    /// 当前是否锁定；锁定键固定在右耳，不参与自定义排序。
+    var locked: Bool = false
+    var onToggleLock: () -> Void = {}
 
     @ObservedObject private var navigation = NavigationSettings.shared
     @ObservedObject private var power = PowerService.shared
     @AppStorage("island.navigation.showBattery") private var showBattery = true
+    @AppStorage("island.navigation.showLock") private var showLock = true
 
     /// 左右两条"耳朵"的可视宽度，导航只允许落在这里面。
     private var earWidth: CGFloat {
         max(0, (IslandMetrics.expandedWidth - notchWidth) / 2)
+    }
+
+    /// 右耳固定包含设置；电量环与置顶锁可在功能页隐藏，自定义功能项最多两个。
+    /// 控件多时只等比收紧右耳的按钮宽度，绝不越过刘海或右边缘。
+    private var rightControlCount: Int {
+        navigation.rightFeatures.count
+            + (showBattery ? 1 : 0)
+            + (showLock ? 1 : 0)
+            + 1
+    }
+
+    private var rightSpacing: CGFloat {
+        rightControlCount >= 6 ? 2 : 4
+    }
+
+    private var rightButtonWidth: CGFloat {
+        let count = CGFloat(max(1, rightControlCount))
+        let gaps = CGFloat(max(0, rightControlCount - 1)) * rightSpacing
+        return min(25, max(16, (earWidth - gaps) / count))
     }
 
     var body: some View {
@@ -32,22 +55,41 @@ struct IslandNavBar: View {
             // 刘海正下方留空，不摆任何控件
             Color.clear.frame(width: notchWidth)
 
-            HStack(spacing: 4) {
-                ForEach(navigation.rightFeatures) { item in
-                    button(for: item)
+            HStack(spacing: rightSpacing) {
+                // 右耳从右往左编号：靠近屏幕右边缘的是第 1 项，越靠刘海序号越大。
+                ForEach(Array(navigation.rightFeatures.reversed())) { item in
+                    button(for: item, width: rightButtonWidth)
                 }
                 if showBattery {
-                    BatteryNavIcon(power: power)
+                    BatteryNavIcon(power: power, width: rightButtonWidth)
                 }
-                button(for: .settings)
+                if showLock {
+                    NavIconButton(
+                        // 与相机、设置等实心图标同一视觉密度；未锁定用开锁，锁定时用闭锁。
+                        icon: locked ? "lock.fill" : "lock.open.fill",
+                        help: locked ? "已锁定 · 点击收起的锁解除" : "锁定灵动岛",
+                        selected: locked,
+                        width: rightButtonWidth,
+                        weight: .bold,
+                        iconSize: 13
+                    ) {
+                        DebugLog.line("lock click locked=\(locked)")
+                        onToggleLock()
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.82)))
+                }
+                button(for: .settings, width: rightButtonWidth)
             }
             .frame(width: earWidth, alignment: .trailing)
+            .animation(FeatureMotion.reorder, value: navigation.rightFeatures)
+            .animation(.easeOut(duration: 0.16), value: showLock)
+            .animation(.easeOut(duration: 0.16), value: showBattery)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
-    private func button(for item: IslandNavItem) -> some View {
+    private func button(for item: IslandNavItem, width: CGFloat = 25) -> some View {
         switch item {
         case .vpn:
             VPNNavButton(selected: section == .vpn) {
@@ -55,15 +97,17 @@ struct IslandNavBar: View {
                 pickerOpen = false
                 VPNService.shared.start()
             }
+            .frame(width: width)
         case .airdrop:
-            NavIconButton(icon: item.icon, help: item.help) {
+            NavIconButton(icon: item.icon, help: item.help, width: width) {
                 onAirdrop()
             }
         case .settings:
             NavIconButton(
                 icon: item.icon,
                 help: item.help,
-                selected: section == .settings
+                selected: section == .settings,
+                width: width
             ) {
                 DebugLog.line("settings click")
                 onSettings()
@@ -73,7 +117,8 @@ struct IslandNavBar: View {
                 NavIconButton(
                     icon: item.icon,
                     help: item.help,
-                    selected: section == target
+                    selected: section == target,
+                    width: width
                 ) {
                     DebugLog.line("tab click -> \(target.rawValue)")
                     section = target
@@ -81,6 +126,7 @@ struct IslandNavBar: View {
                     if target == .weather { WeatherService.shared.start() }
                     if target == .calendar { CalendarService.shared.start() }
                     if target == .tasks { HarnessService.shared.start() }
+                    if target == .notes { NotesService.shared.refreshIfNeeded() }
                 }
             }
         }
@@ -93,14 +139,17 @@ struct NavIconButton: View {
     let help: String
     var selected = false
     var enabled = true
+    var width: CGFloat = 25
+    var weight: Font.Weight = .medium
+    var iconSize: CGFloat = 12.5
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: iconSize, weight: weight))
                 .foregroundStyle(.white.opacity(iconOpacity))
-                .frame(width: 25, height: 24)
+                .frame(width: width, height: 24)
                 .background(
                     Capsule(style: .continuous)
                         .fill(Color.white.opacity(selected ? 0.1 : 0))
@@ -121,12 +170,13 @@ struct NavIconButton: View {
 /// 导航栏里的 VPN 图标，使用和面板 header 一致的 5 格图标。
 struct VPNNavButton: View {
     var selected = false
+    var width: CGFloat = 25
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             VPNGlyph(size: 13, opacity: selected ? 1 : 0.45)
-                .frame(width: 25, height: 24)
+                .frame(width: width, height: 24)
                 .background(
                     Capsule(style: .continuous)
                         .fill(Color.white.opacity(selected ? 0.1 : 0))
@@ -167,6 +217,7 @@ final class BatteryHoverModel: ObservableObject {
 /// 设置打开后常驻在导航栏里的环形电量；只读，不抢走点击。
 struct BatteryNavIcon: View {
     @ObservedObject var power: PowerService
+    var width: CGFloat = 25
     @StateObject private var hover = BatteryHoverModel()
 
     var body: some View {
@@ -180,7 +231,7 @@ struct BatteryNavIcon: View {
             full: power.isFull
         )
         .frame(width: 22, height: 22)
-        .frame(width: 25, height: 24)
+        .frame(width: width, height: 24)
         .contentShape(Rectangle())
         .onHover { hover.setHovering($0) }
         .onDisappear { hover.cancel() }
@@ -202,7 +253,7 @@ struct BatteryNavIcon: View {
     /// 和 macOS 帮助标签同样的克制样式：小字号、圆角、细描边和轻阴影。
     private var tooltip: some View {
         Text("剩余电量 \(power.percentage)%")
-            .font(.system(size: 11, weight: .medium))
+            .islandFont(size: 11, weight: .medium)
             .foregroundStyle(.white.opacity(0.92))
             .monospacedDigit()
             .padding(.horizontal, 7)

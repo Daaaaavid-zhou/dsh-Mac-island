@@ -60,9 +60,19 @@ enum LRCParser {
         var result: [LyricLine] = []
         var lastTime: Double = -1
         for (index, item) in sorted.enumerated() {
-            if item.1.isEmpty && result.count > 0 { continue }
             if isCredit(item.1) { continue }
-            if abs(item.0 - lastTime) < 0.001 && !result.isEmpty { continue }
+            if abs(item.0 - lastTime) < 0.001 && !result.isEmpty {
+                // 同一时间戳的第二行通常是翻译；合并而不是丢掉。
+                guard !item.1.isEmpty else { continue }
+                let previous = result[result.count - 1]
+                if previous.text != item.1 {
+                    let merged = previous.text.isEmpty ? item.1 : previous.text + "\n" + item.1
+                    result[result.count - 1] = LyricLine(id: previous.id, time: previous.time, text: merged)
+                }
+                continue
+            }
+            // 第一行若是空占位，交给 isPlaceholder 判断；中段空行代表间奏。
+            if item.1.isEmpty && result.isEmpty { continue }
             lastTime = item.0
             result.append(LyricLine(id: index, time: item.0, text: item.1))
         }

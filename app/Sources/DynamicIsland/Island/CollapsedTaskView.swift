@@ -36,19 +36,19 @@ struct CollapsedTaskView: View {
                         .fill(Color(red: 0.44, green: 0.68, blue: 0.97))
                         .frame(width: 5, height: 5)
                     Text(task.title)
-                        .font(.system(size: 12, weight: .semibold))
+                        .islandFont(size: 12, weight: .semibold)
                         .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 8)
                     if extraCount > 0 {
                         Text("还有 \(extraCount) 个")
-                            .font(.system(size: 9.5, weight: .medium))
+                            .islandFont(size: 9.5, weight: .medium)
                             .foregroundStyle(.white.opacity(0.45))
                             .lineLimit(1)
                     }
                     Text(task.detail)
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .islandFont(size: 9.5, weight: .medium, design: .monospaced)
                         .foregroundStyle(.white.opacity(0.34))
                         .lineLimit(1)
                 }

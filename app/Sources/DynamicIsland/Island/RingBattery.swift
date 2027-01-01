@@ -168,11 +168,14 @@ public struct RingBattery: View {
                         .foregroundStyle(Color(white: 0.64))
                 } else if size.showsPercentSign {
                     Text("%")
-                        .font(.system(size: side * 0.098, weight: .medium))
+                        .islandFont(size: side * 0.098, weight: .medium)
                         .foregroundStyle(.white.opacity(0.5))
                         .minimumScaleFactor(0.7)
                 }
             }
+            // 字号放大后仍要给数字留出圆环内径：固定外框只压缩文字，
+            // 不让「100%」或「100 + 闪电」压到环线上。
+            .frame(width: side * 0.58)
             // 尾部挂着 % 或闪电时，整组重心右偏，把组合回拨半个字形宽，
             // 让数字本身落在圆环正中心（数字才是视觉锚点）
             .offset(x: (size.showsPercentSign || charging) ? side * 0.022 : 0)
@@ -233,7 +236,7 @@ public struct RingBattery: View {
         animator.didAppear = true
 
         let target = clamped / 100
-        guard animateOnAppear else {
+        guard animateOnAppear, !LiquidGlassAccessibility.loopsSuppressed else {
             animator.progress = target
             return
         }
@@ -249,14 +252,15 @@ public struct RingBattery: View {
         guard animator.didAppear else { return }
         let target = percent / 100
 
-        withAnimation(.easeOut(duration: 0.6)) {
+        withAnimation(LiquidGlassAccessibility.loopsSuppressed ? nil : .easeOut(duration: 0.6)) {
             animator.progress = target
         }
     }
 
     /// 充电画面出现时，让彩色进度弧从起点长到当前电量；只在大环上做。
     private func beginSweep() {
-        guard charging, size.pointSize >= 52, !animator.didSweep else { return }
+        guard charging, size.pointSize >= 52, !animator.didSweep,
+              !LiquidGlassAccessibility.loopsSuppressed else { return }
         animator.didSweep = true
         animator.sweepGeneration += 1
         let generation = animator.sweepGeneration
@@ -265,17 +269,26 @@ public struct RingBattery: View {
         // 用逐帧推进而不是 withAnimation：这个视图可能先在收起态的窗口里构建，
         // SwiftUI 事务会在窗口展开前就把终值提交掉，看不到条子移动。
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 140_000_000)
+            try? await Task.sleep(nanoseconds: IslandMotion.chargeSweepDelayNanoseconds)
             guard charging, generation == animator.sweepGeneration else { return }
+            guard !LiquidGlassAccessibility.loopsSuppressed else {
+                animator.sweepProgress = target
+                return
+            }
             let started = Date()
-            let duration = 1.45
+            let duration = IslandMotion.chargeSweepDuration
             while generation == animator.sweepGeneration {
+                // 运行中切入省电或减弱动态效果：立即落到完整电量，不再继续定时重绘。
+                if LiquidGlassAccessibility.loopsSuppressed {
+                    animator.sweepProgress = target
+                    break
+                }
                 let elapsed = Date().timeIntervalSince(started)
                 let raw = min(1, max(0, elapsed / duration))
                 let eased = 1 - pow(1 - raw, 3)
                 animator.sweepProgress = target * eased
                 if raw >= 1 { break }
-                try? await Task.sleep(nanoseconds: 16_000_000)
+                try? await Task.sleep(nanoseconds: IslandMotion.chargeSweepFrameNanoseconds)
             }
         }
     }
@@ -295,9 +308,8 @@ private struct CountingNumber: View, Animatable {
 
     var body: some View {
         Text("\(Int(value.rounded()))")
-            // SF Pro（苹果系统字体）+ 等宽数字：滚动时字宽恒定，数字不会左右跳
-            // 想换成系统圆体，把 weight 后加上 design: .rounded
-            .font(.system(size: side * 0.22, weight: .semibold).monospacedDigit())
+            // 等宽数字：滚动时字宽恒定，数字不会左右跳。
+            .islandFont(size: side * 0.22, weight: .semibold, monospacedDigit: true)
             .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.5)

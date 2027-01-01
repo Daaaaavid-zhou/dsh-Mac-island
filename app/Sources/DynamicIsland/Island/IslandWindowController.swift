@@ -31,15 +31,46 @@ final class IslandWindowController {
     var screenObserver: NSObjectProtocol?
     /// 切换桌面后把面板重新提到当前 Space，避免 WindowServer 重挂载时闪一帧。
     var spaceObserver: NSObjectProtocol?
+    var arrivalUnlockObserver: NSObjectProtocol?
+    var arrivalLockObserver: NSObjectProtocol?
+    var arrivalSessionObserver: NSObjectProtocol?
+    /// 解锁可能同时触发 distributed 与 workspace 两种通知，短时间内只播放一次进场动画。
+    var lastArrivalTrigger = Date.distantPast
+    /// 锁屏进场：CA mask 是否生效、当前方向（1=展开、-1=收回）与收尾工作。
+    var arrivalActive = false
+    var arrivalDirection = 0
+    var arrivalMaskLayer: CAShapeLayer?
+    var arrivalCompletionWork: DispatchWorkItem?
+    var arrivalGeneration = 0
+    /// 进场动画期间遇到收起态窗口高度变化（比如任务条出现）先记下来，动画结束后再改窗口。
+    var arrivalDeferredFrameUpdate = false
     var lastPointer = NSPoint(x: -1, y: -1)
     /// 任务完成提示：直接在岛里显示，窗口临时变高一点，不再另开系统窗口。
     var noticeWork: DispatchWorkItem?
     var noticeActive = false
+    /// 消息通知队列：5 秒自动收起、展开保持、点消息打开并移除、点外面或 Esc 收起。
+    var notificationAutoDismissWork: DispatchWorkItem?
+    var notificationPending: [IslandMessage] = []
+    var notificationFlushWork: DispatchWorkItem?
+    var notificationWasExpandedBefore = false
+    var notificationMonitors: [Any] = []
+    /// 通知队列收起动画期间忽略仍停在旧卡片位置上的指针，避免退出通知后立刻被悬停成媒体面板。
+    var notificationHoverSuppressedUntil = Date.distantPast
+    /// 关闭最后一个通知来源时，收起途中不让胶囊随岛底浮上来；
+    /// 到位后由收尾的 updateCapsulePresentation 直接放到终点，避免再弹一次。
+    var suppressCapsuleTransition = false
     var harnessSub: AnyCancellable?
+    var taskProgressSub: AnyCancellable?
+    /// 接入电源的 3 秒闪屏优先占满岛体：收起态的任务条先让位，结束后再接回。
+    var powerSub: AnyCancellable?
     /// 设置页比普通面板高，切分区时窗口要跟着改高度。
     var sectionSub: AnyCancellable?
     /// 日历展开全部日程时窗口再长高。
     var agendaHeightSub: AnyCancellable?
+    /// 岛内字体或字号变化后，通知卡片按新字体重新量高度，窗口跟着伸缩。
+    var notificationAppearanceSub: AnyCancellable?
+    /// 备忘录列表、标题、事项或输入状态改变后，按内容重新计算面板高度。
+    var notesHeightSub: AnyCancellable?
     /// 收起态任务行的屏幕矩形：非激活面板的首击偶尔落到宿主上，用本地事件兜一层。
     var taskRowScreenRect: CGRect?
     var clickMonitor: Any?
@@ -50,6 +81,10 @@ final class IslandWindowController {
     var mediaKeyMonitors: [Any] = []
     /// 已经被我们拦下的按键，keyUp 也要一起吞掉，避免漏给当前应用。
     var mediaKeyConsumedKeys: Set<Int64> = []
+    /// 锁定时监听岛体的双击、双指点击，以及解锁胶囊上的点击。
+    var lockEventMonitors: [Any] = []
+    var unlockPanel: CapsulePanel?
+    var unlockHost: NSHostingView<UnlockPromptView>?
     /// 收起态多任务轮播：每 6 秒换一个正在跑的任务。
     static let taskCycleInterval: TimeInterval = 6.0
     var runningTasks: [HarnessTask] = []
@@ -61,6 +96,9 @@ final class IslandWindowController {
     /// 任务刚结束、正在把底条补到 100% 的短暂状态。
     var finishingTask: HarnessTask?
     var finishingWork: DispatchWorkItem?
+    /// 补条结束到完成提示之间的短延迟；关掉开关时一并撤销，避免隐藏的进度条补发提示。
+    var completionNoticeWork: DispatchWorkItem?
+    var completionNoticeGeneration = 0
     /// 提示条高度（不含刘海那一段）。
     static let noticeHeight: CGFloat = IslandMetrics.noticeHeight
 
@@ -100,8 +138,13 @@ final class IslandWindowController {
             model: model,
             harness: HarnessService.shared,
             motion: transition,
-            onAirdrop: { Task { @MainActor in self.pickFilesAndAirDrop() } },
-            onSettings: { Task { @MainActor in self.openSettings() } }
+            onAirdrop: { [weak self] in
+                Task { @MainActor [weak self] in self?.pickFilesAndAirDrop() }
+            },
+            onSettings: { [weak self] in
+                Task { @MainActor [weak self] in self?.openSettings() }
+            },
+            onToggleLock: { [weak self] in self?.toggleLockFromNavigation() }
         )
         let host = IslandHostingView(rootView: root)
         host.autoresizingMask = [.width, .height]
@@ -157,6 +200,8 @@ final class IslandWindowController {
 
         container.onEnter = { [weak self] count in
             guard let self else { return }
+            // 锁定收起态不响应任何悬停 / 拖入展开；文件仍可由系统拖放事件完成投送。
+            guard !self.model.locked else { return }
             self.model.dropCount = count
             self.model.dropActive = true
             self.collapseWork?.cancel()
@@ -180,13 +225,14 @@ final class IslandWindowController {
         }
         panel.contentView = container
         panel.setFrame(frame, display: false)
+        prepareInitialArrival()
         IslandWindowController.shared = self
 
         // 非激活面板的首击偶尔会落到 SwiftUI 宿主上，SwiftUI 的 onTap 接不到。
         // 只要落点还在收起态任务行，就把这次点击算作「打开 DSH」。
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
             guard let self else { return event }
-            guard self.model.taskActive, !self.model.expanded, !self.noticeActive else { return event }
+            guard self.model.showsCollapsedTasks, !self.model.expanded, !self.noticeActive else { return event }
             guard let row = self.taskRowScreenRect, row.contains(NSEvent.mouseLocation) else { return event }
             self.openDisplayedTask()
             return nil
@@ -201,26 +247,45 @@ final class IslandWindowController {
             return nil
         }
         installMediaKeyShortcuts()
+        installLockMonitors()
     }
 
     deinit {
         for monitor in mediaKeyMonitors { NSEvent.removeMonitor(monitor) }
+        for monitor in lockEventMonitors { NSEvent.removeMonitor(monitor) }
+        if let unlockPanel {
+            MainActor.assumeIsolated { unlockPanel.orderOut(nil) }
+        }
         if let source = mediaKeyTapSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
         }
         if let mediaKeyTap { CFMachPortInvalidate(mediaKeyTap) }
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         if let capsuleClickMonitor { NSEvent.removeMonitor(capsuleClickMonitor) }
+        for monitor in notificationMonitors { NSEvent.removeMonitor(monitor) }
+        notificationAutoDismissWork?.cancel()
+        notificationFlushWork?.cancel()
         capsuleSub?.cancel()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+        if let arrivalUnlockObserver { DistributedNotificationCenter.default().removeObserver(arrivalUnlockObserver) }
+        if let arrivalLockObserver { DistributedNotificationCenter.default().removeObserver(arrivalLockObserver) }
+        if let arrivalSessionObserver { NSWorkspace.shared.notificationCenter.removeObserver(arrivalSessionObserver) }
+        arrivalCompletionWork?.cancel()
+        arrivalMaskLayer?.removeAnimation(forKey: "arrival")
         taskCycleTimer?.invalidate()
+        hoverTimer?.invalidate()
+        hoverTimer = nil
         finishingWork?.cancel()
+        completionNoticeWork?.cancel()
+        noticeWork?.cancel()
         transition.cancel()
     }
 
     /// 新建日程时把面板变成 key window 并短暂激活应用，确保输入框能接收键盘。
     func focusComposer() {
+        collapseWork?.cancel()
+        collapseWork = nil
         if !NSApp.isActive {
             composerPreviousApp = NSWorkspace.shared.frontmostApplication
             composerPreviousPolicy = NSApp.activationPolicy()
@@ -254,6 +319,7 @@ final class IslandWindowController {
 
     /// 结束新建后交还键盘焦点，岛仍保持置顶。
     func endComposerFocus() {
+        guard !CalendarService.shared.isComposing, !NotesService.shared.isEditingText else { return }
         panel.resignKey()
         panel.orderFrontRegardless()
         if NSApp.isActive, let previous = composerPreviousApp, previous != NSRunningApplication.current {
@@ -272,6 +338,22 @@ final class IslandWindowController {
     func show() {
         media.start()
         lyrics.bind(to: media)
+        SystemNotificationService.shared.onMessage = { [weak self] message in
+            MainActor.assumeIsolated {
+                self?.receiveNotification(message) ?? false
+            }
+        }
+        SystemNotificationService.shared.onInIslandEnabledChange = { [weak self] enabled in
+            MainActor.assumeIsolated {
+                self?.applyInIslandNotificationsEnabled(enabled)
+            }
+        }
+        SystemNotificationService.shared.onAppEnabledChange = { [weak self] bundleID, enabled in
+            MainActor.assumeIsolated {
+                self?.applyNotificationAppEnabled(bundleID, enabled: enabled)
+            }
+        }
+        SystemNotificationService.shared.start()
 
         capsuleSub = capsuleModel.$content
             .receive(on: DispatchQueue.main)
@@ -293,6 +375,23 @@ final class IslandWindowController {
                     self?.applyTaskActivity(tasks)
                 }
             }
+        taskProgressSub = model.$taskProgressEnabled
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] enabled in
+                MainActor.assumeIsolated {
+                    self?.taskProgressPreferenceChanged(to: enabled)
+                }
+            }
+        powerSub = PowerService.shared.$showsCharging
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.chargingPresentationChanged()
+                }
+            }
         HarnessService.shared.start()
 
         // 媒体、任务和设置页高度不同；导航切换后把窗口高度跟上。
@@ -304,6 +403,7 @@ final class IslandWindowController {
                 MainActor.assumeIsolated {
                     guard let self, self.model.expanded, !self.noticeActive else { return }
                     if self.model.section != .calendar { self.model.agendaExpanded = false }
+                    if self.model.section != .notes { NotesService.shared.endTextEditingForNavigation() }
                     self.animateFrame(expanded: true, notice: false)
                 }
             }
@@ -320,8 +420,33 @@ final class IslandWindowController {
                 }
             }
 
+        notesHeightSub = NotesService.shared.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.model.expanded,
+                              self.model.section == .notes, !self.noticeActive else { return }
+                        self.animateFrame(expanded: true, notice: false)
+                    }
+                }
+            }
+
+        notificationAppearanceSub = IslandAppearanceSettings.shared.$current
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.model.expanded,
+                          self.model.notificationVisible, !self.noticeActive else { return }
+                    self.animateFrame(expanded: true, notice: false)
+                }
+            }
+
         warmUpExpandedRender()
         panel.orderFrontRegardless()
+        beginArrivalOnLaunch()
         updateCapsulePresentation(animated: false)
         if IslandFlags.fixedPanel {
             syncTaskBar()
@@ -377,6 +502,7 @@ final class IslandWindowController {
                 if self.capsuleVisible { self.capsulePanel.orderFrontRegardless() }
             }
         }
+        installArrivalObservers()
 
         // 调试：ISLAND_AIRDROP_TEST=/path 启动后直接唤起 AirDrop 面板，便于验证分享链路
         if let path = ProcessInfo.processInfo.environment["ISLAND_AIRDROP_TEST"] {
@@ -455,6 +581,7 @@ final class IslandWindowController {
             if forced == .weather { WeatherService.shared.start() }
             if forced == .calendar { CalendarService.shared.start() }
             if forced == .tasks { HarnessService.shared.start() }
+            if forced == .notes { NotesService.shared.refreshIfNeeded() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.setExpanded(true)
             }

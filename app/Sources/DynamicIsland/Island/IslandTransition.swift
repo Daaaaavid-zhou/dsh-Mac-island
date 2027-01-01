@@ -66,6 +66,17 @@ final class IslandTransitionDriver: NSObject, ObservableObject {
         self.toFrame = toFrame
         self.fromProgress = fromProgress
         self.toProgress = toProgress
+        // 减弱动态效果：保留几何与内容的最终状态，取消展示型补间。
+        if LiquidGlassAccessibility.reduceMotion {
+            stopLink()
+            progress = toProgress
+            onFrame?(toFrame)
+            onProgress?(toProgress)
+            let finish = onFinish
+            clearCallbacks()
+            finish?()
+            return
+        }
         let remaining = abs(toProgress - fromProgress)
         self.duration = max(0.07, duration * max(0.18, Double(remaining)))
         startTime = CACurrentMediaTime()

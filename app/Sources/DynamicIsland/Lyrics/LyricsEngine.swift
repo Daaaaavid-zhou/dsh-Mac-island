@@ -16,13 +16,21 @@ final class LyricsEngine: ObservableObject {
         let lines: [LyricLine]
     }
 
-    private var cache: [String: [LyricLine]] = [:]
+    private var cache: [String: ResolvedLyrics] = [:]
     private var cacheOrder: [String] = []
     private let cacheLimit = 30
     private var cancellables = Set<AnyCancellable>()
     private var currentKey = ""
 
     private init() {}
+
+    /// 设置页预览用的独立歌词实例，不订阅真实媒体数据。
+    static func makePreview() -> LyricsEngine {
+        let engine = LyricsEngine()
+        engine.lines = LRCParser.parse(Demo.lrc)
+        engine.matchedTitle = Demo.track().title
+        return engine
+    }
 
     func bind(to media: MediaController) {
         if Demo.enabled {
@@ -60,8 +68,9 @@ final class LyricsEngine: ObservableObject {
 
         if let cached = cache[key] {
             touchCache(key)
-            lines = cached
-            unavailable = cached.isEmpty
+            matchedTitle = cached.title
+            lines = cached.lines
+            unavailable = cached.lines.isEmpty
             loading = false
             return
         }
@@ -106,7 +115,7 @@ final class LyricsEngine: ObservableObject {
                     if let kugou {
                         self.apply(kugou, key: key)
                     } else {
-                        self.finish(key: key, lines: [])
+                        self.finish(key: key, title: "", lines: [])
                     }
                 }
             }
@@ -167,7 +176,7 @@ final class LyricsEngine: ObservableObject {
     private func apply(_ result: ResolvedLyrics, key: String) {
         guard key == currentKey else { return }
         matchedTitle = result.title
-        finish(key: key, lines: result.lines)
+        finish(key: key, title: result.title, lines: result.lines)
     }
 
     private nonisolated func queries(title: String, artist: String) -> [String] {
@@ -299,12 +308,12 @@ final class LyricsEngine: ObservableObject {
         attempt(0)
     }
 
-    private func finish(key: String, lines newLines: [LyricLine]) {
+    private func finish(key: String, title: String, lines newLines: [LyricLine]) {
         if newLines.isEmpty {
             cache.removeValue(forKey: key)
             cacheOrder.removeAll { $0 == key }
         } else {
-            cache[key] = newLines
+            cache[key] = ResolvedLyrics(title: title, lines: newLines)
             touchCache(key)
             while cacheOrder.count > cacheLimit {
                 cache.removeValue(forKey: cacheOrder.removeFirst())

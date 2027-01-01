@@ -121,6 +121,7 @@ enum LyricsMatcher {
         for (index, item) in items.enumerated() {
             let candidateName = name(item)
             let candidateTitle = normalize(candidateName)
+            guard !nt.isEmpty, !candidateTitle.isEmpty else { continue }
             var score = 0.0
             let titleExact = candidateTitle == nt
             if titleExact {

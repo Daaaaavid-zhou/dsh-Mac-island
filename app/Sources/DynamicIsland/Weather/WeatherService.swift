@@ -22,6 +22,7 @@ final class WeatherService: ObservableObject {
     private var refreshTimer: Timer?
     private var started = false
     private var refreshing = false
+    private var lastRequestAt: Date?
 
     private init() {}
 
@@ -40,14 +41,26 @@ final class WeatherService: ObservableObject {
         refresh()
     }
 
+    func stop() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        started = false
+    }
+
     /// 手动重试（界面上的「重试」按钮）。
     func retry() {
+        lastRequestAt = nil
         refresh()
     }
 
     private func refresh() {
         guard !refreshing else { return }
+        // 低电量模式把自动刷新周期从 30 分钟放宽到 60 分钟；首次和手动重试不受影响。
+        let lowPower = MainActor.assumeIsolated { PowerService.shared.isLowPowerMode }
+        if lowPower, let lastRequestAt,
+           Date().timeIntervalSince(lastRequestAt) < 3540 { return }
         refreshing = true
+        lastRequestAt = Date()
         if days.isEmpty { phase = .loading }
 
         OpenMeteoWeatherProvider.shared.fetch { [weak self] result in

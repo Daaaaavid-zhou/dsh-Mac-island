@@ -44,10 +44,10 @@ final class CalendarService: ObservableObject {
     @Published private(set) var status: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
     @Published private(set) var reminderStatus: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .reminder)
     /// 月历里选中的那天（零点），默认今天。
-    @Published private(set) var selectedDate: Date = Calendar.current.startOfDay(for: Date())
+    @Published private(set) var selectedDate: Date = Calendar.autoupdatingCurrent.startOfDay(for: Date())
     /// 月历当前显示的那个月（该月 1 号零点），可以翻到别的月份。
     @Published private(set) var displayMonth: Date = {
-        let cal = Calendar.current
+        let cal = Calendar.autoupdatingCurrent
         return cal.date(from: cal.dateComponents([.year, .month], from: Date())) ?? Date()
     }()
     /// 当前显示月份里有日程的日期（零点），月历用来画绿色小圆点。
@@ -74,7 +74,8 @@ final class CalendarService: ObservableObject {
     private var timer: Timer?
     private var eventItems: [AgendaItem] = []
     private var reminderItems: [AgendaItem] = []
-    private var reminderRequest: Any?
+    private var reminderGeneration: UInt64 = 0
+    private var lastKnownToday = Calendar.autoupdatingCurrent.startOfDay(for: Date())
 
     private init() {}
 
@@ -87,12 +88,12 @@ final class CalendarService: ObservableObject {
     }
 
     var isToday: Bool {
-        Calendar.current.isDateInToday(selectedDate)
+        Calendar.autoupdatingCurrent.isDateInToday(selectedDate)
     }
 
     /// 当前显示的月份是不是本月。
     var isCurrentMonth: Bool {
-        let cal = Calendar.current
+        let cal = Calendar.autoupdatingCurrent
         return cal.isDate(displayMonth, equalTo: Date(), toGranularity: .month)
     }
 
@@ -101,12 +102,12 @@ final class CalendarService: ObservableObject {
     }
 
     func hasAgenda(_ date: Date) -> Bool {
-        eventDays.contains(Calendar.current.startOfDay(for: date))
+        eventDays.contains(Calendar.autoupdatingCurrent.startOfDay(for: date))
     }
 
     /// 点月历里的某一天。
     func select(_ date: Date) {
-        let cal = Calendar.current
+        let cal = Calendar.autoupdatingCurrent
         let day = cal.startOfDay(for: date)
         DebugLog.line("calendar.select \(day)")
         if isComposing { IslandWindowController.shared?.endComposerFocus() }
@@ -125,7 +126,7 @@ final class CalendarService: ObservableObject {
     /// 翻上/下个月：显示月份跟着变，选中日期落到那个月 1 号，右栏也跟着换。
     func shiftMonth(_ delta: Int) {
         guard delta != 0 else { return }
-        let cal = Calendar.current
+        let cal = Calendar.autoupdatingCurrent
         guard let target = cal.date(byAdding: .month, value: delta, to: displayMonth) else { return }
         DebugLog.line("calendar.shiftMonth \(delta) -> \(target)")
         if isComposing { IslandWindowController.shared?.endComposerFocus() }
@@ -191,7 +192,7 @@ final class CalendarService: ObservableObject {
 
     func reload() {
         if ProcessInfo.processInfo.environment["ISLAND_AGENDA_DEMO"] == "1" {
-            let cal = Calendar.current
+            let cal = Calendar.autoupdatingCurrent
             func at(_ hour: Int, _ minute: Int) -> Date {
                 cal.date(bySettingHour: hour, minute: minute, second: 0, of: selectedDate) ?? selectedDate
             }
@@ -201,6 +202,17 @@ final class CalendarService: ObservableObject {
                 AgendaItem(id: "d3", title: "交房租", start: at(20, 0), end: at(20, 30), allDay: false)
             ]
             return
+        }
+        let cal = Calendar.autoupdatingCurrent
+        let today = cal.startOfDay(for: Date())
+        if today != lastKnownToday {
+            if selectedDate == lastKnownToday {
+                selectedDate = today
+                if let month = cal.date(from: cal.dateComponents([.year, .month], from: today)) {
+                    displayMonth = month
+                }
+            }
+            lastKnownToday = today
         }
         hoveredAgendaID = nil
         agendaError = nil
@@ -220,32 +232,39 @@ final class CalendarService: ObservableObject {
     private func loadEventItems() -> [AgendaItem] {
         guard authorized else { return [] }
         let now = Date()
-        let cal = Calendar.current
+        let cal = Calendar.autoupdatingCurrent
         let dayStart = selectedDate
         guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else { return [] }
         let predicate = store.predicateForEvents(withStart: dayStart, end: dayEnd, calendars: nil)
         let showingToday = isToday
         return store.events(matching: predicate)
             .filter { !showingToday || $0.endDate > now.addingTimeInterval(-60) }
-            .sorted { $0.startDate < $1.startDate }
-            .prefix(5)
-            .map {
-                AgendaItem(
-                    id: $0.eventIdentifier ?? UUID().uuidString,
-                    title: ($0.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
-                    start: $0.startDate,
-                    end: $0.endDate,
-                    allDay: $0.isAllDay,
+            .compactMap { event -> AgendaItem? in
+                let title = (event.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !title.isEmpty else { return nil }
+                return AgendaItem(
+                    id: event.eventIdentifier ?? UUID().uuidString,
+                    title: title,
+                    start: event.startDate,
+                    end: event.endDate,
+                    allDay: event.isAllDay,
                     kind: .event,
-                    hasTime: !$0.isAllDay
+                    hasTime: !event.isAllDay
                 )
             }
-            .filter { !$0.title.isEmpty }
+            .sorted {
+                if $0.start == $1.start { return $0.id < $1.id }
+                return $0.start < $1.start
+            }
+            .prefix(5)
+            .map { $0 }
     }
 
     /// 提醒是 EventKit 的另一类实体：未完成的提醒按到期日加入当天时间轴。
     /// 有时间的提醒只在今天到点后出现；没时间的提醒只显示内容，不显示时间。
     private func reloadReminders() {
+        reminderGeneration &+= 1
+        let generation = reminderGeneration
         guard remindersAuthorized else {
             reminderItems = []
             publishAgenda()
@@ -256,7 +275,7 @@ final class CalendarService: ObservableObject {
         let predicate = store.predicateForReminders(in: nil)
         store.fetchReminders(matching: predicate) { [weak self] reminders in
             Task { @MainActor in
-                guard let self, self.selectedDate == day else { return }
+                guard let self, generation == self.reminderGeneration, self.selectedDate == day else { return }
                 self.reminderItems = (reminders ?? []).compactMap {
                     self.agendaItem(from: $0, day: day, showingToday: showingToday)
                 }
@@ -267,7 +286,7 @@ final class CalendarService: ObservableObject {
 
     private func agendaItem(from reminder: EKReminder, day: Date, showingToday: Bool) -> AgendaItem? {
         guard !reminder.isCompleted else { return nil }
-        let cal = Calendar.current
+        let cal = Calendar.autoupdatingCurrent
         let now = Date()
         var start = day
         var asDateOnly = true
@@ -309,7 +328,11 @@ final class CalendarService: ObservableObject {
 
     private func publishAgenda() {
         items = (eventItems + reminderItems).sorted { lhs, rhs in
-            if lhs.start == rhs.start { return lhs.kind == .event && rhs.kind == .reminder }
+            if lhs.start == rhs.start {
+                if lhs.kind != rhs.kind { return lhs.kind == .event }
+                if lhs.title != rhs.title { return lhs.title < rhs.title }
+                return lhs.id < rhs.id
+            }
             return lhs.start < rhs.start
         }
     }
@@ -420,7 +443,7 @@ final class CalendarService: ObservableObject {
     }
 
     private func defaultDraftStart() -> Date {
-        let cal = Calendar.current
+        let cal = Calendar.autoupdatingCurrent
         if cal.isDateInToday(selectedDate) {
             let now = Date()
             var hour = cal.component(.hour, from: now)
@@ -437,7 +460,7 @@ final class CalendarService: ObservableObject {
             if !eventDays.isEmpty { eventDays = [] }
             return
         }
-        let cal = Calendar.current
+        let cal = Calendar.autoupdatingCurrent
         guard
             let start = cal.date(from: cal.dateComponents([.year, .month], from: displayMonth)),
             let end = cal.date(byAdding: .month, value: 1, to: start)

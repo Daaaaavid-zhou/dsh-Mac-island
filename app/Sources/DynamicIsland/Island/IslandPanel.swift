@@ -23,7 +23,9 @@ final class IslandPanel: NSPanel {
         animationBehavior = .none
     }
 
-    // 新建日程时输入框需要键盘焦点；其余时间保持不抢焦点。
-    override var canBecomeKey: Bool { CalendarService.shared.isComposing }
+    // 新建日程或编辑备忘录时输入框需要键盘焦点；其余时间保持不抢焦点。
+    override var canBecomeKey: Bool {
+        CalendarService.shared.isComposing || NotesService.shared.isEditingText
+    }
     override var canBecomeMain: Bool { false }
 }

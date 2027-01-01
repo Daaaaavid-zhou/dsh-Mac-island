@@ -65,28 +65,28 @@ final class CapsuleModel: ObservableObject {
         // 链接优先于歌词，且不受「歌词胶囊」开关影响。
         if let raw = ProcessInfo.processInfo.environment["ISLAND_CAPSULE_LINK"],
            let url = URL(string: raw), isWebURL(url) {
-            content = .link(url)
+            publish(.link(url))
             return
         }
         if let link {
-            content = .link(link)
+            publish(.link(link))
             return
         }
 
         guard lyricsEnabled else {
-            content = .hidden
+            publish(.hidden)
             return
         }
 
         // 调试：ISLAND_CAPSULE_TEXT 直接给胶囊一条假歌词，便于截图。
         if let demo = ProcessInfo.processInfo.environment["ISLAND_CAPSULE_TEXT"], !demo.isEmpty {
-            content = .lyric(demo)
+            publish(.lyric(demo))
             return
         }
 
         let track = media.nowPlaying
         guard track.isPlaying, track.hasTrack, !track.isExternal else {
-            content = .hidden
+            publish(.hidden)
             return
         }
 
@@ -94,12 +94,19 @@ final class CapsuleModel: ObservableObject {
         // 不要让收起态只剩一张封面。
         let fallback = track.artist.isEmpty ? track.title : "\(track.title) · \(track.artist)"
         guard !lyrics.lines.isEmpty else {
-            content = .lyric(fallback)
+            publish(.lyric(fallback))
             return
         }
 
         let line = currentLine(at: track.elapsed)
-        content = line.isEmpty ? .lyric(fallback) : .lyric(line)
+        publish(line.isEmpty ? .lyric(fallback) : .lyric(line))
+    }
+
+    /// 进度每 0.25 秒更新一次，但一句歌词通常持续几秒。只有显示内容真的变了才通知
+    /// SwiftUI 和胶囊窗口，避免同一句歌词被反复重绘，或在每次时钟 tick 时重启淡入动画。
+    private func publish(_ next: CapsuleContent) {
+        guard next != content else { return }
+        content = next
     }
 
     func openLink() {

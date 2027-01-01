@@ -21,14 +21,18 @@ enum ScreenGeometry {
         return width > 40 ? width : nil
     }
 
-    /// 15 英寸等无刘海屏没有物理刘海，不能让岛退化成 92×24 的小胶囊。
-    /// 用设计稿的刘海尺寸兜底，保证不同 Mac 上收起态的高度和圆角一致。
-    private static let fallbackBarHeight: CGFloat = 37.5
+    /// 无刘海屏没有物理刘海，不能让岛退化成 92×24 的小胶囊。
+    /// 宽度仍用设计稿兜底；高度跟这台 Mac 的菜单栏走。
     private static let fallbackNotchWidth: CGFloat = 208
+    /// 读不到菜单栏时的兜底，和设计稿刘海高一致。
+    private static let fallbackBarHeight: CGFloat = 37.5
 
-    /// 菜单栏（刘海）高度。无刘海屏也按刘海高度算，避免底角被压成 12pt。
+    /// 菜单栏高度。有刘海时 safeArea 比菜单栏矮约 0.5pt，收起态要贴齐菜单栏底边。
     static func barHeight(_ screen: NSScreen) -> CGFloat {
-        max(screen.safeAreaInsets.top, fallbackBarHeight)
+        let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
+        if menuBar > 20 { return menuBar }
+        if screen.safeAreaInsets.top > 0 { return screen.safeAreaInsets.top }
+        return fallbackBarHeight
     }
 
     /// 布局用的刘海宽度。无刘海屏返回设计稿宽度，收起态仍是 300pt 的岛。

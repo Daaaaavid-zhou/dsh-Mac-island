@@ -22,7 +22,12 @@ extension IslandWindowController {
 
     func updateCapsulePresentation(animated: Bool) {
         guard !model.motionActive else { return }
-        let shouldShow = !model.expanded && !noticeActive && capsuleModel.content != .hidden
+        if arrivalActive {
+            hideCapsule(animated: false)
+            return
+        }
+        let shouldShow = !model.expanded && !noticeActive && !model.notificationVisible && !model.unlockPromptVisible
+            && capsuleModel.content != .hidden
         guard shouldShow, panel.isVisible else {
             hideCapsule(animated: animated)
             return
@@ -34,15 +39,25 @@ extension IslandWindowController {
         let isLink: Bool
         if case .link = capsuleModel.content { isLink = true } else { isLink = false }
         capsulePanel.ignoresMouseEvents = !isLink
-        capsulePanel.setFrame(target, display: false)
+        if capsulePanel.frame != target {
+            capsulePanel.setFrame(target, display: false)
+        }
 
-        if !capsuleVisible {
+        if !capsuleVisible || !capsulePanel.isVisible {
             capsuleVisible = true
             capsuleHost?.layer?.removeAllAnimations()
             capsuleHost?.layer?.opacity = 1
             capsuleHost?.layer?.transform = CATransform3DIdentity
             capsulePanel.alphaValue = animated ? 0 : 1
             capsulePanel.orderFrontRegardless()
+        } else {
+            // 胶囊已经在屏幕上。进度 tick 只改左侧时间，不应每 0.25 秒重启一次淡入。
+            guard !animated else { return }
+            capsuleHost?.layer?.removeAllAnimations()
+            capsuleHost?.layer?.opacity = 1
+            capsuleHost?.layer?.transform = CATransform3DIdentity
+            capsulePanel.alphaValue = 1
+            return
         }
 
         guard animated else {
@@ -64,7 +79,8 @@ extension IslandWindowController {
     /// 位置、透明度、缩放都由同一条 progress 驱动，不再单独跑一套 CA 动画。
     /// 展开时被岛底推着下沉并淡出，收起时跟着岛底浮上来并淡入。
     func updateCapsuleForTransition(progress rawProgress: CGFloat) {
-        let shouldShow = !noticeActive && capsuleModel.content != .hidden
+        let shouldShow = !suppressCapsuleTransition && !noticeActive && !model.notificationVisible
+            && capsuleModel.content != .hidden
         guard shouldShow, panel.isVisible else {
             capsulePanel.orderOut(nil)
             capsuleVisible = false
@@ -172,6 +188,7 @@ extension IslandWindowController {
     }
 
     func screenChanged() {
+        cancelArrivalReveal()
         let screen = ScreenGeometry.targetScreen()
         let scale = ScreenGeometry.layoutScale(screen)
         model.topInset = ScreenGeometry.barHeight(screen)
@@ -202,6 +219,7 @@ extension IslandWindowController {
         )
         syncTaskBar()
         updateCapsulePresentation(animated: false)
+        positionUnlockPrompt()
         updateMousePassthrough()
     }
 }

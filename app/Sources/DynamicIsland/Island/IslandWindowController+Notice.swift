@@ -9,6 +9,8 @@ extension IslandWindowController {
 
     /// 收起态/任务条上点的那条会话：跳到 DSH 里对应的会话。
     func openDisplayedTask() {
+        // 锁定收起态吞掉单击：任务行只展示进度，不再作为跳转入口。
+        guard !model.locked else { return }
         guard let task = model.displayedTask ?? HarnessService.shared.primaryRunning else {
             HarnessLink.focus()
             return
@@ -24,6 +26,10 @@ extension IslandWindowController {
         source: HarnessTaskSource = .dsh,
         kind: IslandNoticeKind = .task
     ) {
+        // 开关关着时不展示任何任务完成提示；充电提醒走 .charge，不受它影响。
+        guard kind != .task || model.taskProgressEnabled else { return }
+        // 提示条要借用展开宽度，不再和进场展开遮罩叠在一起。
+        cancelArrivalReveal()
         taskBar.alphaValue = 0
         taskBar.isHidden = true
         taskHit.isHidden = true
@@ -34,6 +40,7 @@ extension IslandWindowController {
         collapseWork = nil
         if !noticeActive {
             noticeActive = true
+            dismissUnlockPrompt()
             syncTaskBar()
             // 已经展开时保持展开尺寸，只把提示压在内容上方；收起时才临时借用展开宽度
             animateFrame(expanded: model.expanded, notice: !model.expanded)
@@ -54,6 +61,8 @@ extension IslandWindowController {
 
     func hideNotice() {
         guard noticeActive else { return }
+        noticeWork?.cancel()
+        noticeWork = nil
         noticeActive = false
         model.notice = nil
         animateFrame(expanded: model.expanded, notice: false)
@@ -64,6 +73,7 @@ extension IslandWindowController {
             guard let self, !self.noticeActive, self.model.notice == nil else { return }
             self.syncTaskBar()
             self.updateCapsulePresentation(animated: true)
+            self.flushPendingNotificationsIfPossible()
         }
     }
 
@@ -96,6 +106,14 @@ extension IslandWindowController {
 
     /// 展开慢一点、收得快一点，都是先快后缓的缓出。
     func animateFrame(expanded: Bool, notice: Bool, durationOverride: TimeInterval? = nil) {
+        if arrivalActive, !expanded, !notice {
+            // 进场遮罩按当前窗口几何绘制；收起态高度变化（例如任务条出现）先排队，
+            // 等进场动画结束后再动画改窗口，避免遮罩和窗口错位或把进场动画打断。
+            arrivalDeferredFrameUpdate = true
+            return
+        }
+        // 窗口尺寸变化前先收掉进场遮罩，避免遮罩几何和新的窗口高度错位。
+        cancelArrivalReveal()
         // 内容高度 / 提示条自己的 frame 动画开始前，先把展开收起过渡收口到目标状态，
         // 避免两条 NSAnimationContext 同时改同一个窗口。
         transition.finishImmediately()
@@ -174,6 +192,7 @@ extension IslandWindowController {
             self.model.motionActive = false
             self.syncTaskBar()
             self.updateCapsulePresentation(animated: false)
+            self.suppressCapsuleTransition = false
             self.updateMousePassthrough()
             DebugLog.line("expand done expanded=\(expanded) frame=\(self.panel.frame)")
         }

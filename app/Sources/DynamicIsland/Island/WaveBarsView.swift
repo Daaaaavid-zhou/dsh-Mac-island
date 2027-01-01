@@ -9,15 +9,22 @@ import SwiftUI
 struct WaveBarsView: NSViewRepresentable {
     var color: NSColor
     var playing: Bool
+    @ObservedObject private var power = PowerService.shared
+
+    private var suppressesLoops: Bool {
+        LiquidGlassAccessibility.reduceMotion || power.isLowPowerMode
+    }
 
     func makeNSView(context: Context) -> WaveBarsNSView {
         let view = WaveBarsNSView()
         view.color = color
         view.playing = playing
+        view.reducesMotion = suppressesLoops
         return view
     }
 
     func updateNSView(_ view: WaveBarsNSView, context: Context) {
+        view.reducesMotion = suppressesLoops
         view.color = color
         view.playing = playing
     }
@@ -36,6 +43,9 @@ final class WaveBarsNSView: NSView {
 
     var playing = false {
         didSet { if playing != oldValue { applyPlaying() } }
+    }
+    var reducesMotion = false {
+        didSet { if reducesMotion != oldValue { applyPlaying() } }
     }
 
     override init(frame frameRect: NSRect) {
@@ -77,7 +87,7 @@ final class WaveBarsNSView: NSView {
     }
 
     private func applyPlaying() {
-        if playing {
+        if playing && !reducesMotion {
             for (index, bar) in bars.enumerated() {
                 bar.removeAnimation(forKey: "pulse")
                 CATransaction.begin()
@@ -95,6 +105,16 @@ final class WaveBarsNSView: NSView {
                 pulse.timeOffset = Double(index) * 0.13
                 pulse.isRemovedOnCompletion = false
                 bar.add(pulse, forKey: "pulse")
+            }
+        } else if playing {
+            // 减弱动态效果：仍用高低不同的静态柱表示“正在播放”，但不循环动画。
+            let levels: [CGFloat] = [0.58, 1.0, 0.72, 0.48]
+            for (index, bar) in bars.enumerated() {
+                bar.removeAnimation(forKey: "pulse")
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                bar.transform = CATransform3DMakeScale(1, levels[index], 1)
+                CATransaction.commit()
             }
         } else {
             for bar in bars {

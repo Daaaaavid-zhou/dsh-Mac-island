@@ -1,8 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// 从左下角缩略图拖出的独立照片窗。
-/// 只跟照片文件走，不依赖 CameraService 的取景流：岛收起、取景停止后照片仍然保留。
+extension NSPasteboard.PasteboardType {
+    /// 只用于识别「从岛内相机缩略图拖出」的文件拖拽，避免落到岛上时误触发隔空投送。
+    static let cameraPhotoThumbnail = NSPasteboard.PasteboardType("local.dsh.dynamicisland.camera-photo-thumbnail")
+}
+
+/// 相机缩略图的文件拖拽与独立照片窗。
+/// 拖进聊天框 / 其他应用时是标准文件拖拽；目标不接受文件时可在松手处留下独立照片窗。
 @MainActor
 final class CameraPhotoWindowController {
     static let shared = CameraPhotoWindowController()
@@ -18,9 +23,13 @@ final class CameraPhotoWindowController {
     private var thumbnailShot: URL?
     private var thumbnailImage: NSImage?
     private var thumbnailMoved = false
-    private var thumbnailLeftIsland = false
-    private var thumbnailEverLeft = false
-    private var thumbnailDropOffset = CGSize.zero
+    private var thumbnailSourceView: NSView?
+    private var fileDragSource: CameraPhotoDragSource?
+    private var fileDragImage: NSImage?
+    private var fileDragStartOffset = CGSize.zero
+
+    /// 文件拖拽期间让岛保持展开，松手后再恢复正常的悬停收起。
+    private(set) var isDraggingFile = false
 
     var isVisible: Bool { panel?.isVisible == true }
 
@@ -28,14 +37,15 @@ final class CameraPhotoWindowController {
 
     // MARK: - 缩略图拖出
 
-    /// 在缩略图上按下时只装监听。越过 3pt 后，拖出岛体才创建照片窗；
-    /// 这样岛因为鼠标离开而收起时，拖动仍由本地事件监听接手，不会被 SwiftUI 视图销毁打断。
+    /// 在缩略图上按下时只装监听：岛内拖动先移动缩略图，越过 3pt 拖动阈值后继续处理；
+    /// 出岛时切成系统文件拖拽并让岛保持展开，避免视图被收起打断。
     func beginThumbnailDrag(
         shot: URL,
         image: NSImage,
         container: CGSize,
         size: CGFloat,
-        at point: NSPoint
+        at point: NSPoint,
+        sourceView: NSView
     ) {
         removeThumbnailMonitor()
         thumbnailShot = shot
@@ -45,9 +55,7 @@ final class CameraPhotoWindowController {
         thumbnailStartMouse = point
         thumbnailStartOffset = CameraPanelState.shared.thumbnailOffset
         thumbnailMoved = false
-        thumbnailLeftIsland = false
-        thumbnailEverLeft = false
-        thumbnailDropOffset = thumbnailStartOffset
+        thumbnailSourceView = sourceView
 
         thumbnailMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
             guard let self else { return event }
@@ -77,10 +85,6 @@ final class CameraPhotoWindowController {
         }
 
         if cameraDropContains(point) {
-            if thumbnailLeftIsland {
-                thumbnailLeftIsland = false
-                closePhoto()
-            }
             let proposed = CGSize(
                 width: thumbnailStartOffset.width + dx,
                 height: thumbnailStartOffset.height + dy
@@ -90,18 +94,56 @@ final class CameraPhotoWindowController {
                 container: thumbnailContainer,
                 size: thumbnailSize
             )
-            thumbnailDropOffset = clamped
             CameraPanelState.shared.thumbnailOffset = clamped
         } else {
-            if !thumbnailLeftIsland {
-                thumbnailLeftIsland = true
-                thumbnailEverLeft = true
-                // 照片拖出后，岛里的缩略图留在原位，不跟着跑。
-                CameraPanelState.shared.thumbnailOffset = thumbnailStartOffset
-            }
-            ensurePhoto(at: point)
-            updatePhotoPosition(at: point)
+            beginFileDrag(from: event)
         }
+    }
+
+    /// 越过岛体边界后切成系统文件拖拽：对话框能收到 fileURL / 图片数据，
+    /// 目标不支持文件时会话结束后仍在松手位置留出独立照片窗。
+    private func beginFileDrag(from event: NSEvent) {
+        guard let shot = thumbnailShot,
+              let image = thumbnailImage,
+              let sourceView = thumbnailSourceView else {
+            resetThumbnailGesture()
+            return
+        }
+        removeThumbnailMonitor()
+        closePhoto()
+        CameraPanelState.shared.thumbnailOffset = thumbnailStartOffset
+
+        fileDragImage = image
+        fileDragStartOffset = thumbnailStartOffset
+        let source = CameraPhotoDragSource()
+        source.onEnded = { [weak self] screenPoint, operation in
+            self?.finishFileDrag(at: screenPoint, operation: operation)
+        }
+        fileDragSource = source
+        isDraggingFile = true
+
+        let point = sourceView.convert(event.locationInWindow, from: nil)
+        let item = CameraPhotoDragging.draggingItem(shot: shot, image: image, at: point)
+        resetThumbnailGesture()
+        let session = sourceView.beginDraggingSession(with: [item], event: event, source: source)
+        session.animatesToStartingPositionsOnCancelOrFail = true
+        session.draggingFormation = .none
+    }
+
+    private func finishFileDrag(at screenPoint: NSPoint, operation: NSDragOperation) {
+        isDraggingFile = false
+        fileDragSource = nil
+        let image = fileDragImage
+        let startOffset = fileDragStartOffset
+        fileDragImage = nil
+        fileDragStartOffset = .zero
+        CameraPanelState.shared.thumbnailOffset = startOffset
+        DebugLog.line("camera photo drag ended op=\(operation.rawValue)")
+
+        // 目标接受了文件（聊天输入框、Finder 等）就到此为止；
+        // 拖回岛内或目标不收时，在岛外松手位置保留原来的独立照片窗手感。
+        guard operation.isEmpty, let image, !cameraDropContains(screenPoint) else { return }
+        showFloatingPhoto(image: image, at: screenPoint)
     }
 
     private func endThumbnailDrag(_ event: NSEvent) {
@@ -109,22 +151,13 @@ final class CameraPhotoWindowController {
 
         let point = screenLocation(of: event)
         let moved = thumbnailMoved
-        let everLeft = thumbnailEverLeft
         let droppedInside = cameraDropContains(point)
         let shot = thumbnailShot
-        let finalOffset = thumbnailDropOffset
+        let image = thumbnailImage
+        let finalOffset = CameraPanelState.shared.thumbnailOffset
         let startOffset = thumbnailStartOffset
 
-        thumbnailStartMouse = nil
-        thumbnailShot = nil
-        thumbnailImage = nil
-        thumbnailContainer = .zero
-        thumbnailSize = 0
-        thumbnailMoved = false
-        thumbnailLeftIsland = false
-        thumbnailEverLeft = false
-        thumbnailDropOffset = .zero
-        CameraPanelState.shared.draggingThumbnail = false
+        resetThumbnailGesture()
 
         guard moved else {
             // 没拖动，保持原来的单击打开原图行为。
@@ -134,16 +167,25 @@ final class CameraPhotoWindowController {
             return
         }
 
-        if droppedInside || !everLeft {
-            closePhoto()
-            CameraPanelState.shared.thumbnailOffset = everLeft ? startOffset : finalOffset
+        if droppedInside {
+            CameraPanelState.shared.thumbnailOffset = finalOffset
         } else {
             CameraPanelState.shared.thumbnailOffset = startOffset
-            panel?.ignoresMouseEvents = false
-            panel?.orderFrontRegardless()
-            panel?.makeKey()
-            clampPhotoToScreen()
+            if let image {
+                showFloatingPhoto(image: image, at: point)
+            }
         }
+    }
+
+    private func resetThumbnailGesture() {
+        thumbnailStartMouse = nil
+        thumbnailShot = nil
+        thumbnailImage = nil
+        thumbnailContainer = .zero
+        thumbnailSize = 0
+        thumbnailMoved = false
+        thumbnailSourceView = nil
+        CameraPanelState.shared.draggingThumbnail = false
     }
 
     private func removeThumbnailMonitor() {
@@ -155,11 +197,13 @@ final class CameraPhotoWindowController {
 
     // MARK: - 照片窗
 
-    private func ensurePhoto(at point: NSPoint) {
-        guard let image = thumbnailImage else { return }
-        if panel == nil {
-            makePhotoPanel(image: image, at: point)
-        }
+    private func showFloatingPhoto(image: NSImage, at point: NSPoint) {
+        makePhotoPanel(image: image, at: point)
+        guard let panel else { return }
+        panel.ignoresMouseEvents = false
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        clampPhotoToScreen()
     }
 
     private func makePhotoPanel(image: NSImage, at point: NSPoint) {
@@ -197,12 +241,6 @@ final class CameraPhotoWindowController {
             size: size
         ))
         panel.orderFrontRegardless()
-    }
-
-    private func updatePhotoPosition(at point: NSPoint) {
-        guard let panel, let grab = photoGrabOffset else { return }
-        let origin = NSPoint(x: point.x - grab.x, y: point.y - grab.y)
-        panel.setFrameOrigin(clampedOrigin(origin, size: panel.frame.size))
     }
 
     private func clampPhotoToScreen() {
@@ -255,6 +293,104 @@ final class CameraPhotoWindowController {
     }
 }
 
+/// 文件拖拽源：给聊天输入框 / 其他应用提供真实文件 URL 与图片数据，并负责收尾。
+@MainActor
+private final class CameraPhotoDragSource: NSObject, NSDraggingSource {
+    var onEnded: ((NSPoint, NSDragOperation) -> Void)?
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        .copy
+    }
+
+    func ignoreModifierKeys(for session: NSDraggingSession) -> Bool {
+        true
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        onEnded?(screenPoint, operation)
+        onEnded = nil
+    }
+}
+
+/// 组装系统拖拽需要的 pasteboard 和缩略图拖影。
+@MainActor
+private enum CameraPhotoDragging {
+    static let dragSide: CGFloat = 76
+
+    static func draggingItem(shot: URL, image: NSImage, at point: NSPoint) -> NSDraggingItem {
+        let item = NSDraggingItem(pasteboardWriter: pasteboardItem(shot: shot, image: image))
+        let frame = NSRect(
+            x: point.x - dragSide / 2,
+            y: point.y - dragSide / 2,
+            width: dragSide,
+            height: dragSide
+        )
+        item.setDraggingFrame(frame, contents: previewImage(from: image))
+        return item
+    }
+
+    static func pasteboardItem(shot: URL, image: NSImage) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setString(shot.absoluteString, forType: .fileURL)
+        item.setData(Data("1".utf8), forType: .cameraPhotoThumbnail)
+        if let tiff = image.tiffRepresentation {
+            item.setData(tiff, forType: .tiff)
+            if let bitmap = NSBitmapImageRep(data: tiff),
+               let png = bitmap.representation(using: .png, properties: [:]) {
+                item.setData(png, forType: .png)
+            }
+        }
+        return item
+    }
+
+    static func previewImage(from image: NSImage) -> NSImage {
+        let side = dragSide
+        let canvas = NSImage(size: NSSize(width: side, height: side))
+        canvas.lockFocus()
+        defer { canvas.unlockFocus() }
+
+        let rect = NSRect(x: 4, y: 4, width: side - 8, height: side - 8)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 13, yRadius: 13)
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+        shadow.shadowBlurRadius = 8
+        shadow.shadowOffset = NSSize(width: 0, height: -2)
+        NSGraphicsContext.saveGraphicsState()
+        shadow.set()
+        NSColor.black.setFill()
+        path.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSGraphicsContext.saveGraphicsState()
+        path.addClip()
+        NSGraphicsContext.current?.imageInterpolation = .high
+        let source = image.size
+        if source.width > 0, source.height > 0 {
+            let scale = max(rect.width / source.width, rect.height / source.height)
+            let drawSize = NSSize(width: source.width * scale, height: source.height * scale)
+            let drawRect = NSRect(
+                x: rect.midX - drawSize.width / 2,
+                y: rect.midY - drawSize.height / 2,
+                width: drawSize.width,
+                height: drawSize.height
+            )
+            image.draw(
+                in: drawRect,
+                from: .zero,
+                operation: .sourceOver,
+                fraction: 1,
+                respectFlipped: true,
+                hints: nil
+            )
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        NSColor.white.withAlphaComponent(0.62).setStroke()
+        path.lineWidth = 1
+        path.stroke()
+        return canvas
+    }
+}
+
 /// 缩略图上的透明接收层。鼠标按下后把后续拖动交给 CameraPhotoWindowController 的本地监听，
 /// 即使岛收起、缩略图视图消失，拖动也不会断。
 @MainActor
@@ -272,7 +408,8 @@ struct CameraThumbnailInteractionView: NSViewRepresentable {
                 image: image,
                 container: container,
                 size: size,
-                at: point
+                at: point,
+                sourceView: view
             )
         }
         return view
@@ -285,7 +422,8 @@ struct CameraThumbnailInteractionView: NSViewRepresentable {
                 image: image,
                 container: container,
                 size: size,
-                at: point
+                at: point,
+                sourceView: view
             )
         }
     }

@@ -6,6 +6,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
     case media
     case calendar
     case weather
+    case notes
     case airdrop
     case tasks
     case camera
@@ -19,6 +20,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .media: return "媒体播放"
         case .calendar: return "日历日程"
         case .weather: return "天气"
+        case .notes: return "备忘录"
         case .airdrop: return "隔空投送"
         case .tasks: return "AI 任务"
         case .camera: return "相机"
@@ -32,6 +34,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .media: return "play.rectangle.fill"
         case .calendar: return "calendar"
         case .weather: return "sun.max.fill"
+        case .notes: return "note.text"
         case .airdrop: return "dot.radiowaves.left.and.right"
         case .tasks: return "sparkles"
         case .camera: return "camera.fill"
@@ -45,6 +48,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .media: return "媒体播放"
         case .calendar: return "日历日程"
         case .weather: return "天气"
+        case .notes: return "备忘录标题与事项"
         case .airdrop: return "隔空投送"
         case .tasks: return "AI 任务进度"
         case .camera: return "dsh-camera 取景与拍照"
@@ -59,6 +63,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .media: return "媒体"
         case .calendar: return "日历"
         case .weather: return "天气"
+        case .notes: return "备忘录"
         case .airdrop: return "投送"
         case .tasks: return "任务"
         case .camera: return "相机"
@@ -74,6 +79,7 @@ enum IslandNavItem: String, CaseIterable, Identifiable {
         case .media: return .media
         case .calendar: return .calendar
         case .weather: return .weather
+        case .notes: return .notes
         case .tasks: return .tasks
         case .camera: return .camera
         case .vpn: return .vpn
@@ -97,6 +103,8 @@ final class NavigationSettings: ObservableObject {
     static let maxItems = 7
     static let leftCapacity = 4
     static let rightCapacity = 2
+    static let defaultLeftFeatures: [IslandNavItem] = [.media, .calendar, .weather, .camera]
+    static let defaultRightFeatures: [IslandNavItem] = [.tasks, .vpn]
 
     @Published private(set) var leftFeatures: [IslandNavItem]
     @Published private(set) var rightFeatures: [IslandNavItem]
@@ -182,6 +190,10 @@ final class NavigationSettings: ObservableObject {
     }
 
     var canAdd: Bool { items.count < Self.maxItems }
+
+    var isDefaultLayout: Bool {
+        leftFeatures == Self.defaultLeftFeatures && rightFeatures == Self.defaultRightFeatures
+    }
 
     func features(in group: IslandNavGroup) -> [IslandNavItem] {
         group == .left ? leftFeatures : rightFeatures
@@ -313,6 +325,30 @@ final class NavigationSettings: ObservableObject {
             left: source == .left ? sourceList : destination,
             right: source == .right ? sourceList : destination
         )
+    }
+
+    /// 拖到分组卡片的空白处：已在本组就移到末尾；从另一组或未装载区过来就追加。
+    func moveToEnd(_ item: IslandNavItem, in group: IslandNavGroup) {
+        guard item != .settings else { return }
+        if self.group(of: item) == group {
+            var list = features(in: group)
+            guard let index = list.firstIndex(of: item) else { return }
+            if index != list.count - 1 {
+                list.remove(at: index)
+                list.append(item)
+                apply(list, in: group)
+            }
+            return
+        }
+        if self.group(of: item) == nil {
+            add(item, to: group)
+        } else {
+            move(item, to: group)
+        }
+    }
+
+    func resetLayout() {
+        applyBoth(left: Self.defaultLeftFeatures, right: Self.defaultRightFeatures)
     }
 
     private func capacity(of group: IslandNavGroup) -> Int {

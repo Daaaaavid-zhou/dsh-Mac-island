@@ -58,14 +58,14 @@ struct AgendaView: View {
                 Text(calendar.status == .notDetermined || calendar.reminderStatus == .notDetermined
                      ? "授权后这里会列出今天的会议与提醒"
                      : "在系统设置的隐私与安全性里允许日历和提醒访问")
-                    .font(.system(size: 10.5))
+                    .islandFont(size: 10.5)
                     .foregroundStyle(.white.opacity(0.30))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 3)
                     .allowsHitTesting(false)
             } else if calendar.items.isEmpty {
                 Text(calendar.isToday ? "今日没有更多安排，点击以添加" : "这天没有安排，点击以添加")
-                    .font(.system(size: 10.5))
+                    .islandFont(size: 10.5)
                     .foregroundStyle(.white.opacity(0.38))
                     .padding(.top, 3)
                     .allowsHitTesting(false)
@@ -75,7 +75,7 @@ struct AgendaView: View {
 
             if let error = calendar.agendaError {
                 Text(error)
-                    .font(.system(size: 8.5))
+                    .islandFont(size: 8.5)
                     .foregroundStyle(.orange.opacity(0.85))
                     .lineLimit(1)
                     .padding(.top, 4)
@@ -110,7 +110,7 @@ struct AgendaView: View {
                 } label: {
                     HStack(spacing: 3) {
                         Text(expanded ? "收起" : "展开全部 \(calendar.items.count) 条")
-                            .font(.system(size: 9, weight: .medium))
+                            .islandFont(size: 9, weight: .medium)
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 7.5, weight: .semibold))
                     }
@@ -125,7 +125,7 @@ struct AgendaView: View {
     private func agendaRow(_ item: AgendaItem) -> some View {
         HStack(alignment: .center, spacing: 6) {
             Text(timeLabel(for: item))
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .islandFont(size: 9.5, weight: .medium, design: .monospaced)
                 .foregroundStyle(.white.opacity(0.35))
                 .frame(width: 32, alignment: .leading)
 
@@ -136,7 +136,7 @@ struct AgendaView: View {
             }
 
             Text(item.title)
-                .font(.system(size: 11.5))
+                .islandFont(size: 11.5)
                 .foregroundStyle(.white.opacity(0.82))
                 .lineLimit(1)
                 .layoutPriority(1)
@@ -170,13 +170,13 @@ struct AgendaView: View {
                 ZStack(alignment: .leading) {
                     if calendar.draftTitle.isEmpty {
                         Text("新建日程")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .islandFont(size: 11.5, weight: .medium)
                             .foregroundStyle(.white.opacity(0.34))
                             .allowsHitTesting(false)
                     }
                     TextField("", text: $calendar.draftTitle)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .islandFont(size: 11.5, weight: .medium)
                         .foregroundStyle(.white)
                         .onSubmit { calendar.addDraft() }
                 }
@@ -204,7 +204,7 @@ struct AgendaView: View {
 
                     timeButton(.start)
                     Text("–")
-                        .font(.system(size: 9.5, design: .monospaced))
+                        .islandFont(size: 9.5, design: .monospaced)
                         .foregroundStyle(.white.opacity(0.28))
                     timeButton(.end)
 
@@ -232,12 +232,12 @@ struct AgendaView: View {
 
             if let error = calendar.draftError {
                 Text(error)
-                    .font(.system(size: 8.5))
+                    .islandFont(size: 8.5)
                     .foregroundStyle(.orange)
                     .lineLimit(1)
             } else if calendar.draftEnd <= calendar.draftStart {
                 Text("结束时间需要晚于开始时间")
-                    .font(.system(size: 8.5))
+                    .islandFont(size: 8.5)
                     .foregroundStyle(.orange)
                     .lineLimit(1)
             }
@@ -256,7 +256,7 @@ struct AgendaView: View {
             calendar.draftTimeField = calendar.draftTimeField == field ? nil : field
         } label: {
             Text(Self.clock.string(from: date))
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .islandFont(size: 9.5, weight: .medium, design: .monospaced)
                 .foregroundStyle(calendar.draftTimeField == field ? .white : .white.opacity(0.72))
                 .contentShape(Rectangle())
         }
@@ -274,7 +274,7 @@ struct AgendaView: View {
                 setDraftTime(field, hour: (hour + delta + 24) % 24)
             }
             Text(":")
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .islandFont(size: 12, weight: .medium, design: .monospaced)
                 .foregroundStyle(.white.opacity(0.5))
             wheelColumn(value: minute, range: 0...59) { delta in
                 setDraftTime(field, minute: (minute + delta + 60) % 60)
@@ -300,14 +300,14 @@ struct AgendaView: View {
         let next = value == range.upperBound ? range.lowerBound : value + 1
         return VStack(spacing: 1) {
             Text(String(format: "%02d", previous))
-                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                .islandFont(size: 8.5, weight: .medium, design: .monospaced)
                 .foregroundStyle(.white.opacity(0.25))
             Text(String(format: "%02d", value))
-                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                .islandFont(size: 13, weight: .medium, design: .monospaced)
                 .foregroundStyle(.white)
                 .frame(height: 20)
             Text(String(format: "%02d", next))
-                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                .islandFont(size: 8.5, weight: .medium, design: .monospaced)
                 .foregroundStyle(.white.opacity(0.25))
         }
         .frame(width: 34, height: 54)
@@ -343,7 +343,7 @@ struct AgendaView: View {
             Image(systemName: "calendar")
                 .font(.system(size: 9.5, weight: .semibold))
             Text(dayTitle)
-                .font(.system(size: 9.5, weight: .semibold))
+                .islandFont(size: 9.5, weight: .semibold)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Spacer(minLength: 4)
@@ -363,7 +363,7 @@ struct AgendaView: View {
                     if calendar.status == .notDetermined || calendar.reminderStatus == .notDetermined { calendar.request() } else { calendar.openSettings() }
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 9.5, weight: .semibold))
+                .islandFont(size: 9.5, weight: .semibold)
                 .foregroundStyle(.white.opacity(0.55))
             }
         }

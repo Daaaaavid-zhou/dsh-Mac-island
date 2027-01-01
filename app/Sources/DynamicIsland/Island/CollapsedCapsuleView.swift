@@ -2,9 +2,10 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// 胶囊底部沿用收起态岛体的连续底角。30pt 高时底角 26、顶角 4；
+/// 岛下胶囊共用的圆角轮廓（歌词、链接和解锁胶囊）：用自定义三次曲线，
+/// 圆角比 SwiftUI 的 Capsule 略方一些。30pt 高时留空的旧规则为底角 26、顶角 4；
 /// 直接给 Capsule 设 26 半径会被 SwiftUI 按高度 clamp 回 15，看起来和原来一样。
-private struct CapsuleCornerShape: InsettableShape {
+struct CapsuleCornerShape: InsettableShape {
     var insetAmount: CGFloat = 0
     /// nil 时沿用旧规则：底角取岛体同一 26，顶角吃掉剩余高度。
     var topRadius: CGFloat?
@@ -70,6 +71,7 @@ private struct CapsuleCornerShape: InsettableShape {
 /// 收起态岛下方独立的歌词 / 链接胶囊：同一尺寸、同一位置，链接优先。
 struct CollapsedCapsuleView: View {
     @ObservedObject var model: CapsuleModel
+    @Environment(\.islandAppearance) private var appearance
     /// nil 时保留「底 26、顶 4」的旧形状；对比 / 新方案显式传上下圆角。
     var topRadius: CGFloat? = nil
     var bottomRadius: CGFloat? = nil
@@ -80,6 +82,7 @@ struct CollapsedCapsuleView: View {
 
     var body: some View {
         ZStack {
+            // 歌词 / 链接胶囊始终是纯黑：它是岛下的延伸，不参与液态玻璃换肤。
             Color.black
             switch model.content {
             case .hidden:
@@ -92,9 +95,9 @@ struct CollapsedCapsuleView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(shape)
-        .overlay(
+        .overlay {
             shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.8)
-        )
+        }
         // 换行必须即时替换；这里做 crossfade 会让旧行和新行同时出现、叠字。
         .preferredColorScheme(.dark)
     }
@@ -104,7 +107,7 @@ struct CollapsedCapsuleView: View {
             let available = geo.size.width
             let iconWidth: CGFloat = 12
             let spacing: CGFloat = 7
-            let textWidth = MarqueeText.measure(text, fontSize: 14, weight: .semibold)
+            let textWidth = MarqueeText.measure(text, size: 14, weight: .semibold, appearance: appearance)
             let fits = iconWidth + spacing + textWidth <= available - 2
 
             HStack(spacing: spacing) {
@@ -113,15 +116,14 @@ struct CollapsedCapsuleView: View {
                     .foregroundStyle(.white.opacity(0.42))
                 if fits {
                     Text(text)
-                        .font(.system(size: 14, weight: .semibold))
+                        .islandFont(size: 14, weight: .semibold)
                         .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 } else {
                     MarqueeText(
                         text: text,
-                        fontSize: 14,
-                        weight: .semibold,
+                        font: appearance.nsFont(size: 14, weight: .semibold),
                         color: NSColor.white.withAlphaComponent(0.92)
                     )
                     .frame(width: max(0, available - iconWidth - spacing), height: geo.size.height)
@@ -138,13 +140,13 @@ struct CollapsedCapsuleView: View {
                 .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.45))
             Text(displayHost(url))
-                .font(.system(size: 11.5, weight: .semibold))
+                .islandFont(size: 11.5, weight: .semibold)
                 .foregroundStyle(.white.opacity(0.9))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 8)
             Text("打开")
-                .font(.system(size: 10.5, weight: .medium))
+                .islandFont(size: 10.5, weight: .medium)
                 .foregroundStyle(.white.opacity(0.5))
             Image(systemName: "arrow.up.right")
                 .font(.system(size: 8.5, weight: .semibold))
@@ -167,31 +169,34 @@ struct CollapsedCapsuleView: View {
 /// 单行文本：短句交给 SwiftUI 居中；放不下时保持字号，用 CATextLayer 向左循环滚动。
 private struct MarqueeText: NSViewRepresentable {
     var text: String
-    var fontSize: CGFloat
-    var weight: NSFont.Weight
+    var font: NSFont
     var color: NSColor
 
-    static func measure(_ text: String, fontSize: CGFloat, weight: NSFont.Weight) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: fontSize, weight: weight)
+    static func measure(
+        _ text: String,
+        size: CGFloat,
+        weight: NSFont.Weight,
+        appearance: IslandAppearanceSnapshot
+    ) -> CGFloat {
+        let font = appearance.nsFont(size: size, weight: weight)
         return (text as NSString).size(withAttributes: [.font: font]).width
     }
 
     func makeNSView(context: Context) -> MarqueeTextView {
         let view = MarqueeTextView()
-        view.apply(text: text, fontSize: fontSize, weight: weight, color: color)
+        view.apply(text: text, font: font, color: color)
         return view
     }
 
     func updateNSView(_ view: MarqueeTextView, context: Context) {
-        view.apply(text: text, fontSize: fontSize, weight: weight, color: color)
+        view.apply(text: text, font: font, color: color)
     }
 }
 
 private final class MarqueeTextView: NSView {
     private let textLayer = CATextLayer()
     private var text = ""
-    private var fontSize: CGFloat = 12
-    private var fontWeight: NSFont.Weight = .semibold
+    private var font = NSFont.systemFont(ofSize: 12, weight: .semibold)
     private var textColor = NSColor.white
     private var measuredWidth: CGFloat = 1
     private var lastContainerWidth: CGFloat = -1
@@ -223,25 +228,22 @@ private final class MarqueeTextView: NSView {
         textLayer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
     }
 
-    func apply(text: String, fontSize: CGFloat, weight: NSFont.Weight, color: NSColor) {
+    func apply(text: String, font: NSFont, color: NSColor) {
         let changed = text != self.text
-            || fontSize != self.fontSize
-            || weight != self.fontWeight
+            || font != self.font
             || color != self.textColor
         self.text = text
-        self.fontSize = fontSize
-        self.fontWeight = weight
+        self.font = font
         self.textColor = color
         guard changed else { return }
 
-        let font = NSFont.systemFont(ofSize: fontSize, weight: weight)
         let attributed = NSAttributedString(
             string: text,
             attributes: [.font: font, .foregroundColor: color]
         )
         textLayer.string = attributed
         textLayer.font = font
-        textLayer.fontSize = fontSize
+        textLayer.fontSize = font.pointSize
         textLayer.foregroundColor = color.cgColor
         measuredWidth = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 1
         needsLayout = true
@@ -257,16 +259,22 @@ private final class MarqueeTextView: NSView {
             || abs(lastMeasuredWidth - measuredWidth) > 0.5
         guard sizeChanged else { return }
 
-        let lineHeight = ceil(fontSize * 1.35)
+        let lineHeight = ceil(font.pointSize * 1.35)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        textLayer.bounds = CGRect(x: 0, y: 0, width: max(1, measuredWidth), height: lineHeight)
+        let reduceMotion = LiquidGlassAccessibility.reduceMotion
+        textLayer.truncationMode = reduceMotion ? .end : .none
+        textLayer.bounds = CGRect(
+            x: 0, y: 0,
+            width: max(1, reduceMotion ? containerWidth : measuredWidth),
+            height: lineHeight
+        )
         textLayer.position = CGPoint(x: 0, y: containerHeight / 2)
         CATransaction.commit()
         textLayer.removeAnimation(forKey: "marquee")
 
         let overflow = measuredWidth - containerWidth
-        if overflow > 0.5 {
+        if overflow > 0.5 && !reduceMotion {
             let speed: CGFloat = 32
             let hold: CFTimeInterval = 1.0
             let scroll = CFTimeInterval(overflow / speed)

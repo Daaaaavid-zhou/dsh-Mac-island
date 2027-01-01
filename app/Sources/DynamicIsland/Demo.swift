@@ -12,8 +12,49 @@ enum Demo {
         np.duration = 326
         np.elapsed = 74
         np.rate = 1
+        np.artwork = previewArtwork
         return np
     }
+
+    /// 演示曲目用的暖色落日封面：只给 ISLAND_DEMO 与设置页预览。
+    static let previewArtwork: NSImage = {
+        let side: CGFloat = 256
+        let image = NSImage(size: NSSize(width: side, height: side))
+        image.lockFocus()
+        defer { image.unlockFocus() }
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return image }
+
+        let space = CGColorSpaceCreateDeviceRGB()
+        let colors = [
+            CGColor(red: 0.48, green: 0.17, blue: 0.39, alpha: 1),
+            CGColor(red: 0.93, green: 0.33, blue: 0.30, alpha: 1),
+            CGColor(red: 0.98, green: 0.63, blue: 0.30, alpha: 1)
+        ] as CFArray
+        if let gradient = CGGradient(colorsSpace: space, colors: colors, locations: [0, 0.52, 1]) {
+            ctx.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: 0, y: side),
+                end: CGPoint(x: side, y: 0),
+                options: []
+            )
+        }
+
+        // 右上方的暖色光晕与斜向细光线，缩小成封面后仍有层次。
+        ctx.setFillColor(red: 1, green: 0.84, blue: 0.46, alpha: 0.30)
+        ctx.fillEllipse(in: CGRect(x: 120, y: 110, width: 130, height: 130))
+        ctx.setFillColor(red: 0.34, green: 0.12, blue: 0.32, alpha: 0.28)
+        ctx.fillEllipse(in: CGRect(x: -42, y: -24, width: 164, height: 150))
+        ctx.setStrokeColor(red: 1, green: 0.91, blue: 0.76, alpha: 0.32)
+        ctx.setLineWidth(2)
+        ctx.move(to: CGPoint(x: 26, y: 168))
+        ctx.addCurve(
+            to: CGPoint(x: 230, y: 68),
+            control1: CGPoint(x: 86, y: 222),
+            control2: CGPoint(x: 170, y: 140)
+        )
+        ctx.strokePath()
+        return image
+    }()
 
     static let lrc = """
 [00:00.00]起风了 - 买辣椒也用券

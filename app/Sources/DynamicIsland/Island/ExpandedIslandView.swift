@@ -8,12 +8,15 @@ struct ExpandedIslandView: View {
     @ObservedObject var netease: NeteaseBridge = NeteaseBridge.shared
     @ObservedObject var model: IslandViewModel
     @ObservedObject private var power: PowerService = PowerService.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 展开态顶部为刘海预留的空白（pt）。
     var topInset: CGFloat = 0
     /// 点导航里的隔空投送图标时触发。
     var onAirdrop: () -> Void = {}
     /// 点导航最右侧的设置图标时触发。
     var onSettings: () -> Void = {}
+    /// 点顶栏固定的锁定键时触发。
+    var onToggleLock: () -> Void = {}
 
     private var track: NowPlaying { media.nowPlaying }
     /// 没有曲目信息，或者调试强制空态。
@@ -23,14 +26,16 @@ struct ExpandedIslandView: View {
 
     var body: some View {
         ZStack {
-            content
             if power.showsCharging {
                 ChargingFlashView()
                     .transition(.opacity)
                     .zIndex(20)
+            } else {
+                content
+                    .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: power.showsCharging)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.34), value: power.showsCharging)
     }
 
     private var content: some View {
@@ -41,7 +46,9 @@ struct ExpandedIslandView: View {
                 pickerOpen: $model.sourcePickerOpen,
                 notchWidth: model.designNotchWidth,
                 onAirdrop: onAirdrop,
-                onSettings: onSettings
+                onSettings: onSettings,
+                locked: model.locked,
+                onToggleLock: onToggleLock
             )
             .frame(height: topInset)
             .zIndex(2)
@@ -73,6 +80,13 @@ struct ExpandedIslandView: View {
                     .padding(.top, 3)
                     .padding(.bottom, 6)
                     .frame(maxHeight: .infinity)
+            } else if model.section == .notes {
+                // 备忘录整宽展示：标题列表与事项详情共用同一块岛体。
+                NotesPanelView()
+                    .padding(.horizontal, NotesLayout.horizontalPadding)
+                    .padding(.top, NotesLayout.topPadding)
+                    .padding(.bottom, NotesLayout.bottomPadding)
+                    .frame(maxHeight: .infinity)
             } else {
                 HStack(alignment: .top, spacing: 14) {
                     Group {
@@ -80,8 +94,6 @@ struct ExpandedIslandView: View {
                             MonthCalendarView(compact: !model.agendaExpanded)
                         } else if model.section == .weather {
                             WeatherPanelView()
-                        } else if model.section == .media && power.showsCharging {
-                            ChargingPanelView()
                         } else if isEmptyMedia {
                             emptyColumn
                         } else {
@@ -106,15 +118,14 @@ struct ExpandedIslandView: View {
                 .padding(.top, 6)
                 .padding(.bottom, model.section == .weather ? 5 : 12)
                 .frame(maxHeight: .infinity)
-                .animation(.easeInOut(duration: 0.22), value: mediaIdentity)
-                .animation(.easeInOut(duration: 0.22), value: lyricIdentity)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: mediaIdentity)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: lyricIdentity)
             }
         }
     }
 
     /// 左列内容身份：换音源（网易云 ↔ 外部应用）或从空到有歌时整块淡入淡出，不硬切。
     private var mediaIdentity: String {
-        if model.section == .media && power.showsCharging { return "charging" }
         if isEmptyMedia { return "empty" }
         if track.isExternal { return "external:" + track.appName }
         return "track"
@@ -157,8 +168,8 @@ struct ExpandedIslandView: View {
 
     /// 外部音源（视频 / 播客 / 别的播放器）拿不到歌词，右栏只留一句说明。
     private var externalColumn: some View {
-        Text(isBilibili ? "进度仅供查看" : (track.duration > 0 ? "拖动进度条跳转" : "暂未找到歌词"))
-            .font(.system(size: 11.5))
+        Text(isBilibili ? "暂未获取歌词" : (track.duration > 0 ? "拖动进度条跳转" : "暂未找到歌词"))
+            .islandFont(size: 11.5)
             .foregroundStyle(.white.opacity(0.34))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -181,7 +192,7 @@ struct ExpandedIslandView: View {
                     Spacer()
                     Text("0:00")
                 }
-                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .islandFont(size: 9.5, weight: .medium, design: .monospaced)
                 .foregroundStyle(.white.opacity(0.32))
             }
             Spacer(minLength: 6)
@@ -260,6 +271,8 @@ struct ExpandedIslandView: View {
                         SourceIconView(image: source.icon, size: 34)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("打开 \(source.name)")
+                    .accessibilityHint("打开对应的播放应用")
                     .help("打开 \(source.name)")
                 }
             }
@@ -311,6 +324,9 @@ struct ExpandedIslandView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(model.sourcePickerOpen ? "收起播放源" : "切换播放源")
+            .accessibilityValue(model.sourcePickerOpen ? "已展开" : "已收起")
+            .accessibilityHint(model.sourcePickerOpen ? "收起其他播放源" : "展开其他可切换的播放源")
             .help(model.sourcePickerOpen ? "收起播放源" : "切换播放源")
 
             ZStack(alignment: .leading) {
@@ -319,9 +335,9 @@ struct ExpandedIslandView: View {
                     .offset(x: model.sourcePickerOpen ? 10 : 0)
                     .allowsHitTesting(!model.sourcePickerOpen)
                     .animation(
-                        model.sourcePickerOpen
+                        reduceMotion ? nil : (model.sourcePickerOpen
                             ? .easeOut(duration: 0.12)
-                            : .easeOut(duration: 0.18).delay(0.1),
+                            : .easeOut(duration: 0.18).delay(0.1)),
                         value: model.sourcePickerOpen
                     )
 
@@ -331,9 +347,9 @@ struct ExpandedIslandView: View {
                     .scaleEffect(model.sourcePickerOpen ? 1 : 0.96, anchor: .leading)
                     .allowsHitTesting(model.sourcePickerOpen)
                     .animation(
-                        model.sourcePickerOpen
+                        reduceMotion ? nil : (model.sourcePickerOpen
                             ? .spring(response: 0.42, dampingFraction: 0.86).delay(0.05)
-                            : .easeIn(duration: 0.16),
+                            : .easeIn(duration: 0.16)),
                         value: model.sourcePickerOpen
                     )
             }
@@ -346,13 +362,13 @@ struct ExpandedIslandView: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(primaryMediaTitle)
-                    .font(.system(size: 19, weight: .semibold))
+                    .islandFont(size: 19, weight: .semibold)
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .allowsTightening(true)
                 Text(secondaryMediaTitle)
-                    .font(.system(size: 11.5))
+                    .islandFont(size: 11.5)
                     .foregroundStyle(.white.opacity(0.45))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -394,10 +410,10 @@ struct ExpandedIslandView: View {
                     sourceButton(source, isCurrent: false)
                         .offset(x: model.sourcePickerOpen ? 0 : -CGFloat(index + 1) * 7)
                         .animation(
-                            model.sourcePickerOpen
+                            reduceMotion ? nil : (model.sourcePickerOpen
                                 ? .spring(response: 0.42, dampingFraction: 0.82)
                                     .delay(0.05 + Double(index) * 0.035)
-                                : .easeIn(duration: 0.16),
+                                : .easeIn(duration: 0.16)),
                             value: model.sourcePickerOpen
                         )
                 }
@@ -426,6 +442,11 @@ struct ExpandedIslandView: View {
             SourceIconView(image: source.icon, size: 34, highlighted: isCurrent)
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isCurrent ? "\(source.name)，当前播放源" : "切换到 \(source.name)")
+        .accessibilityValue(isCurrent ? "已选中" : "未选中")
+        .accessibilityHint(isCurrent ? "应用当前播放源" : "切换岛屿显示的播放源")
+        .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
         .help(source.name)
     }
 
@@ -440,7 +461,7 @@ struct ExpandedIslandView: View {
                 Spacer()
                 Text(Self.time(track.duration))
             }
-            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+            .islandFont(size: 9.5, weight: .medium, design: .monospaced)
             .foregroundStyle(.white.opacity(0.32))
         }
     }
@@ -553,7 +574,7 @@ struct EmptyChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 10.5, weight: .medium))
+                .islandFont(size: 10.5, weight: .medium)
                 .foregroundStyle(.white.opacity(0.75))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)

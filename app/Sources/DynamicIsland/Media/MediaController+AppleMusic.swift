@@ -130,6 +130,7 @@ extension MediaController {
             var artworkChanged = false
             if next.artwork == nil, let data = track.artworkData, let image = NSImage(data: data) {
                 next.artwork = image
+                next.artworkIsPlaceholder = false
                 artworkChanged = true
             }
             if next.duration != nowPlaying.duration
@@ -167,9 +168,11 @@ extension MediaController {
         // MediaRemote 随曲目带来的封面最准，优先使用；没有时才先放 App 图标占位。
         if let data = track.artworkData, let image = NSImage(data: data) {
             next.artwork = image
+            next.artworkIsPlaceholder = false
         } else if next.artwork == nil,
                   let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: track.bundleID) {
             next.artwork = NSWorkspace.shared.icon(forFile: appURL.path)
+            next.artworkIsPlaceholder = true
         }
         nowPlaying = next
         updateAccent(next.artwork)
@@ -185,6 +188,7 @@ extension MediaController {
         // 系统 Now Playing 自带的封面优先级最高：不用再猜歌名，也不会配错图。
         if let data = track.artworkData, let image = NSImage(data: data) {
             nowPlaying.artwork = image
+            nowPlaying.artworkIsPlaceholder = false
             updateAccent(image)
             return
         }
@@ -206,6 +210,7 @@ extension MediaController {
                 guard let self, self.artworkKey == key else { return }
                 if let image {
                     self.nowPlaying.artwork = image
+                    self.nowPlaying.artworkIsPlaceholder = false
                     self.updateAccent(image)
                     return
                 }
@@ -307,6 +312,7 @@ extension MediaController {
             DispatchQueue.main.async {
                 guard let self, self.artworkKey == key else { return }
                 self.nowPlaying.artwork = image
+                self.nowPlaying.artworkIsPlaceholder = false
                 self.updateAccent(image)
             }
         }

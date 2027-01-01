@@ -2,9 +2,15 @@ import SwiftUI
 
 private enum NavMotion {
     /// 胶囊让位、松手落位、取消弹回统一用这一条弹簧，避免两段动画叠在一起。
-    static let reorder: Animation = .spring(response: 0.38, dampingFraction: 0.86)
-    static let lift: Animation = .spring(response: 0.24, dampingFraction: 0.78)
-    static let hover: Animation = .easeOut(duration: 0.14)
+    static var reorder: Animation? {
+        LiquidGlassAccessibility.reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86)
+    }
+    static var lift: Animation? {
+        LiquidGlassAccessibility.reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78)
+    }
+    static var hover: Animation? {
+        LiquidGlassAccessibility.reduceMotion ? nil : .easeOut(duration: 0.14)
+    }
     static let liftScale: CGFloat = 1.05
     static let leaveDelay: TimeInterval = 0.12
     static let settleDelay: TimeInterval = 0.42
@@ -28,7 +34,7 @@ struct SettingsView: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.white.opacity(0.62))
                 Text("灵动岛设置")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .islandFont(size: 12.5, weight: .semibold)
                     .foregroundStyle(.white.opacity(0.92))
                 Spacer(minLength: 0)
                 chargeLimitStatus
@@ -58,7 +64,7 @@ struct SettingsView: View {
             HStack(alignment: .center, spacing: 9) {
                 if unselectedItems.isEmpty {
                     Text("全部导航键都已装载")
-                        .font(.system(size: 9))
+                        .islandFont(size: 9)
                         .foregroundStyle(.white.opacity(0.22))
                         .frame(height: 26)
                     Spacer(minLength: 0)
@@ -117,7 +123,7 @@ struct SettingsView: View {
 
             if let error = settings.errorMessage {
                 Text(error)
-                    .font(.system(size: 9))
+                    .islandFont(size: 9)
                     .foregroundStyle(Color.orange.opacity(0.9))
                     .lineLimit(1)
             }
@@ -145,10 +151,10 @@ struct SettingsView: View {
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.white.opacity(0.42))
             Text("系统上限")
-                .font(.system(size: 9, weight: .medium))
+                .islandFont(size: 9, weight: .medium)
                 .foregroundStyle(.white.opacity(0.36))
             Text("\(power.effectiveChargeLimit)%")
-                .font(.system(size: 9, weight: .semibold))
+                .islandFont(size: 9, weight: .semibold)
                 .foregroundStyle(.white.opacity(0.76))
         }
         .help("跟随系统「电池」里的充电上限；充到上限时在岛上提醒")
@@ -194,8 +200,8 @@ struct SettingsView: View {
     }
 
     private func emptyGroupSlot(_ group: IslandNavGroup) -> some View {
-        Text("拖入")
-            .font(.system(size: 9))
+            Text("拖入")
+                .islandFont(size: 9)
             .foregroundStyle(.white.opacity(0.22))
             .frame(maxWidth: .infinity)
             .frame(height: 26)
@@ -258,7 +264,7 @@ struct SettingsView: View {
                     .font(.system(size: 9.5, weight: .medium))
             }
             Text(item.shortTitle)
-                .font(.system(size: 9.5, weight: .medium))
+                .islandFont(size: 9.5, weight: .medium)
                 .lineLimit(1)
         }
         .foregroundStyle(.white.opacity(selected ? 0.88 : 0.36))
@@ -289,25 +295,17 @@ struct SettingsView: View {
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.white.opacity(0.48))
             Text(title)
-                .font(.system(size: 10.5, weight: .medium))
+                .islandFont(size: 10.5, weight: .medium)
                 .foregroundStyle(.white.opacity(0.76))
             Button(action: action) {
-                HStack(spacing: 0) {
-                    if isOn { Spacer(minLength: 0) }
-                    Circle()
-                        .fill(Color.white.opacity(0.92))
-                        .frame(width: 13, height: 13)
-                        .padding(2)
-                    if !isOn { Spacer(minLength: 0) }
-                }
-                .frame(width: 32, height: 17)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(isOn
-                            ? Color(red: 0.32, green: 0.58, blue: 0.96)
-                            : Color.white.opacity(0.12))
+                // 墨滴开关：改写自 UI Moments（MIT，© 2026 guanmo-ai）的 #ink-switch，缩进岛内设置行。
+                InkSwitch(
+                    isOn: isOn,
+                    accent: Color(red: 0.32, green: 0.58, blue: 0.96),
+                    surface: Color.white.opacity(0.94),
+                    ink: Color(red: 0.32, green: 0.58, blue: 0.96)
                 )
-                .contentShape(Capsule(style: .continuous))
+                .frame(width: 34, height: 18)
             }
             .buttonStyle(.plain)
             .help(isOn ? "关闭\(title)" : "开启\(title)")

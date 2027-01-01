@@ -28,6 +28,7 @@ struct ScaledCanvas<Content: View>: View {
 struct ScaledCapsuleHost: View {
     @ObservedObject var model: IslandViewModel
     @ObservedObject var capsule: CapsuleModel
+    @ObservedObject private var appearance = IslandAppearanceSettings.shared
     let topRadius: CGFloat
     let bottomRadius: CGFloat
 
@@ -40,5 +41,6 @@ struct ScaledCapsuleHost: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .environment(\.islandAppearance, appearance.current)
     }
 }

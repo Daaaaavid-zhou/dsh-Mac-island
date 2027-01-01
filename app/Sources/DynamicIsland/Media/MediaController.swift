@@ -11,6 +11,8 @@ final class MediaController: ObservableObject {
     @Published var nowPlaying = NowPlaying()
     /// 从封面里抽出来的主色，给收起态的音波用。
     @Published var accent: NSColor = NSColor(calibratedRed: 0.44, green: 0.68, blue: 0.97, alpha: 1)
+    /// 液态玻璃随媒体取色：真实封面优先；没有封面时从当前媒体源的应用图标取色，取不到才回落月白。
+    @Published var glassRecipe: GlassTintRecipe?
     /// 播放源选择器里可选的应用：网易云 + 最近用过的外部播放器。
     @Published var sources: [PlaybackSource] = []
     /// 当前显示的是哪个源：netease / 应用的 bundleID / 空。
@@ -92,10 +94,20 @@ final class MediaController: ObservableObject {
 
     private init() {}
 
+    /// 设置页预览：真实播放为空时展示稳定的示例曲目，不影响全局播放源。
+    static func makePreview() -> MediaController {
+        let controller = MediaController()
+        let track = Demo.track()
+        controller.nowPlaying = track
+        controller.updateAccent(track.artwork)
+        return controller
+    }
+
     func start() {
         // ISLAND_DEMO=1：不依赖任何真实数据源
         if Demo.enabled {
             nowPlaying = Demo.track()
+            updateAccent(nowPlaying.artwork)
             baseElapsed = nowPlaying.elapsed
             baseStamp = Date()
             startDisplayTimer()

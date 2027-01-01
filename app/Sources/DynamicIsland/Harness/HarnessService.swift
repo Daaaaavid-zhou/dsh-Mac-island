@@ -5,6 +5,13 @@ import Foundation
 enum HarnessTaskSource: Equatable {
     case dsh
     case chatgpt
+
+    var taskSourceID: String {
+        switch self {
+        case .dsh: return "dsh"
+        case .chatgpt: return "com.openai.codex"
+        }
+    }
 }
 
 struct HarnessTask: Identifiable, Equatable {
@@ -67,6 +74,7 @@ final class HarnessService: ObservableObject {
     private var timer: Timer?
     private var started = false
     private var scanning = false
+    private var lastScanStartedAt: Date?
     private var mtimes: [String: Date] = [:]
     private var cached: [String: HarnessTask] = [:]
     /// 每个任务这一轮是什么时候开始跑的，用来过滤掉「刚闪一下就算完成」的抖动。
@@ -88,9 +96,19 @@ final class HarnessService: ObservableObject {
         timer = t
     }
 
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        started = false
+    }
+
     func refresh() {
         guard !scanning else { return }
+        // 低电量只把后台文件扫描从 1 秒放宽到约 2 秒，进度条与完成判断照常工作。
+        if PowerService.shared.isLowPowerMode, let lastScanStartedAt,
+           Date().timeIntervalSince(lastScanStartedAt) < 1.8 { return }
         scanning = true
+        lastScanStartedAt = Date()
         let directory = HarnessScanner.directory
         let knownMtimes = mtimes
         let knownTasks = cached

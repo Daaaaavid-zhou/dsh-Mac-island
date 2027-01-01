@@ -8,6 +8,7 @@ import SwiftUI
 ///
 /// 不在岛进程里单开 AVCaptureSession：实际采集、归档命名、镜像偏好都留在
 /// CamShot 侧，岛只负责把 320×320 的取景帧画出来，并把快门结果接回界面。
+/// 归档成片保留 CamShot 写出的像素方向，岛不做翻转或重新编码。
 /// 但 TCC 会把内嵌 CamShot 的相机请求归到宿主进程，宿主 Info.plist 仍需
 /// NSCameraUsageDescription，权限也记在灵动岛名下。
 @MainActor
@@ -319,15 +320,18 @@ final class CameraService: ObservableObject {
         shootTask?.cancel()
         shootTask = Task { [weak self] in
             let shot = await Self.waitForShot(in: archive, since: since, timeout: 20)
-            guard let self, !Task.isCancelled else { return }
-            self.busy = false
-            if let shot {
-                self.lastShot = shot
-                self.lastShotImage = Self.thumbnail(at: shot)
-                self.status = "已保存 \(Self.clock.string(from: Date()))"
-            } else {
+            guard let self, !Task.isCancelled, let shot else {
+                guard let self, !Task.isCancelled else { return }
+                self.busy = false
                 self.status = self.shootFailureStatus()
+                return
             }
+            guard !Task.isCancelled else { return }
+            self.busy = false
+            self.lastShot = shot
+            self.lastShotImage = Self.thumbnail(at: shot)
+            self.status = "已保存 \(Self.clock.string(from: Date()))"
+            DebugLog.line("camera shot saved \(shot.lastPathComponent)")
         }
     }
 

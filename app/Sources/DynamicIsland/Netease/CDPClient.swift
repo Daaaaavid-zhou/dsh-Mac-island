@@ -98,7 +98,12 @@ final class CDPClient {
             guard let self, c === self.conn else { return }
             if error != nil { self.dropConnection(); return }
             if let data, !data.isEmpty {
-                self.queue.async { self.ingest(data) }
+                self.queue.async {
+                    self.ingest(data)
+                    if complete { self.dropConnection() }
+                }
+            } else if complete {
+                self.dropConnection()
             }
             if !complete { self.readMore(c) }
         }

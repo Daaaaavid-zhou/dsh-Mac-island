@@ -13,7 +13,7 @@ struct ChargeNoticeView: View {
                 .foregroundStyle(green)
 
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .islandFont(size: 13, weight: .semibold)
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -23,7 +23,7 @@ struct ChargeNoticeView: View {
             Spacer(minLength: 8)
 
             Text("充电提醒")
-                .font(.system(size: 10))
+                .islandFont(size: 10)
                 .foregroundStyle(.white.opacity(0.34))
                 .lineLimit(1)
                 .fixedSize()

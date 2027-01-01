@@ -3,6 +3,7 @@ import SwiftUI
 /// 天气板块的左列：地点 + 未来 5 天折线图 + 每日天气与高低温。
 struct WeatherPanelView: View {
     @ObservedObject var weather: WeatherService = WeatherService.shared
+    @Environment(\.islandAppearance) private var appearance
 
     private let accent = Color(red: 0.44, green: 0.68, blue: 0.97)
 
@@ -32,13 +33,13 @@ struct WeatherPanelView: View {
                 .font(.system(size: 8.5, weight: .semibold))
                 .foregroundStyle(accent.opacity(0.9))
             Text(weather.placeName.isEmpty ? "读取中" : weather.placeName)
-                .font(.system(size: 12, weight: .semibold))
+                .islandFont(size: 12, weight: .semibold)
                 .foregroundStyle(.white.opacity(0.9))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
             Spacer(minLength: 4)
             Text("未来 5 天")
-                .font(.system(size: 9.5))
+                .islandFont(size: 9.5)
                 .foregroundStyle(.white.opacity(0.34))
         }
     }
@@ -48,21 +49,40 @@ struct WeatherPanelView: View {
             ForEach(weather.days) { day in
                 VStack(spacing: 2) {
                     Text(day.weekday)
-                        .font(.system(size: 9.5, weight: .medium))
+                        .islandFont(size: 9.5, weight: .medium)
                         .foregroundStyle(.white.opacity(day.id == weather.days.first?.id ? 0.9 : 0.46))
                         .lineLimit(1)
                     Image(systemName: day.symbol)
                         .font(.system(size: 12.5))
                         .foregroundStyle(.white.opacity(0.88))
                         .frame(height: 14)
-                    Text("\(Int(day.high.rounded()))°")
-                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                    Text("\(Int(day.low.rounded()))°")
-                        .font(.system(size: 10, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.42))
+                    if appearance.fontScale > 1 {
+                        // 字号放大后在原列宽内并排显示高低温，省下一行行高；
+                        // 图标、列宽和面板高度都不变。
+                        HStack(alignment: .firstTextBaseline, spacing: 1) {
+                            Text("\(Int(day.high.rounded()))°")
+                                .islandFont(size: 11.5, weight: .semibold, design: .rounded)
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                            Text("\(Int(day.low.rounded()))°")
+                                .islandFont(size: 10, design: .rounded)
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.42))
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        // 相邻日期列之间留出和基线相近的呼吸空间。
+                        .padding(.horizontal, 2)
+                    } else {
+                        Text("\(Int(day.high.rounded()))°")
+                            .islandFont(size: 11.5, weight: .semibold, design: .rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                        Text("\(Int(day.low.rounded()))°")
+                            .islandFont(size: 10, design: .rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.42))
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .help(day.condition.isEmpty ? "降水概率 \(day.precip)%" : "\(day.condition)　降水概率 \(day.precip)%")
@@ -76,7 +96,7 @@ struct WeatherPanelView: View {
                 .controlSize(.small)
                 .scaleEffect(0.8)
             Text("正在获取天气…")
-                .font(.system(size: 10.5))
+                .islandFont(size: 10.5)
                 .foregroundStyle(.white.opacity(0.4))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -88,11 +108,11 @@ struct WeatherPanelView: View {
                 .font(.system(size: 15, weight: .light))
                 .foregroundStyle(.white.opacity(0.35))
             Text(message)
-                .font(.system(size: 11, weight: .medium))
+                .islandFont(size: 11, weight: .medium)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
             Text("请检查定位权限，或确认系统定位服务已开启")
-                .font(.system(size: 9.5))
+                .islandFont(size: 9.5)
                 .foregroundStyle(.white.opacity(0.26))
             EmptyChip(title: "重试") { weather.retry() }
                 .padding(.top, 2)
@@ -117,10 +137,10 @@ struct WeatherDetailView: View {
                     HStack(alignment: .top, spacing: 8) {
                         HStack(alignment: .firstTextBaseline, spacing: 2) {
                             Text("\(Int(now.temperature.rounded()))")
-                                .font(.system(size: 42, weight: .thin, design: .rounded))
+                                .islandFont(size: 42, weight: .thin, design: .rounded)
                                 .foregroundStyle(.white)
                             Text("°C")
-                                .font(.system(size: 13.5, weight: .light))
+                                .islandFont(size: 13.5, weight: .light)
                                 .foregroundStyle(.white.opacity(0.45))
                         }
                         Spacer(minLength: 0)
@@ -129,7 +149,7 @@ struct WeatherDetailView: View {
                                 .font(.system(size: 20))
                                 .foregroundStyle(.white.opacity(0.9))
                             Text(now.condition)
-                                .font(.system(size: 11.5))
+                                .islandFont(size: 11.5)
                                 .foregroundStyle(.white.opacity(0.75))
                         }
                     }
@@ -171,12 +191,12 @@ struct WeatherDetailView: View {
                     .font(.system(size: 9.5))
                     .foregroundStyle(alertColor)
                 Text(alert.shortText)
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .islandFont(size: 10.5, weight: .semibold)
                     .foregroundStyle(.white.opacity(0.9))
                     .lineLimit(1)
                 if !alert.issued.isEmpty {
                     Text("\(alert.issued) 发布")
-                        .font(.system(size: 9))
+                        .islandFont(size: 9)
                         .foregroundStyle(.white.opacity(0.3))
                         .lineLimit(1)
                 }
@@ -189,18 +209,20 @@ struct WeatherDetailView: View {
                 Image(systemName: "tshirt.fill")
                     .font(.system(size: 9.5))
                     .foregroundStyle(.white.opacity(0.4))
-                (Text("今天宜穿 ")
-                    .font(.system(size: 9.5))
+                HStack(spacing: 0) {
+                    Text("今天宜穿 ")
+                    .islandFont(size: 9.5)
                     .foregroundStyle(.white.opacity(0.35))
-                 + Text(WeatherAdvisor.clothing(
-                    high: today.high,
-                    low: today.low,
-                    condition: today.condition,
-                    precip: today.precip,
-                    wind: weather.now?.windSpeed ?? 0
-                 ))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.7)))
+                    Text(WeatherAdvisor.clothing(
+                        high: today.high,
+                        low: today.low,
+                        condition: today.condition,
+                        precip: today.precip,
+                        wind: weather.now?.windSpeed ?? 0
+                    ))
+                    .islandFont(size: 10, weight: .medium)
+                    .foregroundStyle(.white.opacity(0.7))
+                }
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
                 Spacer(minLength: 0)
@@ -221,14 +243,14 @@ struct WeatherDetailView: View {
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 9))
+                .islandFont(size: 9)
                 .foregroundStyle(.white.opacity(0.34))
             Text(value)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .islandFont(size: 12, weight: .semibold, design: .rounded)
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.92))
                 .lineLimit(1)
-                .minimumScaleFactor(0.78)
+                .minimumScaleFactor(0.55)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

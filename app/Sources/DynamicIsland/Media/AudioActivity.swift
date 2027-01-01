@@ -53,6 +53,7 @@ final class AudioActivity: ObservableObject {
     private let scanQueue = DispatchQueue(label: "local.dsh.island.audio", qos: .utility)
     private let axQueue = DispatchQueue(label: "local.dsh.island.ax", qos: .utility)
     private var scanning = false
+    private var lastScanStartedAt: Date?
     private var infos: [pid_t: Info] = [:]
     /// pid -> 开始出声的时间。基线进程记 .distantPast，永远不会被选中。
     private var since: [pid_t: Date] = [:]
@@ -98,6 +99,13 @@ final class AudioActivity: ObservableObject {
         timer = t
     }
 
+    /// 应用退出时停掉定时检测；在途的后台扫描结果可以安全丢弃，下次启动会重新建立基线。
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        started = false
+    }
+
     /// 手动「重新检测」：把此刻正在出声的进程提升为可选来源（前台 App 优先）。
     /// 启动时就已经在放的东西只记为基线，用户明确要求时才认。
     func promoteBaseline() {
@@ -121,7 +129,11 @@ final class AudioActivity: ObservableObject {
 
     private func requestScan() {
         guard !scanning else { return }
+        // 普通模式维持 1.5 秒；低电量约 3 秒一轮。手动提升来源、面板与模式切换仍立即响应。
+        if PowerService.shared.isLowPowerMode, let lastScanStartedAt,
+           Date().timeIntervalSince(lastScanStartedAt) < 2.8 { return }
         scanning = true
+        lastScanStartedAt = Date()
         scanQueue.async { [weak self] in
             let detected = AudioScanner.detect()
             Task { @MainActor in

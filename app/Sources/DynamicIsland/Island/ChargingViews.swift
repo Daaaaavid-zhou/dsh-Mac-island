@@ -48,7 +48,6 @@ struct ChargingEarsView: View {
             batteryIcon
                 .position(leftCenter)
             ringBattery
-                .position(rightCenter)
         }
         .frame(width: hostWidth, height: topInset, alignment: .topLeading)
         .allowsHitTesting(false)
@@ -56,42 +55,21 @@ struct ChargingEarsView: View {
         .animation(.easeOut(duration: 0.22), value: power.isCharging)
     }
 
-    private var litSegments: Int {
-        max(1, min(5, Int(ceil(level * 5))))
-    }
-
-    /// 参考图的 5 格电池：圆角外壳 + 5 条竖条，按电量点亮，不再画描边和小凸点。
+    /// 收起态左耳：一整块电量，不再分成五格。
     private var batteryIcon: some View {
-        ZStack {
+        let width: CGFloat = 20.4
+        let height: CGFloat = 10.2
+        let inset: CGFloat = 1.4
+        let fillWidth = max(0, (width - inset * 2) * level)
+        return ZStack(alignment: .leading) {
             RoundedRectangle(cornerRadius: 2.8, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.16), Color.white.opacity(0.08)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-            HStack(spacing: 1.2) {
-                ForEach(0..<5, id: \.self) { index in
-                    if index < litSegments {
-                        RoundedRectangle(cornerRadius: 0.65, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [color.opacity(0.98), color],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            .frame(width: 2.1, height: 5.8)
-                    } else {
-                        RoundedRectangle(cornerRadius: 0.65, style: .continuous)
-                            .fill(Color.white.opacity(0.16))
-                            .frame(width: 2.1, height: 5.8)
-                    }
-                }
-            }
+                .fill(Color.black.opacity(0.92))
+            RoundedRectangle(cornerRadius: 1.6, style: .continuous)
+                .fill(color)
+                .frame(width: fillWidth, height: height - inset * 2)
+                .padding(.leading, inset)
         }
-        .frame(width: 20.4, height: 10.2)
+        .frame(width: width, height: height)
         .shadow(color: color.opacity(0.22), radius: 2.4)
     }
 
@@ -110,12 +88,17 @@ struct ChargingEarsView: View {
 
             if showPercentage {
                 Text("\(power.percentage)%")
-                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                    .islandFont(size: 9.5, weight: .semibold, design: .rounded)
                     .foregroundStyle(.white.opacity(0.9))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    // 右耳可用宽度固定；增大字号后让百分比在剩余空间里收缩，
+                    // 不再被岛的圆角轮廓裁掉最后一位。
+                    .minimumScaleFactor(0.5)
             }
         }
-        .frame(height: 22)
+        .frame(width: wing + 2, height: 22, alignment: .trailing)
+        .position(x: rightCenter.x - 4, y: rightCenter.y)
     }
 }
 
@@ -123,6 +106,7 @@ struct ChargingEarsView: View {
 struct ChargingFlashView: View {
     @ObservedObject var power: PowerService = PowerService.shared
     @AppStorage("island.charging.showPercentage") private var showPercentage = true
+    @Environment(\.islandAppearance) private var appearance
 
     private var status: String {
         if power.isFull { return "已充满" }
@@ -131,64 +115,76 @@ struct ChargingFlashView: View {
 
     var body: some View {
         HStack(spacing: 20) {
-            RingBattery(
-                value: Double(power.percentage),
-                size: .expanded,
-                charging: !power.isFull,
-                lowPowerMode: power.isLowPowerMode,
-                animateOnAppear: false,
-                showsDigits: showPercentage,
-                full: power.isFull
-            )
-            .scaleEffect(92.0 / 52.0)
+            ZStack {
+                if appearance.usesLiquidGlass {
+                    ChargingBreathGlow(
+                        color: chargingColor(power.levelColor),
+                        active: !LiquidGlassAccessibility.loopsSuppressed
+                    )
+                }
+                RingBattery(
+                    value: Double(power.percentage),
+                    size: .expanded,
+                    charging: !power.isFull,
+                    lowPowerMode: power.isLowPowerMode,
+                    animateOnAppear: false,
+                    showsDigits: showPercentage,
+                    full: power.isFull
+                )
+                .scaleEffect(92.0 / 52.0)
+            }
             .frame(width: 92, height: 92)
 
             VStack(alignment: .leading, spacing: 7) {
                 Text(status)
-                    .font(.system(size: 20, weight: .semibold))
+                    .islandFont(size: 20, weight: .semibold)
                     .foregroundStyle(.white.opacity(0.96))
 
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
+        // 底色由岛体负责：黑色主题画纯黑，液态玻璃主题画同色系薄雾。
+        .background(Color.clear)
         .animation(.easeInOut(duration: 0.3), value: power.isFull)
     }
 }
 
-/// 展开态媒体页的充电面板：灰色底圈 + 粗绿弧，充满后保留环形电量。
-struct ChargingPanelView: View {
-    @ObservedObject var power: PowerService = PowerService.shared
-    @AppStorage("island.charging.showPercentage") private var showPercentage = true
-
-    private var status: String {
-        if power.isFull { return "已充满" }
-        return power.isCharging ? "正在充电" : "已接通电源"
-    }
+/// 液态玻璃充电时的静态柔光。持续运动只留给背景流动，
+/// 电量弧只做一次短扫弧；光晕不再独立占用 30fps 重绘。
+private struct ChargingBreathGlow: View {
+    let color: Color
+    var active: Bool = true
 
     var body: some View {
-        HStack(spacing: 15) {
-            RingBattery(
-                value: Double(power.percentage),
-                size: .expanded,
-                charging: !power.isFull,
-                lowPowerMode: power.isLowPowerMode,
-                animateOnAppear: false,
-                showsDigits: showPercentage,
-                full: power.isFull
-            )
-            .scaleEffect(62.0 / 52.0)
-            .frame(width: 62, height: 62)
+        if active { halo(wave: 0.42).allowsHitTesting(false) }
+    }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(status)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.94))
+    private func halo(wave: Double) -> some View {
+        ZStack {
+            Circle()
+                .fill(
+                    RadialGradient(
+                        stops: [
+                            .init(color: color.opacity(0.42), location: 0),
+                            .init(color: color.opacity(0.30), location: 0.34),
+                            .init(color: color.opacity(0.12), location: 0.68),
+                            .init(color: color.opacity(0), location: 1),
+                        ],
+                        center: .center,
+                        startRadius: 8,
+                        endRadius: 82
+                    )
+                )
+                .frame(width: 164, height: 164)
+                .scaleEffect(0.84 + 0.18 * wave)
+                .opacity(0.58 + 0.34 * wave)
+                .blur(radius: 3)
 
-            }
-            Spacer(minLength: 0)
+            Circle()
+                .strokeBorder(color.opacity(0.16 + 0.16 * wave), lineWidth: 1.1)
+                .frame(width: 106 + 11 * wave, height: 106 + 11 * wave)
+                .blur(radius: 0.8)
         }
-        .frame(width: 200, height: 78, alignment: .leading)
-        .animation(.easeInOut(duration: 0.3), value: power.isFull)
+        .allowsHitTesting(false)
     }
 }

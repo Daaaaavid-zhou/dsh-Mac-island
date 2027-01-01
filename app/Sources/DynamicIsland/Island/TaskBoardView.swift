@@ -6,8 +6,6 @@ import SwiftUI
 final class AIBoardState: ObservableObject {
     static let shared = AIBoardState()
 
-    /// 整个 AI 面板是否收成一行摘要。
-    @Published var boardCollapsed = false
     /// 按 AI 软件分别收起会话。
     @Published var collapsedSources: Set<String> = []
 
@@ -150,29 +148,30 @@ struct TaskBoardView: View {
     @ObservedObject var board: AIBoardState = AIBoardState.shared
 
     private var apps: [AIBoardApp] {
-        AIAppCatalog.installed()
+        let installed = AIAppCatalog.installed()
+        guard let model = IslandWindowController.shared?.model else { return installed }
+        return installed.filter { model.isTaskSourceEnabled($0.id) }
     }
 
     private var runningCount: Int {
-        harness.tasks.filter { $0.running }.count
+        harness.tasks.filter { task in
+            guard task.running else { return false }
+            guard let model = IslandWindowController.shared?.model else { return true }
+            return model.isTaskSourceEnabled(task.source.taskSourceID)
+        }.count
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             header
-
-            if board.boardCollapsed {
-                collapsedSummary
-            } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        ForEach(apps) { app in
-                            appGroup(app)
-                        }
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(apps) { app in
+                        appGroup(app)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 2)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 2)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -184,64 +183,12 @@ struct TaskBoardView: View {
         HStack(spacing: 6) {
             Spacer(minLength: 0)
             Text(runningCount > 0 ? "\(runningCount) 个运行中" : "空闲")
-                .font(.system(size: 9.5))
+                .islandFont(size: 9.5)
                 .foregroundStyle(.white.opacity(0.32))
         }
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 12)
-                .onEnded { value in
-                    if value.translation.height < -12 {
-                        withAnimation(.easeInOut(duration: 0.18)) { board.boardCollapsed = false }
-                    }
-                }
-        )
     }
 
-    private var collapsedSummary: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(runningCount > 0
-                        ? Color(red: 0.44, green: 0.68, blue: 0.97)
-                        : Color.white.opacity(0.18))
-                    .frame(width: 5, height: 5)
-                if runningCount > 0 {
-                    Text(harness.tasks.filter { $0.running }.prefix(2).map(\.title).joined(separator: " · "))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.82))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                } else {
-                    Text("现在没有任务")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.45))
-                }
-                Spacer(minLength: 6)
-                Text("上划查看")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.white.opacity(0.26))
-                Image(systemName: "chevron.up")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.3))
-            }
-        }
-        .padding(.top, 1)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(.easeInOut(duration: 0.18)) { board.boardCollapsed = false }
-        }
-        .gesture(
-            DragGesture(minimumDistance: 12)
-                .onEnded { value in
-                    if value.translation.height < -12 {
-                        withAnimation(.easeInOut(duration: 0.18)) { board.boardCollapsed = false }
-                    }
-                }
-        )
-    }
-
-    /// 正在跑的会话都要显示；空闲会话只保留最近两条。
+    /// 正在跑的会话都要显示；空闲会话只保留最近一条。
     private func visibleTasks(for source: HarnessTaskSource?) -> [HarnessTask] {
         guard let source else { return [] }
         let all = harness.tasks.filter { $0.source == source }
@@ -263,7 +210,7 @@ struct TaskBoardView: View {
                         Image(systemName: app.icon)
                             .font(.system(size: 9.5, weight: .medium))
                         Text(app.name)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .islandFont(size: 10.5, weight: .semibold)
                             .lineLimit(1)
                     }
                     .foregroundStyle(.white.opacity(0.7))
@@ -302,7 +249,7 @@ struct TaskBoardView: View {
             if !collapsed {
                 if tasks.isEmpty {
                     Text("暂无会话")
-                        .font(.system(size: 9.5))
+                        .islandFont(size: 9.5)
                         .foregroundStyle(.white.opacity(0.22))
                         .padding(.leading, 16)
                 } else {
@@ -342,13 +289,13 @@ struct TaskBoardView: View {
                             : Color.white.opacity(0.18))
                         .frame(width: 5, height: 5)
                     Text(task.sessionTitle)
-                        .font(.system(size: 12, weight: .medium))
+                        .islandFont(size: 12, weight: .medium)
                         .foregroundStyle(.white.opacity(task.running ? 0.92 : 0.5))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 8)
                     Text(task.detail)
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .islandFont(size: 9.5, weight: .medium, design: .monospaced)
                         .foregroundStyle(.white.opacity(0.36))
                 }
                 if task.running {
@@ -518,6 +465,7 @@ final class TaskBarLayerView: NSView {
         liveTrackWidth = trackWidth
         segment.bounds = CGRect(x: 0, y: 0, width: dotWidth, height: height)
         segment.position = CGPoint(x: dotWidth / 2, y: y + height / 2)
+        guard !LiquidGlassAccessibility.loopsSuppressed else { return }
 
         let animation = CAKeyframeAnimation(keyPath: "position.x")
         animation.values = [dotWidth / 2, trackWidth - dotWidth / 2]

@@ -5,6 +5,7 @@ import SwiftUI
 struct VPNGlyph: View {
     var size: CGFloat = 12
     var opacity: Double = 1
+    var color: Color = .white
 
     var body: some View {
         let shellW = size
@@ -15,18 +16,18 @@ struct VPNGlyph: View {
         HStack(spacing: gap) {
             ForEach(0..<5, id: \.self) { _ in
                 RoundedRectangle(cornerRadius: barW * 0.4, style: .continuous)
-                    .fill(Color.white.opacity(0.94))
+                    .fill(color.opacity(0.94))
                     .frame(width: barW, height: barH)
             }
         }
         .frame(width: shellW, height: shellH)
         .background(
             RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
-                .fill(Color.white.opacity(0.16))
+                .fill(color.opacity(0.16))
         )
         .overlay(
             RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5)
+                .strokeBorder(color.opacity(0.10), lineWidth: 0.5)
         )
         .opacity(opacity)
     }
@@ -35,6 +36,7 @@ struct VPNGlyph: View {
 /// 岛内的系统 VPN 面板：最近三个配置、连接状态与使用时长。
 struct VPNPanelView: View {
     @ObservedObject var vpn: VPNService = VPNService.shared
+    @Environment(\.islandAppearance) private var appearance
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -60,25 +62,25 @@ struct VPNPanelView: View {
         HStack(spacing: 6) {
             VPNGlyph(size: 12.5, opacity: 0.82)
             Text("VPN")
-                .font(.system(size: 11.5, weight: .semibold))
+                .islandFont(size: 11.5, weight: .semibold)
                 .foregroundStyle(.white.opacity(0.9))
             if vpn.proxyActive {
                 Text("代理已开启")
-                    .font(.system(size: 8.5, weight: .medium))
+                    .islandFont(size: 8.5, weight: .medium)
                     .foregroundStyle(Color(red: 0.40, green: 0.86, blue: 0.56))
             } else if vpn.isConnected {
                 Text("已连接")
-                    .font(.system(size: 8.5, weight: .medium))
+                    .islandFont(size: 8.5, weight: .medium)
                     .foregroundStyle(Color(red: 0.40, green: 0.86, blue: 0.56))
             } else if !vpn.recentNodes.isEmpty && vpn.recentNodes.allSatisfy({ $0.isHistorical }) {
                 Text("未配置")
-                    .font(.system(size: 8.5, weight: .medium))
+                    .islandFont(size: 8.5, weight: .medium)
                     .foregroundStyle(.white.opacity(0.3))
             }
             Spacer(minLength: 4)
             if let error = vpn.errorMessage, !error.isEmpty {
                 Text(error)
-                    .font(.system(size: 8, weight: .regular))
+                    .islandFont(size: 8, weight: .regular)
                     .foregroundStyle(.white.opacity(0.38))
                     .lineLimit(1)
             }
@@ -97,14 +99,14 @@ struct VPNPanelView: View {
     private var empty: some View {
         HStack(spacing: 10) {
             Text("系统 VPN 未配置")
-                .font(.system(size: 10.5, weight: .medium))
+                .islandFont(size: 10.5, weight: .medium)
                 .foregroundStyle(.white.opacity(0.72))
             Spacer(minLength: 4)
             Button("打开 VPN 设置") {
                 openSettings()
             }
             .buttonStyle(.plain)
-            .font(.system(size: 9, weight: .semibold))
+            .islandFont(size: 9, weight: .semibold)
             .foregroundStyle(.white.opacity(0.88))
             .padding(.horizontal, 9)
             .frame(height: 22)
@@ -132,7 +134,7 @@ struct VPNPanelView: View {
         } label: {
             HStack(spacing: 7) {
                 Text(shortCode(for: node.name))
-                    .font(.system(size: 7.8, weight: .bold, design: .rounded))
+                    .islandFont(size: 7.8, weight: .bold, design: .rounded)
                     .foregroundStyle(connected ? Color.white : accent.opacity(0.95))
                     .minimumScaleFactor(0.7)
                     .frame(width: 20, height: 20)
@@ -145,21 +147,46 @@ struct VPNPanelView: View {
                             .strokeBorder(accent.opacity(connected ? 0 : 0.18), lineWidth: 0.5)
                     )
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(node.name)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .lineLimit(1)
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(dotColor(node.status))
-                            .frame(width: 4.5, height: 4.5)
-                        Text(statusText(for: node, connected: connected, now: now))
-                            .font(.system(size: 8.3, weight: .regular))
-                            .foregroundStyle(connected
-                                ? Color(red: 0.40, green: 0.86, blue: 0.56)
-                                : .white.opacity(node.isHistorical ? 0.3 : 0.38))
-                            .monospacedDigit()
+                if appearance.fontScale > 1 {
+                    // 放大字号后两行会超过固定 24pt 行高：改为名称与状态同一基线，
+                    // 行高、图标和按钮尺寸保持不变。
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(node.name)
+                            .islandFont(size: 10.5, weight: .medium)
+                            .foregroundStyle(.white.opacity(0.9))
+                            .lineLimit(1)
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Circle()
+                                .fill(dotColor(node.status))
+                                .frame(width: 4.5, height: 4.5)
+                            Text(statusText(for: node, connected: connected, now: now))
+                                .islandFont(size: 8.3, weight: .regular)
+                                .foregroundStyle(connected
+                                    ? Color(red: 0.40, green: 0.86, blue: 0.56)
+                                    : .white.opacity(node.isHistorical ? 0.3 : 0.38))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                        }
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(node.name)
+                            .islandFont(size: 10.5, weight: .medium)
+                            .foregroundStyle(.white.opacity(0.9))
+                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(dotColor(node.status))
+                                .frame(width: 4.5, height: 4.5)
+                            Text(statusText(for: node, connected: connected, now: now))
+                                .islandFont(size: 8.3, weight: .regular)
+                                .foregroundStyle(connected
+                                    ? Color(red: 0.40, green: 0.86, blue: 0.56)
+                                    : .white.opacity(node.isHistorical ? 0.3 : 0.38))
+                                .monospacedDigit()
+                        }
                     }
                 }
                 Spacer(minLength: 4)
@@ -170,7 +197,7 @@ struct VPNPanelView: View {
                         .frame(width: 22, height: 18)
                 } else {
                     Text(action)
-                        .font(.system(size: 8.8, weight: .semibold))
+                        .islandFont(size: 8.8, weight: .semibold)
                         .foregroundStyle(connected
                             ? .white.opacity(0.76)
                             : .white.opacity(node.isHistorical ? 0.48 : 0.95))

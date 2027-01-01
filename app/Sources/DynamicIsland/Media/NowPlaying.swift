@@ -11,6 +11,8 @@ struct NowPlaying: Equatable {
     var artwork: NSImage?
     /// MediaRemote 偶尔会给原始封面数据；留着给第三方播放器兜底，不必反复下载。
     var artworkData: Data?
+    /// 当前 artwork 只是应用图标而非专辑封面。真实封面未到达时，玻璃主色也从这张图标里提取。
+    var artworkIsPlaceholder: Bool = false
     /// 外部音源的应用名（网易云留空）。非空表示只检测到"这个应用在出声"，没有曲目信息。
     var appName: String = ""
     /// 网易云页面 data-log 里读到的歌曲 ID；网易云播放时优先用它直取歌词。
